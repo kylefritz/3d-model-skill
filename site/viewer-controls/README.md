@@ -110,6 +110,25 @@ inside one to at least 95°, so the camera never backs out through a wall. Call 
 after every view change so the new view's angle takes. A lens the person picked (Eye, iPhone, a
 custom angle) wins over every view's own until they pick "Each view's own" again.
 
+## A site's own footing: `hooks.floor`, `hooks.walled`, `hooks.startAt`
+
+By default walk raycasts `walkMeshes()`: down from knee height for the floor (every 90 ms), along
+the move at knee and eye height for walls. A site whose ground is a scan of half a million
+triangles (too slow to raycast every frame), or that knows its own rules (steps up to 35 cm,
+doors open, no walking off the edge of the ground), supplies both instead:
+
+```js
+hooks: {
+  floor: ({x, z, feet}) => grid.highestSurfaceUnder(x, z, feet + STEP),        // y, {y}, or null
+  walled: ({x, z, feet}, dir, dist) => hitsWall(x, z, feet, dir, dist) || !floorAt(x + dir.x * dist, z + dir.z * dist),
+  startAt: () => photoSpot() || {eye: frontSteps.eye, target: frontSteps.look, floor: frontSteps.floor},
+}
+```
+
+`startAt` picks where G or the Walk button starts when the call gives no place. Without it walk
+starts from the camera if there's a floor under it, and otherwise (an overhead view, up in the air)
+stands on the floor at the orbit target, facing the way the camera faced.
+
 ## Walk rules
 
 - Front faces stop you; a back face first means you're inside that thing (a sofa you started
@@ -117,7 +136,9 @@ custom angle) wins over every view's own until they pick "Each view's own" again
 - The floor is found by a ray down from knee height every 90 ms, so you climb a step and don't
   land on the floor above. `walk.start({floor})` gives it outright for the entrance.
 - Q and E lift you off that floor and back; the floor still follows you.
-- Stopping keeps where you stand and where you look; orbit picks up around a point ahead.
+- Stopping keeps where you stand and where you look; orbit picks up around a point ahead. If the
+  orbit keeps the camera above its target (`maxPolarAngle`), that point drops just enough, so a
+  level look tips down a degree or two instead of the camera swinging.
 
 ## Tests
 

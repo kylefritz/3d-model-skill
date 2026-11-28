@@ -42,7 +42,7 @@ def main():
         page = b.new_page(viewport=size, device_scale_factor=2 if a.vertical else 1)
         page.goto(a.base)
         page.wait_for_function("window.viewer", timeout=60000)
-        page.add_style_tag(content="#panel,#dock,#title,#walk-pad{display:none!important}")
+        page.add_style_tag(content="#panel,#dock,#title,.vc-pad,.vc-help{display:none!important}")
         end = page.evaluate(f"viewer.tours[{a.tour}].keys.at(-1).at")
         step = a.every or 1 / a.fps
         n = int(end / step) + 1

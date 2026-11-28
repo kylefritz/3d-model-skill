@@ -165,7 +165,7 @@ def main(base):
         page.wait_for_timeout(200)
         same_dir = page.evaluate("viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).toArray()")
         check(dist(start_dir, same_dir) < 0.05, "entering Walk keeps the view")
-        check(page.is_visible("#walk-stick"), "joystick shows on a touch screen")
+        check(page.is_visible(".vc-stick"), "joystick shows on a touch screen")
 
         # double-tap the ground in the lower middle of the screen, while there's yard ahead
         before = cam(page)
@@ -179,7 +179,7 @@ def main(base):
         check(moved > 0.3, f"double-tap goes there ({moved:.2f} m)")
 
         # hold the stick forward: it walks, level, and the pace climbs while held
-        box = page.locator("#walk-stick").bounding_box()
+        box = page.locator(".vc-stick").bounding_box()
         cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
         page.mouse.move(cx, cy)
         page.mouse.down()

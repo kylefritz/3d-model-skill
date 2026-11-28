@@ -61,8 +61,10 @@ Double-tap ignores what the cut removed.
 - **Save this view (.png)** renders and captures in one go (no `preserveDrawingBuffer`).
 - **Download this design (.glb)** exports what's on screen, shell plus chosen options with
   their colors, for Blender, SketchUp or anything that opens glTF.
-- Keys: **1-9** jump to views, **F** for full screen (CSS, so it works on an iPhone too),
-  **Esc** to leave it.
+- **Keys and gestures (?)** opens the list. The keys are the shared ones (below): **1-9** views,
+  **F** full screen (CSS here, so it works on an iPhone too), **Esc** to leave it, **P**
+  existing/proposed, **`;` `'`** the sun by 15 minutes and **`,` `.`** by a month (this
+  example's sun clock is hour and month).
 
 ## Comment
 
@@ -81,13 +83,22 @@ and the work log".
 
 ## Getting around
 
-Orbit by default, at `rotateSpeed` 0.45 so a swipe doesn't spin the house. Double-tap flies
-to a spot. Walk keeps your view, puts a joystick under the left thumb on touch screens,
-speeds up while held, and double-tap goes there. The full set of rules is in the skill.
+All of it is the shared module in `site/viewer-controls/` (its README has the API and the
+key table); `app.js` only tells it what's solid, what the views are and what P and the sun
+keys do. A first visit (nothing in the link) starts walking in the door the contract's
+`entrance` names, on the floor it gives.
+
+Orbit by default, at `rotateSpeed` 0.45 so a swipe doesn't spin the house. The same keys work
+in both modes: **W/S** forward and back (move in and out), **A/D** step or slide sideways and
+never turn, **Q/E** down and up, **←/→** turn (circle the target), **Shift** runs, **G** walks
+and **Esc** stops right where you are. **[** and **]** narrow and widen the view angle, and the
+**View angle** section of the panel has lens presets (Eye 43 mm, iPhone 1× and 0.5×); the link
+remembers it. Double-tap flies to a spot, or in Walk goes there. Walk puts a joystick under the
+left thumb on touch screens and speeds up while held. The full set of rules is in the skill.
 
 **Zoom acts on the model, never the page.** A trackpad pinch or Ctrl/⌘-scroll over the panel
-would scale the whole page, text and all. `app.js` cancels Ctrl-wheel events anywhere and
-hands them to the canvas, cancels Safari's `gesture*` events, and makes Ctrl/⌘ + and − dolly
+would scale the whole page, text and all. The controls cancel Ctrl-wheel events anywhere and
+hand them to the canvas, cancel Safari's `gesture*` events, and make Ctrl/⌘ + and − dolly
 the camera. The viewport meta has `maximum-scale=1,user-scalable=no`, and `html, body` have
 `touch-action: pan-x pan-y` so panels still scroll.
 

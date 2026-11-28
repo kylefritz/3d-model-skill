@@ -1,0 +1,219 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["playwright==1.65.2"]
+# ///
+"""Drive the shared controls (site/viewer-controls) like a person would.
+
+    uv run tools/check_controls.py http://localhost:8000/ [--shots DIR]
+
+Desktop: a first visit starts walking at the entrance; W/A/D/Q/E move; Esc stops right
+there; the same keys work looking around; [ and ] change the view angle and the link; ?
+opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page.
+Phone: an inside view widens the lens instead of backing out, and the joystick walks.
+Headless WebGL is slow, so it waits on state, never on a fixed time.
+"""
+
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+failures = []
+
+
+def check(ok, msg):
+    print(("ok   " if ok else "FAIL ") + msg)
+    if not ok:
+        failures.append(msg)
+
+
+def dist(a, b):
+    return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+
+
+POS = "viewer.camera.position.toArray()"
+DIR = "viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).toArray()"
+
+
+def hold(page, key, until, timeout=20000):
+    """Hold a key until a JS condition holds (or time runs out); returns whether it did."""
+    page.keyboard.down(key)
+    try:
+        page.wait_for_function(until, timeout=timeout)
+        ok = True
+    except Exception:
+        ok = False
+    page.keyboard.up(key)
+    return ok
+
+
+def desktop(browser, base, shots):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base)   # nothing in the link: a first visit
+    page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
+    check(page.evaluate("viewer.controls.walk.on"), "a first visit starts walking at the entrance")
+    check(page.is_visible(".vc-pad"), "the walk pad shows")
+    page.wait_for_timeout(600)
+    if shots:
+        page.screenshot(path=str(shots / "controls-desktop-entrance.png"))
+
+    # W forward, A/D sideways, Q/E down and up
+    page.evaluate("window.p0 = viewer.camera.position.clone()")
+    check(hold(page, "w", "viewer.camera.position.distanceTo(window.p0) > 0.4"), "W walks forward")
+    page.evaluate("window.p0 = viewer.camera.position.clone(); window.d0 = viewer.camera.getWorldDirection(new viewer.THREE.Vector3())")
+    check(hold(page, "d", "viewer.camera.position.distanceTo(window.p0) > 0.25"), "D steps sideways")
+    side = page.evaluate("(() => { const m = viewer.camera.position.clone().sub(window.p0); m.y = 0; m.normalize(); return Math.abs(m.dot(window.d0)); })()")
+    check(side < 0.3, f"D steps sideways, not forward (|cos| {side:.2f})")
+    check(dist(page.evaluate(DIR), page.evaluate("window.d0.toArray()")) < 0.02, "D never turns")
+    page.evaluate("window.l0 = viewer.controls.walk.probe().lift")
+    check(hold(page, "e", "viewer.controls.walk.probe().lift > window.l0 + 0.2"), "E rises")
+    check(hold(page, "q", "viewer.controls.walk.probe().lift < window.l0"), "Q goes down")
+    page.evaluate("window.y0 = Math.atan2(window.d0.x, window.d0.z)")
+    check(hold(page, "ArrowLeft", "(() => { const d = viewer.camera.getWorldDirection(new viewer.THREE.Vector3()); return Math.abs(Math.atan2(d.x, d.z) - window.y0) > 0.2; })()"), "← turns")
+
+    # Esc stops right here, looking the same way
+    page.wait_for_function("!viewer.moving()", timeout=20000)
+    page.wait_for_timeout(300)
+    before, look = page.evaluate(POS), page.evaluate(DIR)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    check(not page.evaluate("viewer.controls.walk.on"), "Esc stops walking")
+    check(dist(before, page.evaluate(POS)) < 0.05 and dist(look, page.evaluate(DIR)) < 0.05, "stopping keeps where you are and where you look")
+
+    # the same keys looking around: W moves in, A slides, ← circles
+    page.keyboard.press("1")
+    page.wait_for_function("!viewer.moving()", timeout=20000)
+    page.evaluate("window.r0 = viewer.camera.position.distanceTo(viewer.orbit.target)")
+    check(hold(page, "w", "viewer.camera.position.distanceTo(viewer.orbit.target) < window.r0 * 0.9"), "W moves in while looking around")
+    page.evaluate("window.t0 = viewer.orbit.target.clone()")
+    check(hold(page, "a", "viewer.orbit.target.distanceTo(window.t0) > 0.3"), "A slides the view")
+    page.evaluate("window.t0 = viewer.orbit.target.clone()")
+    check(hold(page, "e", "viewer.orbit.target.y > window.t0.y + 0.2"), "E rises while looking around")
+
+    # G toggles Walk, P switches existing / proposed, 1-9 views
+    page.keyboard.press("g")
+    check(page.evaluate("viewer.controls.walk.on"), "G starts walking")
+    page.keyboard.press("g")
+    check(not page.evaluate("viewer.controls.walk.on"), "G stops walking")
+    page.keyboard.press("p")
+    page.wait_for_timeout(300)
+    check(page.evaluate("viewer.state()") == "existing", "P switches to existing")
+    page.keyboard.press("p")
+    page.wait_for_timeout(300)
+    check(page.evaluate("viewer.state()") == "proposed", "P switches back")
+    page.keyboard.press("3")
+    page.wait_for_timeout(500)
+    check("view=back-yard" in page.url, "3 goes to the third view")
+
+    # view angle: [ and ] change it and the link remembers it
+    f0 = page.evaluate("viewer.camera.fov")
+    page.keyboard.press("]")
+    page.keyboard.press("]")
+    f1 = page.evaluate("viewer.camera.fov")
+    check(f1 > f0 + 2, f"] widens the view ({f0:.1f}° -> {f1:.1f}°)")
+    page.wait_for_timeout(500)
+    check("lens=custom" in page.url and "fov=" in page.url, "the link carries the view angle")
+    page.keyboard.press("[")
+    check(page.evaluate("viewer.camera.fov") < f1, "[ narrows it")
+    page.evaluate("viewer.controls.fov.set('eye')")
+    check(abs(page.evaluate("viewer.controls.fov.diagonal") - 53.4) < 0.5, "the Eye lens is 53° across the diagonal")
+
+    # ? opens the help, built from the key map; Esc closes it
+    page.keyboard.press("?")
+    check(page.is_visible(".vc-help"), "? opens the help")
+    rows = page.locator(".vc-help tbody tr").count()
+    check(rows >= 25, f"the help lists every key ({rows} rows)")
+    if shots:
+        page.screenshot(path=str(shots / "controls-desktop-help.png"))
+    page.keyboard.press("Escape")
+    check(not page.is_visible(".vc-help"), "Esc closes the help")
+
+    # keys pause while typing
+    page.evaluate("(() => { const i = document.createElement('input'); i.id = 'typing'; document.body.append(i); i.focus(); })()")
+    page.wait_for_function("!viewer.moving()", timeout=20000)
+    page.wait_for_timeout(1500)   # orbit damping settles
+    before = page.evaluate(POS)
+    page.keyboard.down("w")
+    page.wait_for_timeout(800)
+    page.keyboard.up("w")
+    check(dist(before, page.evaluate(POS)) < 0.01, "W types instead of moving while a field has focus")
+    page.evaluate("document.getElementById('typing').remove()")
+
+    # zoom guard
+    prevented = page.evaluate("""() => { const e = new WheelEvent('wheel', {deltaY: -50, ctrlKey: true, bubbles: true, cancelable: true});
+      document.querySelector('#panel').dispatchEvent(e); return e.defaultPrevented; }""")
+    check(prevented, "Ctrl-wheel over the panel never zooms the page")
+    prevented = page.evaluate("""() => { const e = new KeyboardEvent('keydown', {key: '=', code: 'Equal', ctrlKey: true, bubbles: true, cancelable: true});
+      document.body.dispatchEvent(e); return e.defaultPrevented; }""")
+    check(prevented, "Ctrl+= zooms the model, not the page")
+
+    # the lens control in the panel
+    if shots:
+        page.locator(".vc-lens").scroll_into_view_if_needed()
+        page.screenshot(path=str(shots / "controls-desktop-lens.png"))
+    check(not errors, f"no page errors {errors[:2]}")
+    page.close()
+
+
+def phone(p, browser, base, shots):
+    page = browser.new_page(**p.devices["iPhone 13"])
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base + "?view=inside")
+    page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
+    fov = page.evaluate("viewer.camera.fov")
+    check(fov >= 90, f"an inside view widens the lens on a phone ({fov:.0f}° tall)")
+    page.click("#walk")
+    check(page.is_visible(".vc-stick"), "the joystick shows on a touch screen")
+    box = page.locator(".vc-stick").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.evaluate("window.p0 = viewer.camera.position.clone()")
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx, cy - 60)
+    try:
+        page.wait_for_function("viewer.camera.position.distanceTo(window.p0) > 0.2", timeout=20000)
+        moved = True
+    except Exception:
+        moved = False
+    if shots:
+        page.screenshot(path=str(shots / "controls-phone-walk.png"))
+    page.mouse.up()
+    check(moved, "the joystick walks")
+    page.click(".vc-finish") if page.is_visible(".vc-finish") else page.click("#walk")
+    page.evaluate("viewer.controls.help.show()")
+    if shots:
+        page.screenshot(path=str(shots / "controls-phone-help.png"))
+    page.evaluate("viewer.controls.help.hide()")
+    page.click("#panel-toggle")
+    page.locator(".vc-lens").scroll_into_view_if_needed()
+    page.wait_for_timeout(400)
+    if shots:
+        page.screenshot(path=str(shots / "controls-phone-lens.png"))
+    check(not errors, f"no page errors on the phone {errors[:2]}")
+    page.close()
+
+
+def main():
+    args = sys.argv[1:]
+    shots = None
+    if "--shots" in args:
+        i = args.index("--shots")
+        shots = Path(args[i + 1])
+        shots.mkdir(parents=True, exist_ok=True)
+        del args[i:i + 2]
+    base = args[0] if args else "http://localhost:8000/"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        desktop(browser, base, shots)
+        phone(p, browser, base, shots)
+        browser.close()
+    if failures:
+        print(f"{len(failures)} failed")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

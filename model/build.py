@@ -756,7 +756,11 @@ def contract_for(opts, doors, travel, spec, p):
         "brick": {"natural": opts["natural_brick"], **opts["brick_color"]},
         "door_specs": specs,
         "views": [{"name": v["name"], "eye": web(v["eye"]), "target": web(v["target"]),
-                   **({"section": round(inches(v["section"]) * IN, 3)} if "section" in v else {})} for v in opts["views"]],
+                   **({"section": round(inches(v["section"]) * IN, 3)} if "section" in v else {}),
+                   **({"inside": True} if v.get("inside") else {})} for v in opts["views"]],
+        # where a first visit (a link with nothing in it) starts: on foot, walking in the door
+        **({"entrance": {"eye": web(opts["entrance"]["eye"]), "target": web(opts["entrance"]["target"]),
+                         "floor": round(inches(opts["entrance"]["floor"]) * IN, 3)}} if opts.get("entrance") else {}),
         "existing": opts.get("existing", {}),
         "lights": [{"name": l["name"], "at": web(l["at"]), "color": l["color"], "power": l["power"]} for l in opts.get("lights", [])],
         "site": site_contract(spec, p),

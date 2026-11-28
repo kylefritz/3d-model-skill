@@ -5,8 +5,11 @@ import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
+import {mountControls, emptyLink} from './viewer-controls/controls.js';
 
 const $ = id => document.getElementById(id);
+const firstVisit = emptyLink();   // read before anything writes the link: a first visit starts at the entrance
+let controls = null;              // the shared keys, walk, view angle and zoom guard (viewer-controls/)
 
 // ---------------------------------------------------------------- scene
 const scene = new THREE.Scene();
@@ -33,11 +36,11 @@ scene.add(sun, sun.target);
 const fill = new THREE.DirectionalLight(0xffffff, 0.6);
 fill.position.set(12, 8, -16);
 scene.add(fill);
-// A phone held upright sees a sliver at 50 degrees; widen the vertical field so a view
-// frames about the same width on both.
+// The view angle belongs to the shared controls: lens presets, [ and ], and a phone held
+// upright widens it so a view frames about the same width as on a desktop.
 function fit() {
   camera.aspect = innerWidth / innerHeight;
-  camera.fov = camera.aspect < 1 ? 72 : 50;
+  if (controls) controls.fov.apply(); else camera.fov = camera.aspect < 1 ? 72 : 50;
   // On a desktop the panel covers the right 344px: center the picture in what's left.
   if (innerWidth > 720) camera.setViewOffset(innerWidth, innerHeight, 172, 0, innerWidth, innerHeight);
   else camera.clearViewOffset();
@@ -460,6 +463,9 @@ function extraSections() {
   }
   slider(light, 'Exposure', 'exposure', -2, 2, 0.1, e => (e > 0 ? '+' : '') + e.toFixed(1));
 
+  // The lens control is the shared one (viewer-controls): the same on every site.
+  if (controls) out.push(controls.fov.element);
+
   const ev = section('Evidence & site');
   if (contract.scan) {
     const r = check(ev, 'Scan points', 'scan', applyEvidence);
@@ -480,9 +486,10 @@ function extraSections() {
   files.append(lab);
   btn('Save this view (.png)', savePNG);
   btn('Download this design (.glb)', saveGLB);
-  const keys = document.createElement('p');
-  keys.className = 'note';
-  keys.textContent = 'Keys: 1-9 jump to views, F for full screen, Esc to leave it.';
+  const keys = document.createElement('button');
+  keys.className = 'wide';
+  keys.textContent = 'Keys and gestures (?)';
+  keys.onclick = () => controls?.help.show();
   files.append(keys);
   if (stats) out.push(modelDetails());
   return out;
@@ -593,12 +600,6 @@ function saveGLB() {
   // What's on screen: the shell plus the chosen slot files, with the chosen colors.
   new GLTFExporter().parse(root, r => download(new Blob([r], {type: 'model/gltf-binary'}), 'house-design.glb'), () => toast('Export failed'), {binary: true});
 }
-addEventListener('keydown', e => {
-  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || walking || e.metaKey || e.ctrlKey) return;
-  if (/^[1-9]$/.test(e.key) && views[Number(e.key) - 1]) showView(Number(e.key) - 1);
-  if (e.key === 'f' || e.key === 'F') document.body.classList.toggle('full');
-  if (e.key === 'Escape') document.body.classList.remove('full');
-});
 function note(f) {
   const div = document.createElement('div');
   div.className = 'note';
@@ -630,11 +631,10 @@ function showView(i, animate = true) {
   selected = (i + views.length) % views.length;
   $('view').value = selected;
   const v = views[selected];
-  if (walking) walk(false);
   clip = v.section ?? null;
   applyClip();
-  fly = animate ? {fromPos: camera.position.clone(), fromTarget: orbit.target.clone(), toPos: new THREE.Vector3(...v.eye), toTarget: new THREE.Vector3(...v.target), t: 0} : null;
-  if (!animate) { camera.position.set(...v.eye); orbit.target.set(...v.target); orbit.update(); }
+  controls.flyTo(v.eye, v.target, {instant: !animate});   // leaves Walk first
+  controls.fov.apply();                                     // each view's own angle, wider inside on a phone
   syncURL();
 }
 // Plan cuts: a view with `section` clips everything above that height and shows the cut
@@ -660,6 +660,7 @@ function linkURL() {
   if (state === 'existing') p.set('state', 'existing');
   for (const [k, v] of Object.entries(display)) if (v !== DISPLAY_DEFAULTS[k]) p.set(k, typeof v === 'boolean' ? Number(v) : v);
   p.set('view', views[selected].name.toLowerCase().replace(/\W+/g, '-'));
+  for (const [k, v] of Object.entries(controls.fov.params())) p.set(k, v);   // lens, and the angle when it's custom
   return location.pathname + '?' + p;
 }
 // The other way: a link's settings, light and state (at start, and for a comment's "Go there").
@@ -680,6 +681,7 @@ function viewFromQuery(q) {
   showView(vi < 0 ? 0 : vi, false);
   const cam = (q.get('cam') || '').split(',').map(Number);
   if (cam.length === 6 && cam.every(Number.isFinite)) { camera.position.fromArray(cam); orbit.target.fromArray(cam, 3); orbit.update(); }
+  controls.fov.read(q);
 }
 function syncURL() {
   clearTimeout(syncURL.t);
@@ -696,64 +698,12 @@ function toast(s) {
   toast.t = setTimeout(() => $('toast').classList.remove('on'), 2500);
 }
 
-// ---------------------------------------------------------------- walk
-// Walk: the left thumb on the stick walks, the right thumb drags the canvas to look;
-// keys on a desktop. Keeps the view you had, speeds up while held, double-tap to go there.
-const WALK_SPEED = 1.5, JOG = 2.5, RISE_SPEED = 1, STICK_RADIUS = 48, EYE_HEIGHT = 1.6, WALL_STANDOFF = 0.6, FLOOR_PITCH = -0.14;
-const HOLD_GRACE = 1.2, HOLD_RAMP = 2.5, HOLD_TOP = 3;   // walking pace for nudges, up to 3x to cross the yard
-const DOUBLE_TAP_MS = 350, DOUBLE_TAP_PX = 30, TAP_SLOP_PX = 10;  // iOS Safari sends no dblclick for touches
-const keys = new Set(), stick = [0, 0], rotation = new THREE.Euler(0, 0, 0, 'YXZ');
-let walking = false, look = null, lastTime = 0, held = 0, jog = false, glide = null, fly = null;
-
-function holdPace(t) { const k = Math.min(1, Math.max(0, (t - HOLD_GRACE) / HOLD_RAMP)); return 1 + (HOLD_TOP - 1) * k * k * (3 - 2 * k); }
-// A floor (face pointing up) stands you on it at eye height; anything else stops you short of it.
-function teleportTo(from, hit, normalY) {
-  if (normalY > 0.7) return new THREE.Vector3(hit.x, hit.y + EYE_HEIGHT, hit.z);
-  const dx = hit.x - from.x, dz = hit.z - from.z, flat = Math.hypot(dx, dz);
-  if (flat <= WALL_STANDOFF) return from.clone();
-  const keep = (flat - WALL_STANDOFF) / flat;
-  return new THREE.Vector3(from.x + dx * keep, from.y, from.z + dz * keep);
-}
-function resetStick() { stick[0] = stick[1] = 0; $('walk-knob').style.transform = ''; }
-function walk(on) {
-  walking = on;
-  orbit.enabled = !on;
-  $('walk-pad').hidden = !on;
-  document.body.classList.toggle('walking', on);
-  $('walk').textContent = on ? 'Finish' : 'Walk';
-  fly = glide = look = null; held = 0; keys.clear(); resetStick();
-  if (on) {
-    // Walk from right here, looking where you were; only level the roll.
-    camera.up.set(0, 1, 0);
-    rotation.setFromQuaternion(camera.quaternion, 'YXZ');
-    rotation.z = 0;
-    camera.quaternion.setFromEuler(rotation);
-  } else {
-    const d = new THREE.Vector3();
-    camera.getWorldDirection(d);
-    orbit.target.copy(camera.position).addScaledVector(d, 3);
-    orbit.update();
-  }
-}
-$('walk').onclick = () => walk(!walking);
-$('finish-walk').onclick = () => walk(false);
-{ // the stick: analogue, clamped to its rim, so a gentle push is a slow walk
-  const pad = $('walk-stick'), knob = $('walk-knob');
-  const move = e => {
-    const b = pad.getBoundingClientRect();
-    let x = (e.clientX - b.left - b.width / 2) / STICK_RADIUS, y = -(e.clientY - b.top - b.height / 2) / STICK_RADIUS;
-    const over = Math.max(1, Math.hypot(x, y));
-    x /= over; y /= over;
-    stick[0] = x; stick[1] = y;
-    knob.style.transform = `translate(${x * STICK_RADIUS}px,${-y * STICK_RADIUS}px)`;
-  };
-  pad.onpointerdown = e => { try { pad.setPointerCapture(e.pointerId); } catch {} move(e); };
-  pad.onpointermove = e => { if (pad.hasPointerCapture(e.pointerId)) move(e); };
-  pad.onpointerup = pad.onpointercancel = resetStick;
-}
-// Canvas: look in Walk, double-tap anywhere. Track clientX ourselves: iOS leaves movementX at 0 for touches.
-const canvas = renderer.domElement, raycaster = new THREE.Raycaster(), pointers = new Set();
-let press = null, lastTap = null;
+// ---------------------------------------------------------------- moving around
+// Keys, Walk, the joystick, double-tap to go there, the view angle and the zoom guard are the
+// shared controls in viewer-controls/ (the same on every site; press ? for the list). This file
+// only tells them what's solid, what the views are and what the site's own hooks do.
+const canvas = renderer.domElement, raycaster = new THREE.Raycaster();
+let lastTime = 0;
 const solid = h => {
   const m = [].concat(h.object.material)[0];
   return h.object.isMesh && h.object.visible && !(m?.transparent && m.opacity < 0.9)   // glass doesn't stop a tap
@@ -764,69 +714,41 @@ function pick(cx, cy) {
   raycaster.setFromCamera(new THREE.Vector2((cx - b.left) / b.width * 2 - 1, -(cy - b.top) / b.height * 2 + 1), camera);
   return raycaster.intersectObject(root, true).find(solid) || null;
 }
-function goTo(cx, cy) {
-  const hit = pick(cx, cy);
-  if (!hit?.face) return;
-  if (walking) {
-    const ny = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y, floor = ny > 0.7;
-    glide = {from: camera.position.clone(), to: teleportTo(camera.position, hit.point, ny), fromPitch: rotation.x, toPitch: floor ? Math.max(rotation.x, FLOOR_PITCH) : rotation.x, t: 0};
-    return;
-  }
-  const away = camera.position.clone().sub(hit.point), dist = Math.min(12, Math.max(3, away.length() * 0.5));
-  fly = {fromPos: camera.position.clone(), fromTarget: orbit.target.clone(), toPos: hit.point.clone().add(away.setLength(dist)), toTarget: hit.point.clone(), t: 0};
-}
-canvas.addEventListener('pointerdown', e => {
-  pointers.add(e.pointerId);
-  press = pointers.size === 1 ? {x: e.clientX, y: e.clientY} : null;   // a pinch is not a tap
-  if (walking && !look) { look = {id: e.pointerId, x: e.clientX, y: e.clientY}; try { canvas.setPointerCapture(e.pointerId); } catch {} }   // best-effort: the pointer can be gone already
+controls = mountControls({
+  THREE, camera, orbit, canvas,
+  walkMeshes: () => root,
+  solidHit: h => clip == null || h.point.y <= clip,
+  pick,
+  views: {count: () => views.length, show: i => showView(i)},
+  hooks: {
+    baseFov: () => ({fov: views[selected]?.fov, inside: views[selected]?.inside}),
+    blocked: () => noting || !!touring,   // commenting or touring: keys and taps belong to them
+    reset: () => showView(selected),
+    nextState: () => setState(state === 'existing' ? 'proposed' : 'existing'),
+    // This example's sun clock is solar hour and month: a day is coarser than its month slider,
+    // so , and . step a month here. A site with a real date steps days.
+    stepTime: ({days, minutes}) => {
+      if (days) display.month = ((display.month - 1 + Math.sign(days) + 12) % 12) + 1;
+      if (minutes) display.hour = Math.min(20, Math.max(6, display.hour + minutes / 60));
+      if (display.light !== 'day') display.light = 'day';
+      applyLight(); buildPanel(); syncURL();
+    },
+    fullscreen: () => document.body.classList.toggle('full'),   // hide the panels: the picture alone
+    escape: () => { document.body.classList.remove('full', 'panel-open'); },
+    onWalk: on => { document.body.classList.toggle('walking', on); $('walk').textContent = on ? 'Finish' : 'Walk'; },
+    onChange: () => { if (views.length) syncURL(); },
+  },
 });
-canvas.addEventListener('pointermove', e => {
-  if (!walking || !look || e.pointerId !== look.id) return;
-  rotation.y -= (e.clientX - look.x) * 0.004;
-  rotation.x = Math.max(-1.5, Math.min(1.5, rotation.x - (e.clientY - look.y) * 0.004));
-  look.x = e.clientX; look.y = e.clientY;
-  camera.quaternion.setFromEuler(rotation);
-});
-canvas.addEventListener('pointerup', e => {
-  pointers.delete(e.pointerId);
-  if (look?.id === e.pointerId) look = null;
-  if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP_PX) { press = null; return; }
-  press = null;
-  const tap = {x: e.clientX, y: e.clientY, at: performance.now()};
-  if (noting) { if (tool === 'point') addPin(tap.x, tap.y); return; }   // commenting: a tap is a pin, not a flight
-  if (lastTap && tap.at - lastTap.at < DOUBLE_TAP_MS && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < DOUBLE_TAP_PX) { lastTap = null; goTo(tap.x, tap.y); return; }
-  lastTap = tap;
-});
-canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); if (look?.id === e.pointerId) look = null; press = null; });
-orbit.addEventListener('start', () => { fly = null; });
-const moveKeys = {w: 'forward', s: 'backward', a: 'left', d: 'right', q: 'down', e: 'up', arrowup: 'forward', arrowdown: 'backward', arrowleft: 'left', arrowright: 'right', pageup: 'up', pagedown: 'down'};
-addEventListener('keydown', e => {
-  if (!walking || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-  jog = e.shiftKey;
-  if (e.key === 'Escape') { walk(false); return; }
-  const m = moveKeys[e.key.toLowerCase()];
-  if (m) { keys.add(m); e.preventDefault(); }
-});
-addEventListener('keyup', e => { jog = e.shiftKey; keys.delete(moveKeys[e.key.toLowerCase()]); });
-addEventListener('blur', () => { keys.clear(); jog = false; resetStick(); });   // a key can stick down across an alt-tab
-// Zoom moves the camera, never the page. A trackpad pinch or Ctrl/⌘-scroll is a wheel event with
-// ctrlKey; over the panel or the dock the browser would scale the whole page, text and all.
-addEventListener('wheel', e => {
-  if (!e.ctrlKey) return;
-  e.preventDefault();
-  if (e.target !== canvas) canvas.dispatchEvent(new WheelEvent('wheel', e));
-}, {passive: false});
-for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault(), {passive: false});   // Safari's pinch
-addEventListener('keydown', e => {   // Ctrl/⌘ + and − dolly the camera; Ctrl/⌘ 0 does nothing rather than reset the page
-  if (!(e.ctrlKey || e.metaKey) || !['+', '=', '-', '_', '0'].includes(e.key)) return;
-  e.preventDefault();
-  if (walking || e.key === '0') return;
-  const f = e.key === '-' || e.key === '_' ? 1.25 : 0.8;
-  camera.position.sub(orbit.target).multiplyScalar(f).add(orbit.target);
-});
-for (const b of document.querySelectorAll('[data-move]')) {
-  b.onpointerdown = e => { keys.add(b.dataset.move); try { b.setPointerCapture(e.pointerId); } catch {} };
-  b.onpointerup = b.onpointercancel = () => keys.delete(b.dataset.move);
+fit();
+$('walk').onclick = () => controls.walk.toggle();
+// Commenting: a tap drops a pin. The shared controls stand aside while noting (hooks.blocked).
+{
+  let press = null;
+  canvas.addEventListener('pointerdown', e => { press = noting && tool === 'point' ? {x: e.clientX, y: e.clientY} : null; });
+  canvas.addEventListener('pointerup', e => {
+    if (press && noting && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 10) addPin(e.clientX, e.clientY);
+    press = null;
+  });
 }
 
 // ---------------------------------------------------------------- comment
@@ -907,7 +829,7 @@ function noteMode(on) {
   document.body.classList.toggle('noting', on);
   $('note').hidden = !on;
   if (on) {
-    if (walking) walk(false);
+    controls.walk.stop();
     if (touring) playTour(null);
     document.body.classList.remove('panel-open');
     sizeInk(); setTool('point'); loadNotes();
@@ -1043,7 +965,7 @@ async function tourFrame(tour, t, live = false) {
   camera.lookAt(orbit.target);
 }
 function playTour(tour) {
-  if (walking) walk(false);
+  controls.walk.stop();
   if (tour && state === 'existing') setState('proposed');
   touring = tour ? {tour, start: performance.now(), busy: false} : null;
   $('tour').textContent = touring ? 'Stop' : 'Tour';
@@ -1051,7 +973,6 @@ function playTour(tour) {
 }
 $('tour').onclick = () => playTour(touring ? null : contract.tours[Number($('tour-pick').value) || 0]);
 
-const ease = t => 1 - (1 - t) ** 3;
 renderer.setAnimationLoop(time => {
   if (touring) {
     const t = (performance.now() - touring.start) / 1000, end = touring.tour.keys.at(-1).at;
@@ -1062,36 +983,7 @@ renderer.setAnimationLoop(time => {
   }
   const dt = Math.min(0.05, (time - lastTime) / 1000);
   lastTime = time;
-  if (walking) {
-    let x = stick[0], y = stick[1], z = 0;
-    for (const k of keys) { if (k === 'forward') y++; if (k === 'backward') y--; if (k === 'right') x++; if (k === 'left') x--; if (k === 'up') z++; if (k === 'down') z--; }
-    if (x || y || z) {
-      glide = null; held += dt;
-      const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
-      const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0));
-      // Level whichever way you look; two keys held aren't faster than one.
-      const step = WALK_SPEED * (jog ? JOG : 1) * holdPace(held) * dt / Math.max(1, Math.hypot(x, y));
-      camera.position.addScaledVector(f, y * step).addScaledVector(r, x * step);
-      camera.position.y += z * RISE_SPEED * dt;
-    } else held = 0;
-    if (glide) {
-      glide.t = Math.min(1, glide.t + dt / 0.45);
-      const k = ease(glide.t);
-      camera.position.lerpVectors(glide.from, glide.to, k);
-      rotation.x = glide.fromPitch + (glide.toPitch - glide.fromPitch) * k;
-      camera.quaternion.setFromEuler(rotation);
-      if (glide.t >= 1) glide = null;
-    }
-  } else {
-    if (fly) {
-      fly.t = Math.min(1, fly.t + dt / 0.6);
-      const k = ease(fly.t);
-      camera.position.lerpVectors(fly.fromPos, fly.toPos, k);
-      orbit.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
-      if (fly.t >= 1) fly = null;
-    }
-    orbit.update();
-  }
+  controls.update(dt);   // walk, keys, flights between views, and orbit
   updateCompass();
   renderer.render(scene, camera);
   if (noting) placePins();
@@ -1115,9 +1007,11 @@ renderer.setAnimationLoop(time => {
   root.add(shell);
   await applySlots();
   viewFromQuery(q);
+  // A first visit starts on foot at the entrance, walking in (the contract says where, and on which floor).
+  if (firstVisit && contract.entrance) controls.walk.start(contract.entrance);
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)
   for (const [i, t] of (contract.tours || []).entries()) $('tour-pick').add(new Option(t.name, i));
-  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), walkPace: () => holdPace(held), touch: () => ({pointers: pointers.size, walking, glide: !!glide}), moving: () => !!(fly || glide || touring),   // for tests and the console
+  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
     tours: contract.tours,
     // one deterministic frame of a tour, as a JPEG data URL: what tools/record_tour.py captures
     async tourFrame(i, t) { renderer.setAnimationLoop(null); await tourFrame(contract.tours[i], t); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.92); }};

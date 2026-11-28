@@ -56,7 +56,7 @@ const controls = mountControls({
     blocked: () => commenting,             // keys and taps belong to something else
     nextState, stepTime: ({days, minutes}) => {}, toggleLabels, reset, fullscreen, escape,
     onWalk: on => {}, onChange: () => syncLink(),
-    frame: dt => cutBlockers(trees, camera, orbit.target),     // trees out of the way, shadows kept
+    frame: dt => cutBlockers(trees, camera, controls.lookTarget()),   // trees out of the way, shadows kept
   },
   extraKeys: [{key: 't', label: 'Tour', run: playTour}],
 });
@@ -68,7 +68,11 @@ controls.update(dt);
 panel.append(controls.fov.element);      // the lens control, where the site likes
 ```
 
-Returns `{walk, fov, help, flyTo, update, moving, touch, keys, destroy}`:
+Returns `{walk, fov, help, flyTo, update, lookTarget, active, moving, touch, keys, destroy}`:
+
+- `lookTarget(ahead = 3)`: what the camera looks at, in walk and orbit alike. `orbit.target`
+  goes stale while walking, so links and sightline tests (`cutBlockers`) should use this.
+- `active()`: whether the keys are the viewer's right now (see below).
 
 - `walk.start({eye, target, floor})`, `walk.stop()` (stays where you are), `walk.toggle()`,
   `walk.on`, `walk.pace()`, `walk.probe()`.
@@ -77,6 +81,34 @@ Returns `{walk, fov, help, flyTo, update, moving, touch, keys, destroy}`:
   custom angle; all measured across the screen's diagonal, as a full-frame focal length is, so
   a phone held upright sees what an upright phone photo would. A view marked `inside: true`
   widens on a phone instead of backing the camera out through a wall.
+
+## A viewer embedded in a page: `hooks.active`
+
+A full-screen viewer owns every key: leave `active` out. A model in a scrolling page (a house
+page with text above and below) must not take the arrows, PgUp/PgDn or Ctrl/⌘ ± from the page
+until someone is using it. Give it `hooks.active`; while it returns false every key and a
+Ctrl-wheel outside the canvas stay the page's. Walking is always active. `engagement()` is the
+usual rule: keys belong to the model after you touch it (or one of its controls) and while at
+least 40 % of it is on screen; touching anything else hands them back.
+
+```js
+import {mountControls, engagement} from './viewer-controls/controls.js';
+const eng = engagement(canvas, {within: ['.stage', '.vc-pad', '.vc-help', '.vc-lens'], engaged: firstVisit});
+mountControls({..., hooks: {active: eng.active, ...}});
+walkInButton.onclick = () => { eng.engage(); controls.walk.start(entrance); };
+```
+
+`active` is about whose keys they are; `blocked` is about something else on top of the viewer
+(a comment panel) owning keys and taps for a while. Use both if you need both.
+
+## Each view's own lens: `hooks.baseFov`
+
+The "Each view's own" lens asks `hooks.baseFov()` for the view on screen: return
+`{fov, inside}` with that view's vertical angle (a tiny bath may want 75°, an overview 45°) and
+whether it's an inside view. On a phone held upright an outside view widens to at least 72°, an
+inside one to at least 95°, so the camera never backs out through a wall. Call `fov.apply()`
+after every view change so the new view's angle takes. A lens the person picked (Eye, iPhone, a
+custom angle) wins over every view's own until they pick "Each view's own" again.
 
 ## Walk rules
 
@@ -90,5 +122,5 @@ Returns `{walk, fov, help, flyTo, update, moving, touch, keys, destroy}`:
 ## Tests
 
 `node tools/check_keymap.mjs [path/to/controls.js]`: the contract (canonical keys present, one
-meaning each, rebinding refused, lens maths). `uv run tools/check_controls.py URL`: a person's
+meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-material meshes). `uv run tools/check_controls.py URL`: a person's
 session on a desktop and a phone.

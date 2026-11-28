@@ -5,7 +5,8 @@ import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 
 const path = resolve(process.argv[2] || 'site/viewer-controls/controls.js');
-const {KEYMAP, RESERVED, checkExtraKeys, keyOf, diagFromMm, verticalFromDiag, diagFromVertical} = await import(pathToFileURL(path));
+const mod = await import(pathToFileURL(path));
+const {KEYMAP, RESERVED, checkExtraKeys, keyOf, diagFromMm, verticalFromDiag, diagFromVertical, cutBlockers} = mod;
 const fails = [];
 const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fails.push(msg); };
 
@@ -49,5 +50,22 @@ const near = (a, b) => Math.abs(a - b) < 0.2;
 check(near(diagFromMm(43), 53.4), `43 mm sees ${diagFromMm(43).toFixed(1)}° across the diagonal`);
 check(near(diagFromMm(13), 118.0), `13 mm sees ${diagFromMm(13).toFixed(1)}°`);
 check(near(diagFromVertical(verticalFromDiag(70, 0.46), 0.46), 70), 'diagonal and vertical convert both ways');
+
+// cutBlockers: a whole tree goes, shared materials stay put, multi-material meshes keep every material
+const mat = name => ({name, colorWrite: true, depthWrite: true, clone() { return mat(name + "'"); }});
+const shared = mat('leaf');
+const mesh = material => ({isMesh: true, material, userData: {}});
+const tree = (x, z, meshes) => ({object: {traverse: f => meshes.forEach(f)}, base: {x, z}, radius: 2});
+const aMeshes = [mesh(shared), mesh([mat('bark'), shared])], bMeshes = [mesh(shared)];
+const a = tree(0, 5, aMeshes), b = tree(30, 30, bMeshes);
+const cam = {position: {x: 0, z: 0}}, target = {x: 0, z: 10};
+const cut = cutBlockers([a, b], cam, target);
+check(cut === 1, `the tree on the sightline is cut, the far one isn't (${cut})`);
+check(Array.isArray(aMeshes[1].material) && aMeshes[1].material.length === 2, 'a multi-material mesh keeps all its materials');
+check([aMeshes[0].material, ...aMeshes[1].material].every(m => !m.colorWrite && !m.depthWrite), 'every material of the cut tree is hidden from the colour pass');
+check(bMeshes[0].material.colorWrite && shared.colorWrite, 'the far tree and the shared original still draw');
+cutBlockers([a, b], cam, {x: 40, z: 0});
+check(aMeshes[1].material.every(m => m.colorWrite), 'moving the target brings the tree back, every material');
+check(typeof mod.engagement === 'function' && typeof mod.emptyLink === 'function', 'engagement() and emptyLink() are exported');
 
 if (fails.length) { console.error(`${fails.length} failed`); process.exit(1); }

@@ -1,0 +1,94 @@
+# viewer-controls
+
+One key map and one set of camera controls for every model viewer: walk, orbit keys, the view
+angle, double-tap to go there, the phone joystick, the help screen and the zoom guard. A site
+supplies only what it alone knows (what's solid, its views, its design states, its sun clock).
+
+**Extend, don't rebind.** The keys in `KEYMAP` mean the same thing on every site. A site can add
+keys that are free (`extraKeys`), and supply hooks for the reserved ones (P, `,` `.` `;` `'`, L).
+It can't give W, Q, F or any other canonical key a different job: `checkExtraKeys` refuses, and
+`tools/check_keymap.mjs` fails. When a site needs something better, change it here and copy the
+folder back out, so every site gets it.
+
+## Keys
+
+| Key | Walking | Looking around |
+|---|---|---|
+| W / ↑, S / ↓ | forward, back | move in, out |
+| A, D | step left, right (never turn) | slide left, right |
+| Q / PgDn, E / PgUp | down, up | down, up |
+| ←, → | turn | circle the target |
+| Shift (hold) | run | faster |
+| G | stop walking | start walking |
+| Esc | stop walking, right here | close panels, leave full screen |
+| R, Ctrl/⌘ 0 | reset the view | reset the view |
+| [, ] | narrower, wider view angle | same |
+| Ctrl/⌘ + − | step | zoom the model, never the page |
+| 1–9 | quick views (the site's list: floors, then key rooms) | same |
+| P | next design state (Existing / Proposed / schemes) | same |
+| , . | sun a day earlier, later (Shift: a week) | same |
+| ; ' | sun 15 min earlier, later (Shift: an hour) | same |
+| F | full screen | same |
+| L | labels | same |
+| ? | keys and gestures | same |
+
+Double-click or double-tap goes there (onto a floor, or up to a wall in walk). Drag looks around
+in walk and orbits otherwise; scroll steps in walk and zooms otherwise. Holding any move key
+speeds up after a second. Keys pause while a field has focus or `hooks.blocked()` says so (a
+comment panel open). Letters and punctuation go by position, so WASD stays put on other layouts.
+
+## Use
+
+```html
+<link rel="stylesheet" href="viewer-controls/controls.css">
+```
+
+```js
+import {mountControls, emptyLink, cutBlockers} from './viewer-controls/controls.js';
+const firstVisit = emptyLink();            // before anything writes the link
+const controls = mountControls({
+  THREE, camera, orbit, canvas: renderer.domElement,
+  walkMeshes: () => modelRoot,             // what walk collides with and stands on
+  pick: (x, y) => hit || null,             // what a double-tap goes to
+  views: {count: () => views.length, show: i => showView(i), quick: () => [0, 5, 6, 2]},
+  hooks: {
+    baseFov: () => ({fov: view.fov, inside: view.inside}),   // the angle of the view on screen
+    blocked: () => commenting,             // keys and taps belong to something else
+    nextState, stepTime: ({days, minutes}) => {}, toggleLabels, reset, fullscreen, escape,
+    onWalk: on => {}, onChange: () => syncLink(),
+    frame: dt => cutBlockers(trees, camera, orbit.target),     // trees out of the way, shadows kept
+  },
+  extraKeys: [{key: 't', label: 'Tour', run: playTour}],
+});
+// every frame, before rendering:
+controls.update(dt);
+// going to a view: controls.flyTo(eye, target); controls.fov.apply();
+// the link: Object.assign(params, controls.fov.params()); on load: controls.fov.read(query)
+// a first visit: if (firstVisit) controls.walk.start({eye, target, floor})
+panel.append(controls.fov.element);      // the lens control, where the site likes
+```
+
+Returns `{walk, fov, help, flyTo, update, moving, touch, keys, destroy}`:
+
+- `walk.start({eye, target, floor})`, `walk.stop()` (stays where you are), `walk.toggle()`,
+  `walk.on`, `walk.pace()`, `walk.probe()`.
+- `fov.apply()`, `fov.set(lens, degrees)`, `fov.step(±1)`, `fov.params()`, `fov.read(query)`,
+  `fov.element`. Lenses: each view's own, Eye 43 mm, iPhone 1× 24 mm, iPhone 0.5× 13 mm, or a
+  custom angle; all measured across the screen's diagonal, as a full-frame focal length is, so
+  a phone held upright sees what an upright phone photo would. A view marked `inside: true`
+  widens on a phone instead of backing the camera out through a wall.
+
+## Walk rules
+
+- Front faces stop you; a back face first means you're inside that thing (a sofa you started
+  in), and it never stops you. Glass and anything `cutBlockers` hid don't stop you.
+- The floor is found by a ray down from knee height every 90 ms, so you climb a step and don't
+  land on the floor above. `walk.start({floor})` gives it outright for the entrance.
+- Q and E lift you off that floor and back; the floor still follows you.
+- Stopping keeps where you stand and where you look; orbit picks up around a point ahead.
+
+## Tests
+
+`node tools/check_keymap.mjs [path/to/controls.js]`: the contract (canonical keys present, one
+meaning each, rebinding refused, lens maths). `uv run tools/check_controls.py URL`: a person's
+session on a desktop and a phone.

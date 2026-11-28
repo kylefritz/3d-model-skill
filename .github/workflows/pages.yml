@@ -27,6 +27,8 @@ jobs:
       - run: uv run model/drawings.py
       - run: uv run model/check.py
       - run: uv run tools/scan_sheets.py --out site/scan/sheets
+      # the shared key map: every canonical key present, one meaning each, none rebound
+      - run: node tools/check_keymap.mjs
       # drawings readable on a phone, then printed to PDF from the same pages
       # the same Playwright the check pins: an unpinned install raced a cached older one (browser build mismatch)
       - run: uvx --from playwright==1.65.2 playwright install --with-deps chromium
@@ -34,6 +36,8 @@ jobs:
           python3 -m http.server 8000 --directory site &
           sleep 1
           uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf
+          # the controls as a person uses them: keys, walk, view angle, help, joystick
+          uv run tools/check_controls.py http://localhost:8000/
       - uses: actions/configure-pages@v6
         if: github.ref == 'refs/heads/main'
       - uses: actions/upload-pages-artifact@v5

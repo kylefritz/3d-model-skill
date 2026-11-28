@@ -300,7 +300,20 @@ After each session, log it (`make tokens`), so the next one can see what this co
 
 ## Viewer controls
 
-`site/app.js`. Lessons that cost time to learn:
+**Use the shared module, `site/viewer-controls/`** (its README has the API). It holds the one key
+map every viewer uses, Walk, the orbit keys, the view angle (lens presets, `[` `]`, saved in the
+link), double-tap, the joystick, the `?` help screen and the zoom guard. A site mounts it and
+supplies hooks (what's solid, its views, design states for P, a sun clock for `,` `.` `;` `'`).
+
+- **Extend, don't rebind.** W/A/S/D, Q/E, the arrows, G, Esc, R, `[` `]`, 1-9, P, F, L and ?
+  mean the same on every site, in walk and in orbit (the nearest equivalent). A site may add
+  free keys (`extraKeys`), never reassign one: `node tools/check_keymap.mjs` fails if it does.
+  A movement letter must never be a command (no "W starts walking", "D drives").
+- **Improve it here, copy it out.** A site that needs a change forks the one function, then
+  sends the fix back to `viewer-controls/` so every site gets it.
+- Keys pause while any field has focus and while a comment panel is open (`hooks.blocked`).
+
+The lessons behind it, for when you change it:
 
 - **Orbit** with `rotateSpeed` 0.45 and `dampingFactor` 0.1, so a swipe doesn't spin the
   house. Double-tap flies to the spot at half the distance (clamped 3 to 12 m) over 0.6 s.
@@ -336,8 +349,9 @@ After each session, log it (`make tokens`), so the next one can see what this co
   bottom sheet on a phone. Interior doors can be left out or drawn semi-transparent when
   they only block the view; exterior doors stay solid. Floor views clip under that floor's
   ceiling, never through the windows (`docs/viewer.md`, "Floors and inside views").
-- Portrait phones need a wider vertical FOV (72 vs 50). On a desktop, `setViewOffset`
-  centers the picture beside the panel.
+- Portrait phones need a wider vertical FOV (72 vs 50; 95 in a view marked `inside`, so it
+  widens instead of backing out through a wall). Lenses are full-frame focal lengths matched
+  across the screen's diagonal. On a desktop, `setViewOffset` centers the picture beside the panel.
 - Test in a browser, not by reading code. Headless renders under 20 fps, so test that speed
   rises over a hold rather than the absolute speed.
 

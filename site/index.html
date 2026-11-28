@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>3d-model-skill example house</title>
 <meta name="description" content="A parametric 3D rowhouse: change the cladding, paint, porch colors and the rear sliding door.">
+<link rel="stylesheet" href="viewer-controls/controls.css">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
@@ -34,14 +35,7 @@
   <details id="note-list"><summary>Earlier notes</summary><ol></ol></details>
 </section>
 <canvas id="ink" aria-hidden="true"></canvas><div id="pins" aria-hidden="true"></div>
-<div id="walk-pad" hidden>
-  <div id="walk-stick" role="img" aria-label="Walk joystick"><div id="walk-knob"></div></div>
-  <div class="walk-keys"><button data-move="forward" aria-label="Forward">↑</button><div><button data-move="left" aria-label="Left">←</button><button data-move="backward" aria-label="Back">↓</button><button data-move="right" aria-label="Right">→</button></div></div>
-  <div class="walk-rise"><button data-move="up" aria-label="Rise">▲</button><button data-move="down" aria-label="Drop">▼</button></div>
-  <button id="finish-walk">Finish walking</button>
-  <small class="walk-hint-keys">Drag to look · WASD or arrows (hold to speed up) · Shift to jog · Q/E down/up · double-click to go there · Esc to finish</small>
-  <small class="walk-hint-touch">Left thumb walks, hold to speed up · drag to look · double-tap to go there</small>
-</div>
+<!-- the walk pad, the help screen (?) and the lens control come from viewer-controls/ -->
 <div id="toast" role="status"></div>
 <div id="loading">Loading model…</div>
 <script type="module" src="app.js"></script>

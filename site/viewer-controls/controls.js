@@ -1,0 +1,532 @@
+// viewer-controls: one key map and one set of camera controls for every model viewer.
+//
+// Each site calls mountControls() and supplies what only it knows (what's solid, its views,
+// its design states, its sun clock) through options and hooks. The canonical keys below
+// mean the same thing on every site and can't be rebound; a site may add keys that are
+// free (extraKeys). Copy this folder into a site as-is; if a site must change a piece,
+// fork that function, and send the improvement back here so every site gets it.
+//
+// No build step, no imports: three.js comes in as an option, so tests can import KEYMAP in node.
+
+// ---------------------------------------------------------------- the key map
+// walk / orbit: what the key does in each mode (one meaning, the nearest equivalent in orbit).
+// hook: the key only does something when the site supplies that hook; it stays reserved anyway.
+export const KEYMAP = [
+  {id: 'forward', keys: ['w', 'ArrowUp'], walk: 'Forward', orbit: 'Move in'},
+  {id: 'back', keys: ['s', 'ArrowDown'], walk: 'Back', orbit: 'Move out'},
+  {id: 'left', keys: ['a'], walk: 'Step left', orbit: 'Slide left'},
+  {id: 'right', keys: ['d'], walk: 'Step right', orbit: 'Slide right'},
+  {id: 'down', keys: ['q', 'PageDown'], walk: 'Down', orbit: 'Down'},
+  {id: 'up', keys: ['e', 'PageUp'], walk: 'Up', orbit: 'Up'},
+  {id: 'turnLeft', keys: ['ArrowLeft'], walk: 'Turn left', orbit: 'Circle left'},
+  {id: 'turnRight', keys: ['ArrowRight'], walk: 'Turn right', orbit: 'Circle right'},
+  {id: 'run', keys: ['Shift'], walk: 'Run (hold)', orbit: 'Faster (hold)'},
+  {id: 'walk', keys: ['g'], walk: 'Stop walking', orbit: 'Start walking'},
+  {id: 'escape', keys: ['Escape'], walk: 'Stop walking, right here', orbit: 'Close panels, leave full screen'},
+  {id: 'reset', keys: ['r', 'Ctrl+0'], walk: 'Reset the view', orbit: 'Reset the view'},
+  {id: 'narrower', keys: ['['], walk: 'Narrower view angle', orbit: 'Narrower view angle'},
+  {id: 'wider', keys: [']'], walk: 'Wider view angle', orbit: 'Wider view angle'},
+  {id: 'zoomIn', keys: ['Ctrl+='], walk: 'Step forward', orbit: 'Zoom in (the model, never the page)'},
+  {id: 'zoomOut', keys: ['Ctrl+-'], walk: 'Step back', orbit: 'Zoom out'},
+  {id: 'quick', keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], walk: 'Quick views', orbit: 'Quick views'},
+  {id: 'state', keys: ['p'], walk: 'Next design state', orbit: 'Next design state', hook: 'nextState'},
+  {id: 'dayBack', keys: [','], walk: 'Sun: a day earlier (Shift: a week)', orbit: 'Sun: a day earlier (Shift: a week)', hook: 'stepTime'},
+  {id: 'dayForward', keys: ['.'], walk: 'Sun: a day later (Shift: a week)', orbit: 'Sun: a day later (Shift: a week)', hook: 'stepTime'},
+  {id: 'timeBack', keys: [';'], walk: 'Sun: 15 min earlier (Shift: an hour)', orbit: 'Sun: 15 min earlier (Shift: an hour)', hook: 'stepTime'},
+  {id: 'timeForward', keys: ["'"], walk: 'Sun: 15 min later (Shift: an hour)', orbit: 'Sun: 15 min later (Shift: an hour)', hook: 'stepTime'},
+  {id: 'fullscreen', keys: ['f'], walk: 'Full screen', orbit: 'Full screen'},
+  {id: 'labels', keys: ['l'], walk: 'Labels on / off', orbit: 'Labels on / off', hook: 'toggleLabels'},
+  {id: 'help', keys: ['?'], walk: 'Keys and gestures', orbit: 'Keys and gestures'},
+];
+export const GESTURES = [
+  ['Drag', 'Look around', 'Orbit'],
+  ['Double-click / double-tap', 'Go there', 'Go there'],
+  ['Scroll / pinch', 'Step', 'Zoom the model'],
+  ['Right-drag / two fingers', '', 'Pan'],
+  ['Left thumb (touch)', 'Joystick: walk', ''],
+];
+export const RESERVED = new Set(KEYMAP.flatMap(k => k.keys));
+
+// A site's own keys: only free keys, so W never means "spotlight" on one site and "forward" on another.
+export function checkExtraKeys(extra = []) {
+  for (const k of extra) {
+    if (RESERVED.has(k.key)) throw new Error(`viewer-controls: "${k.key}" is a canonical key (${KEYMAP.find(m => m.keys.includes(k.key)).id}); pick a free key`);
+    if (!k.label || typeof k.run !== 'function') throw new Error(`viewer-controls: extra key "${k.key}" needs a label and run()`);
+  }
+  const keys = extra.map(k => k.key);
+  if (new Set(keys).size !== keys.length) throw new Error('viewer-controls: an extra key is listed twice');
+  return extra;
+}
+
+// The key a press means, by physical position for letters and punctuation (WASD stays put on
+// other layouts) and with Shift folded in only where it makes a different key (? is Shift+/).
+const CODES = {Comma: ',', Period: '.', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=',
+  NumpadAdd: '=', NumpadSubtract: '-', Numpad0: '0', Backquote: '`', Backslash: '\\'};
+export function keyOf(e) {
+  if (e.key === '?') return '?';
+  const c = e.code || '';
+  let k;
+  if (/^Key[A-Z]$/.test(c)) k = c.slice(3).toLowerCase();
+  else if (/^Digit\d$/.test(c)) k = c.slice(5);
+  else if (CODES[c]) k = CODES[c];
+  else if (c === 'Slash') k = e.shiftKey ? '?' : '/';
+  else k = e.key === '+' ? '=' : e.key === '_' ? '-' : e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if ((e.ctrlKey || e.metaKey) && k !== 'Control' && k !== 'Meta') return 'Ctrl+' + k;
+  return k;
+}
+const ACTION = new Map(KEYMAP.flatMap(m => m.keys.map(k => [k, m.id])));
+
+// ---------------------------------------------------------------- lenses
+// Focal lengths are full-frame equivalents matched across the screen diagonal, so a phone held
+// upright sees what an upright phone photo would. `auto` is each view's own angle.
+export const LENSES = {
+  auto: {label: "Each view's own"},
+  eye: {label: 'Human eye · 43 mm', mm: 43},
+  iphone1: {label: 'iPhone 1× · 24 mm', mm: 24},
+  iphone05: {label: 'iPhone 0.5× · 13 mm', mm: 13},
+  custom: {label: 'Custom'},
+};
+const FRAME_DIAG = Math.hypot(36, 24), RAD = Math.PI / 180;
+export const diagFromMm = mm => 2 * Math.atan(FRAME_DIAG / (2 * mm)) / RAD;
+export const verticalFromDiag = (deg, aspect) => 2 * Math.atan(Math.tan(deg * RAD / 2) / Math.hypot(1, aspect)) / RAD;
+export const diagFromVertical = (deg, aspect) => 2 * Math.atan(Math.tan(deg * RAD / 2) * Math.hypot(1, aspect)) / RAD;
+const DIAG_MIN = 20, DIAG_MAX = 130, DIAG_STEP = 5;
+
+// ---------------------------------------------------------------- tuning
+const T = {
+  eye: 1.6, knee: 0.6, radius: 0.3,             // standing height, the low collision ray, how close to a wall you stop
+  walk: 1.5, run: 3, rise: 1, turn: 1.6,        // m/s, m/s, m/s, rad/s
+  holdGrace: 1.2, holdRamp: 2.5, holdTop: 3,    // walking pace for nudges, up to 3x to cross the yard
+  floorEvery: 90, floorFar: 6,                  // ms between floor rays, how far down a floor can be
+  wheelStep: 0.4,                               // metres per wheel notch in walk
+  orbitMove: 1.2, orbitTurn: 1.2,               // orbit keys: fraction of the distance per second, rad/s
+  doubleTapMs: 350, doubleTapPx: 30, tapSlopPx: 10,
+  autoPortrait: 72, autoInsidePortrait: 95,     // vertical degrees in auto on a phone held upright
+};
+
+// ---------------------------------------------------------------- mount
+/**
+ * mountControls({THREE, camera, orbit, canvas, ...}) -> {walk, fov, keys, help, flyTo, update, moving, destroy}
+ *
+ * THREE, camera, orbit (OrbitControls), canvas: required.
+ * walkMeshes(): the Object3D(s) walk collides with and stands on.
+ * pick(clientX, clientY): the hit a double-tap goes to, or null (the site decides what's solid).
+ * views: {count(), show(i), quick() -> indices for 1-9}.
+ * hooks: {reset, nextState, stepTime({days, minutes}), toggleLabels, fullscreen, escape,
+ *         blocked() -> true while keys and taps belong to something else (a comment panel),
+ *         baseFov() -> {fov, inside} of the view on screen, onWalk(on), onChange() (sync the link),
+ *         frame(dt) (per-frame work such as cutBlockers)}.
+ * extraKeys: [{key, label, run}] on free keys only.
+ * root: where the walk pad, help and lens control go (document.body).
+ */
+export function mountControls(o) {
+  const {THREE, camera, orbit, canvas} = o;
+  const hooks = o.hooks || {}, views = o.views || {count: () => 0, show() {}}, tune = {...T, ...(o.tuning || {})};
+  const extra = checkExtraKeys(o.extraKeys || []);
+  const root = o.root || document.body;
+  const off = [];   // [target, type, fn, opts] to remove on destroy
+  const on = (t, type, fn, opts) => { t.addEventListener(type, fn, opts); off.push([t, type, fn, opts]); };
+  const typing = e => { const t = e.target; return t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable); };
+  const focusInField = () => { const a = document.activeElement; return a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable); };
+  const busy = () => !!hooks.blocked?.() || focusInField();
+  const held = new Set(), stick = [0, 0];
+  let run = false, holdTime = 0;
+  const holdPace = t => { const k = Math.min(1, Math.max(0, (t - tune.holdGrace) / tune.holdRamp)); return 1 + (tune.holdTop - 1) * k * k * (3 - 2 * k); };
+
+  // ------------------------------------------------ DOM: walk pad, help, lens
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const pad = el('div', 'vc-pad');
+  pad.hidden = true;
+  pad.innerHTML = `<div class="vc-stick" role="img" aria-label="Walk joystick"><div class="vc-knob"></div></div>
+    <div class="vc-keys"><button data-move="forward" aria-label="Forward">↑</button><div><button data-move="turnLeft" aria-label="Turn left">↶</button><button data-move="back" aria-label="Back">↓</button><button data-move="turnRight" aria-label="Turn right">↷</button></div></div>
+    <div class="vc-rise"><button data-move="up" aria-label="Up">▲</button><button data-move="down" aria-label="Down">▼</button></div>
+    <button class="vc-finish">Stop walking</button>
+    <small class="vc-hint-keys">W A S D move · ← → turn · Q E down/up · Shift runs · Esc stops here · ? for all keys</small>
+    <small class="vc-hint-touch">Left thumb walks, hold to speed up · drag to look · double-tap to go there</small>`;
+  root.append(pad);
+  const knob = pad.querySelector('.vc-knob'), stickEl = pad.querySelector('.vc-stick');
+  const resetStick = () => { stick[0] = stick[1] = 0; knob.style.transform = ''; };
+  pad.querySelector('.vc-finish').onclick = () => walk.stop();
+  for (const b of pad.querySelectorAll('[data-move]')) {
+    b.onpointerdown = e => { held.add(b.dataset.move); try { b.setPointerCapture(e.pointerId); } catch {} };
+    b.onpointerup = b.onpointercancel = () => held.delete(b.dataset.move);
+  }
+  { // the stick: analogue, clamped to its rim, so a gentle push is a slow walk
+    const R = 48;
+    const move = e => {
+      const b = stickEl.getBoundingClientRect();
+      let x = (e.clientX - b.left - b.width / 2) / R, y = -(e.clientY - b.top - b.height / 2) / R;
+      const over = Math.max(1, Math.hypot(x, y));
+      stick[0] = x / over; stick[1] = y / over;
+      knob.style.transform = `translate(${stick[0] * R}px,${-stick[1] * R}px)`;
+    };
+    stickEl.onpointerdown = e => { try { stickEl.setPointerCapture(e.pointerId); } catch {} move(e); };
+    stickEl.onpointermove = e => { if (stickEl.hasPointerCapture(e.pointerId)) move(e); };
+    stickEl.onpointerup = stickEl.onpointercancel = resetStick;
+  }
+
+  const helpEl = el('div', 'vc-help');
+  helpEl.hidden = true;
+  helpEl.setAttribute('role', 'dialog');
+  helpEl.setAttribute('aria-label', 'Keys and gestures');
+  const NAMES = {ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc', PageUp: 'PgUp', PageDown: 'PgDn', Shift: 'Shift'};
+  const keyLabel = k => k.startsWith('Ctrl+') ? `⌃/⌘ ${k.slice(5) === '=' ? '+' : k.slice(5)}` : NAMES[k] || k.toUpperCase();
+  function buildHelp() {
+    const kbd = keys => keys.map(k => `<kbd>${keyLabel(k)}</kbd>`).join(' ');
+    const rows = KEYMAP.map(m => {
+      const missing = m.hook && !hooks[m.hook];
+      const keys = m.id === 'quick' ? '<kbd>1</kbd>–<kbd>9</kbd>' : kbd(m.keys);
+      return `<tr${missing ? ' class="vc-off" title="Not on this site"' : ''}><td>${keys}</td><td>${m.walk}</td><td>${m.orbit}</td></tr>`;
+    }).join('') + extra.map(k => `<tr><td>${kbd([k.key])}</td><td colspan="2">${k.label}</td></tr>`).join('');
+    const gest = GESTURES.map(([g, w, b]) => `<tr><td>${g}</td><td>${w}</td><td>${b}</td></tr>`).join('');
+    helpEl.innerHTML = `<div class="vc-help-card"><h2>Keys and gestures</h2><button class="vc-help-close" aria-label="Close">×</button>
+      <table><thead><tr><th>Key</th><th>Walking</th><th>Looking around</th></tr></thead><tbody>${rows}</tbody></table>
+      <table><thead><tr><th>Gesture</th><th>Walking</th><th>Looking around</th></tr></thead><tbody>${gest}</tbody></table>
+      <p>Greyed keys are kept for every site but do nothing on this one. Keys pause while you type.</p></div>`;
+    helpEl.querySelector('.vc-help-close').onclick = () => help.hide();
+  }
+  buildHelp();
+  root.append(helpEl);
+  on(helpEl, 'click', e => { if (e.target === helpEl) help.hide(); });
+  const help = {element: helpEl, show() { helpEl.hidden = false; }, hide() { helpEl.hidden = true; }, toggle() { helpEl.hidden = !helpEl.hidden; }, get open() { return !helpEl.hidden; }};
+
+  // ------------------------------------------------ view angle
+  const fovState = {lens: 'auto', diag: 60};
+  const lensEl = el('fieldset', 'vc-lens');
+  lensEl.innerHTML = `<legend>View angle</legend>
+    <label>Lens <select>${Object.entries(LENSES).map(([k, l]) => `<option value="${k}">${l.label}</option>`).join('')}</select></label>
+    <label>Across the diagonal <output></output><input type="range" min="${DIAG_MIN}" max="${DIAG_MAX}" step="1" aria-label="View angle, degrees across the diagonal"></label>
+    <p class="vc-note">[ and ] narrow and widen it. Lenses are full-frame equivalents matched across the screen's diagonal.</p>`;
+  const lensSel = lensEl.querySelector('select'), lensRange = lensEl.querySelector('input'), lensOut = lensEl.querySelector('output');
+  function autoVertical() {
+    const b = hooks.baseFov?.() || {}, v = b.fov || 50;
+    if (camera.aspect >= 1) return v;
+    return Math.max(v, b.inside ? tune.autoInsidePortrait : tune.autoPortrait);   // inside: widen, never back out through the wall
+  }
+  const fov = {
+    element: lensEl,
+    apply() {
+      const L = LENSES[fovState.lens] || LENSES.auto;
+      camera.fov = fovState.lens === 'auto' ? autoVertical()
+        : verticalFromDiag(L.mm ? diagFromMm(L.mm) : fovState.diag, camera.aspect);
+      camera.updateProjectionMatrix();
+      const d = Math.round(diagFromVertical(camera.fov, camera.aspect));
+      lensSel.value = fovState.lens; lensRange.value = d; lensOut.textContent = `${d}°`;
+    },
+    set(lens, diag) {
+      if (!LENSES[lens]) lens = 'auto';
+      fovState.lens = lens;
+      if (diag != null) fovState.diag = Math.min(DIAG_MAX, Math.max(DIAG_MIN, Number(diag)));
+      fov.apply(); hooks.onChange?.();
+    },
+    step(sign) { fov.set('custom', diagFromVertical(camera.fov, camera.aspect) + sign * DIAG_STEP); },
+    params() { const p = {}; if (fovState.lens !== 'auto') p.lens = fovState.lens; if (fovState.lens === 'custom') p.fov = Math.round(fovState.diag); return p; },
+    read(q) { const l = q.get('lens'); fovState.lens = LENSES[l] ? l : 'auto'; if (q.has('fov')) fovState.diag = Math.min(DIAG_MAX, Math.max(DIAG_MIN, Number(q.get('fov')) || 60)); fov.apply(); },
+    get lens() { return fovState.lens; },
+    get diagonal() { return diagFromVertical(camera.fov, camera.aspect); },
+  };
+  lensSel.onchange = () => fov.set(lensSel.value, lensSel.value === 'custom' ? diagFromVertical(camera.fov, camera.aspect) : null);
+  lensRange.oninput = () => fov.set('custom', lensRange.value);
+
+  // ------------------------------------------------ walk
+  const ray = new THREE.Raycaster(), rot = new THREE.Euler(0, 0, 0, 'YXZ'), UP = new THREE.Vector3(0, 1, 0);
+  const tmp = {f: new THREE.Vector3(), r: new THREE.Vector3(), d: new THREE.Vector3(), o: new THREE.Vector3(), n: new THREE.Vector3()};
+  let walking = false, floorY = null, floorAt = 0, lift = 0, glide = null, fly = null, look = null;
+  const insideOf = new Set();   // objects whose back face we met first: we started inside them, they don't stop us
+  const targets = () => [].concat(o.walkMeshes?.() || []);
+  const solid = h => {
+    const m = [].concat(h.object.material)[0];
+    if (!h.object.isMesh || !h.object.visible || !m || m.visible === false || m.colorWrite === false) return false;   // a tree cut away doesn't stop you
+    if (m.transparent && m.opacity < 0.9) return false;   // glass
+    return o.solidHit ? o.solidHit(h) : true;
+  };
+  function cast(origin, dir, far) {
+    ray.set(origin, dir); ray.far = far;
+    return ray.intersectObjects(targets(), true).filter(solid);
+  }
+  // Front faces stop you; a back face first means you're inside that thing (a sofa you started in).
+  function walled(dir, dist) {
+    for (const h of [camera.position.y, camera.position.y - tune.eye + tune.knee]) {
+      tmp.o.set(camera.position.x, h, camera.position.z);
+      for (const hit of cast(tmp.o, dir, dist + tune.radius)) {
+        if (insideOf.has(hit.object)) continue;
+        if (!hit.face) return true;
+        tmp.n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+        if (tmp.n.dot(dir) > 0) { insideOf.add(hit.object); continue; }
+        return true;
+      }
+    }
+    return false;
+  }
+  function probeFloor() {
+    tmp.o.set(camera.position.x, camera.position.y - tune.eye - lift + tune.knee, camera.position.z);
+    const hit = cast(tmp.o, tmp.d.set(0, -1, 0), tune.floorFar).find(h => !h.face || tmp.n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5);
+    return hit ? hit.point.y : null;
+  }
+  function move(dir, dist) {
+    if (dist <= 0) return;
+    if (!walled(dir, dist)) camera.position.addScaledVector(dir, dist);
+  }
+  const walk = {
+    get on() { return walking; },
+    start(at = {}) {
+      if (walking && !at.eye) return;
+      fly = null;
+      if (at.eye) { camera.position.fromArray(at.eye); camera.lookAt(new THREE.Vector3().fromArray(at.target || at.look)); }
+      walking = true; orbit.enabled = false; glide = look = null; held.clear(); resetStick(); insideOf.clear(); lift = 0; holdTime = 0;
+      camera.up.set(0, 1, 0);
+      rot.setFromQuaternion(camera.quaternion, 'YXZ'); rot.z = 0;   // walk from right here, looking where you were; only level the roll
+      camera.quaternion.setFromEuler(rot);
+      floorY = at.floor != null ? at.floor : null;                // an explicit floor beats a ray that might find the floor above
+      if (floorY != null) camera.position.y = floorY + tune.eye;
+      floorAt = performance.now();
+      pad.hidden = false; document.body.classList.add('vc-walking');
+      hooks.onWalk?.(true); hooks.onChange?.();
+    },
+    // Stopping keeps where you are and where you look: orbit picks up around a point ahead.
+    stop() {
+      if (!walking) return;
+      walking = false; glide = look = null; held.clear(); resetStick();
+      camera.getWorldDirection(tmp.d);
+      orbit.target.copy(camera.position).addScaledVector(tmp.d, 3);
+      orbit.enabled = true; orbit.update();
+      pad.hidden = true; document.body.classList.remove('vc-walking');
+      hooks.onWalk?.(false); hooks.onChange?.();
+    },
+    toggle() { walking ? walk.stop() : walk.start(); },
+    pace: () => holdPace(holdTime),
+    probe: () => ({walking, floorY, lift, inside: insideOf.size, eye: camera.position.toArray()}),
+  };
+
+  // ------------------------------------------------ flying (views, double-tap in orbit)
+  const ease = t => 1 - (1 - t) ** 3;
+  function flyTo(eye, target, {instant = false} = {}) {
+    if (walking) walk.stop();
+    const toPos = new THREE.Vector3().fromArray(eye), toTarget = new THREE.Vector3().fromArray(target);
+    if (instant) { fly = null; camera.position.copy(toPos); orbit.target.copy(toTarget); orbit.update(); return; }
+    fly = {fromPos: camera.position.clone(), fromTarget: orbit.target.clone(), toPos, toTarget, t: 0};
+  }
+  on(orbit, 'start', () => { fly = null; });
+
+  // ------------------------------------------------ pointer: look in walk, double-tap anywhere
+  const pointers = new Set();
+  let press = null, lastTap = null;
+  function goThere(cx, cy) {
+    const hit = o.pick?.(cx, cy);
+    if (!hit) return;
+    if (walking) {
+      const ny = hit.face ? tmp.n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y : 1;
+      if (ny > 0.7) { glide = {from: camera.position.clone(), to: new THREE.Vector3(hit.point.x, hit.point.y + tune.eye, hit.point.z), t: 0}; floorY = hit.point.y; lift = 0; return; }
+      const dx = hit.point.x - camera.position.x, dz = hit.point.z - camera.position.z, flat = Math.hypot(dx, dz), keep = Math.max(0, flat - tune.radius * 2) / (flat || 1);
+      glide = {from: camera.position.clone(), to: new THREE.Vector3(camera.position.x + dx * keep, camera.position.y, camera.position.z + dz * keep), t: 0};
+      return;
+    }
+    const away = camera.position.clone().sub(hit.point), dist = Math.min(12, Math.max(3, away.length() * 0.5));
+    fly = {fromPos: camera.position.clone(), fromTarget: orbit.target.clone(), toPos: hit.point.clone().add(away.setLength(dist)), toTarget: hit.point.clone(), t: 0};
+  }
+  on(canvas, 'pointerdown', e => {
+    pointers.add(e.pointerId);
+    press = pointers.size === 1 ? {x: e.clientX, y: e.clientY} : null;   // a pinch is not a tap
+    if (walking && !look && !busy()) { look = {id: e.pointerId, x: e.clientX, y: e.clientY}; try { canvas.setPointerCapture(e.pointerId); } catch {} }
+  });
+  on(canvas, 'pointermove', e => {   // track clientX ourselves: iOS leaves movementX at 0 for touches
+    if (!walking || !look || e.pointerId !== look.id) return;
+    rot.y -= (e.clientX - look.x) * 0.004;
+    rot.x = Math.max(-1.5, Math.min(1.5, rot.x - (e.clientY - look.y) * 0.004));
+    look.x = e.clientX; look.y = e.clientY;
+    camera.quaternion.setFromEuler(rot);
+  });
+  on(canvas, 'pointerup', e => {
+    pointers.delete(e.pointerId);
+    if (look?.id === e.pointerId) look = null;
+    if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > tune.tapSlopPx) { press = null; return; }
+    press = null;
+    if (busy()) return;   // commenting: a tap is the site's (a pin), not a flight
+    const tap = {x: e.clientX, y: e.clientY, at: performance.now()};
+    if (lastTap && tap.at - lastTap.at < tune.doubleTapMs && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < tune.doubleTapPx) { lastTap = null; goThere(tap.x, tap.y); return; }
+    lastTap = tap;   // iOS Safari sends no dblclick for touches, so double taps are counted here for mouse and touch alike
+  });
+  on(canvas, 'pointercancel', e => { pointers.delete(e.pointerId); if (look?.id === e.pointerId) look = null; press = null; });
+  // In walk the wheel steps you; in orbit OrbitControls has it.
+  on(canvas, 'wheel', e => {
+    if (!walking) return;
+    e.preventDefault();
+    camera.getWorldDirection(tmp.f); tmp.f.y = 0; tmp.f.normalize();
+    if (e.deltaY > 0) tmp.f.negate();
+    move(tmp.f, tune.wheelStep);
+  }, {passive: false});
+
+  // ------------------------------------------------ zoom guard: the model zooms, never the page
+  // A trackpad pinch or Ctrl/⌘-scroll is a wheel event with ctrlKey; over a panel the browser
+  // would scale the whole page, text and all. Send it to the canvas instead.
+  on(window, 'wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    if (e.target !== canvas) canvas.dispatchEvent(new WheelEvent('wheel', e));
+  }, {passive: false});
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) on(document, t, e => e.preventDefault(), {passive: false});   // Safari's pinch
+
+  // ------------------------------------------------ keys
+  const MOVES = new Set(['forward', 'back', 'left', 'right', 'up', 'down', 'turnLeft', 'turnRight']);
+  function act(id, e) {
+    const big = e.shiftKey;
+    switch (id) {
+      case 'walk': walk.toggle(); break;
+      case 'escape':
+        if (help.open) help.hide();
+        else if (walking) walk.stop();
+        else hooks.escape?.();
+        break;
+      case 'reset': if (hooks.reset) hooks.reset(); else views.show(0); break;
+      case 'narrower': fov.step(-1); break;
+      case 'wider': fov.step(1); break;
+      case 'zoomIn': case 'zoomOut': {
+        const sign = id === 'zoomIn' ? 1 : -1;
+        if (walking) { camera.getWorldDirection(tmp.f); tmp.f.y = 0; tmp.f.normalize().multiplyScalar(sign); move(tmp.f, tune.wheelStep * 1.5); }
+        else camera.position.sub(orbit.target).multiplyScalar(sign > 0 ? 0.8 : 1.25).add(orbit.target);
+        break;
+      }
+      case 'quick': {
+        const n = Number(keyOf(e)) - 1, list = views.quick?.() || [...Array(views.count()).keys()];
+        if (list[n] != null) views.show(list[n]);
+        break;
+      }
+      case 'state': hooks.nextState?.(); break;
+      case 'dayBack': hooks.stepTime?.({days: big ? -7 : -1, minutes: 0}); break;
+      case 'dayForward': hooks.stepTime?.({days: big ? 7 : 1, minutes: 0}); break;
+      case 'timeBack': hooks.stepTime?.({days: 0, minutes: big ? -60 : -15}); break;
+      case 'timeForward': hooks.stepTime?.({days: 0, minutes: big ? 60 : 15}); break;
+      case 'fullscreen':
+        if (hooks.fullscreen) hooks.fullscreen();
+        else if (document.fullscreenElement) document.exitFullscreen?.();
+        else document.documentElement.requestFullscreen?.().catch(() => {});
+        break;
+      case 'labels': hooks.toggleLabels?.(); break;
+      case 'help': help.toggle(); break;
+    }
+  }
+  on(window, 'keydown', e => {
+    run = e.shiftKey;
+    const k = keyOf(e);
+    // Ctrl/⌘ + − 0 are ours everywhere, even mid-typing: they'd zoom the page otherwise.
+    if (k === 'Ctrl+=' || k === 'Ctrl+-' || k === 'Ctrl+0') { e.preventDefault(); if (!typing(e) && !busy()) act(ACTION.get(k), e); return; }
+    if (typing(e) || busy()) return;
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !k.startsWith('Ctrl+')) return;
+    if (k.startsWith('Ctrl+')) return;   // leave the browser's own shortcuts alone
+    const id = ACTION.get(k);
+    if (id && MOVES.has(id)) { held.add(id); e.preventDefault(); return; }
+    if (id && id !== 'run') { if (!e.repeat) act(id, e); e.preventDefault(); return; }
+    const x = extra.find(x => x.key === k);
+    if (x && !e.repeat) { x.run(e); e.preventDefault(); }
+  });
+  on(window, 'keyup', e => { run = e.shiftKey; const id = ACTION.get(keyOf(e)); if (id) held.delete(id); });
+  on(window, 'blur', () => { held.clear(); run = false; resetStick(); });   // a key can stick down across an alt-tab
+
+  // ------------------------------------------------ per frame
+  function update(dt) {
+    dt = Math.min(0.05, dt);
+    hooks.frame?.(dt);
+    let x = 0, y = 0, z = 0, turn = 0;
+    for (const m of held) {
+      if (m === 'forward') y++; else if (m === 'back') y--; else if (m === 'right') x++; else if (m === 'left') x--;
+      else if (m === 'up') z++; else if (m === 'down') z--; else if (m === 'turnLeft') turn++; else if (m === 'turnRight') turn--;
+    }
+    if (walking) { x += stick[0]; y += stick[1]; }
+    const moving = x || y || z || turn;
+    holdTime = moving ? holdTime + dt : 0;
+    const k = (run ? tune.run / tune.walk : 1) * holdPace(holdTime);
+    if (walking) {
+      if (turn) { rot.y += turn * tune.turn * dt; camera.quaternion.setFromEuler(rot); }
+      if (x || y) {
+        glide = null;
+        camera.getWorldDirection(tmp.f); tmp.f.y = 0; tmp.f.normalize();   // level whichever way you look
+        tmp.r.crossVectors(tmp.f, UP);
+        const step = tune.walk * k * dt / Math.max(1, Math.hypot(x, y));     // two keys held aren't faster than one
+        // try the whole step, then each part alone, so you slide along a wall instead of sticking
+        tmp.d.copy(tmp.f).multiplyScalar(y).addScaledVector(tmp.r, x);
+        const len = tmp.d.length();
+        if (len) {
+          tmp.d.divideScalar(len);
+          if (!walled(tmp.d, step * len)) camera.position.addScaledVector(tmp.d, step * len);
+          else { if (y) move(tmp.f.clone().multiplyScalar(Math.sign(y)), step * Math.abs(y)); if (x) move(tmp.r.clone().multiplyScalar(Math.sign(x)), step * Math.abs(x)); }
+        }
+      }
+      if (z) { lift = Math.max(-1.2, Math.min(8, lift + z * tune.rise * dt)); if (floorY == null) camera.position.y += z * tune.rise * dt; }
+      if (glide) {
+        glide.t = Math.min(1, glide.t + dt / 0.45);
+        camera.position.lerpVectors(glide.from, glide.to, ease(glide.t));
+        if (glide.t >= 1) glide = null;
+      } else {
+        const now = performance.now();
+        if (now - floorAt > tune.floorEvery) { floorAt = now; const f = probeFloor(); if (f != null) floorY = f; }
+        if (floorY != null) {
+          const want = floorY + tune.eye + lift;
+          camera.position.y += (want - camera.position.y) * Math.min(1, dt * 8);
+        }
+      }
+      return;
+    }
+    if (fly) {
+      fly.t = Math.min(1, fly.t + dt / 0.6);
+      camera.position.lerpVectors(fly.fromPos, fly.toPos, ease(fly.t));
+      orbit.target.lerpVectors(fly.fromTarget, fly.toTarget, ease(fly.t));
+      if (fly.t >= 1) fly = null;
+    } else if (moving && orbit.enabled) {
+      // the same keys in orbit: W/S move in and out, A/D slide, Q/E rise, ←/→ circle the target
+      fly = null;
+      const off = tmp.o.copy(camera.position).sub(orbit.target), dist = off.length();
+      if (y) {
+        const f = Math.exp(-y * tune.orbitMove * k * dt);
+        const next = Math.min(orbit.maxDistance, Math.max(orbit.minDistance, dist * f));
+        off.setLength(next);
+      }
+      if (turn) off.applyAxisAngle(UP, -turn * tune.orbitTurn * dt);
+      camera.position.copy(orbit.target).add(off);
+      const s = Math.max(1, dist) * 0.6 * k * dt;
+      camera.getWorldDirection(tmp.f); tmp.f.y = 0;
+      if (tmp.f.lengthSq() < 1e-6) tmp.f.set(0, 0, -1).applyQuaternion(camera.quaternion).setY(0);
+      tmp.f.normalize(); tmp.r.crossVectors(tmp.f, UP);
+      tmp.d.copy(tmp.r).multiplyScalar(x * s).addScaledVector(UP, z * s);
+      camera.position.add(tmp.d); orbit.target.add(tmp.d);
+    }
+    orbit.update();
+  }
+
+  return {
+    walk, fov, help, flyTo, update, keys: KEYMAP, extraKeys: extra,
+    moving: () => !!(fly || glide),
+    touch: () => ({pointers: pointers.size, walking, glide: !!glide}),
+    destroy() { for (const [t, type, fn, opts] of off) t.removeEventListener(type, fn, opts); pad.remove(); helpEl.remove(); lensEl.remove(); },
+  };
+}
+
+// ---------------------------------------------------------------- things in the way
+// Trees (or anything) between the camera and what it looks at, or right next to the camera,
+// vanish whole from the picture but still cast their shadows. Each blocker is {object, base, radius}:
+// base a Vector3 at its foot, radius its plan size. colorWrite and depthWrite off hides it from
+// the colour pass; the shadow pass uses its own depth material, so the shade stays right.
+// Call it every frame (hooks.frame), in walk mode too.
+export function cutBlockers(blockers, camera, target, {near = 4, margin = 1} = {}) {
+  const cx = camera.position.x, cz = camera.position.z, tx = target.x, tz = target.z;
+  const sx = tx - cx, sz = tz - cz, len2 = sx * sx + sz * sz || 1;
+  let cut = 0;
+  for (const b of blockers) {
+    const bx = b.base.x - cx, bz = b.base.z - cz;
+    const t = Math.max(0, Math.min(1, (bx * sx + bz * sz) / len2));
+    const dx = bx - t * sx, dz = bz - t * sz;
+    const onLine = t > 0 && t < 1 && Math.hypot(dx, dz) < (b.radius || 0) + margin;   // between us and the target
+    const close = Math.hypot(bx, bz) < near + (b.radius || 0) * 0.5;
+    const hide = onLine || close;
+    if (hide) cut++;
+    b.object.traverse(o => {
+      if (!o.isMesh) return;
+      if (!o.userData.vcOwnMaterial) { o.material = [].concat(o.material).map(m => m.clone())[0]; o.userData.vcOwnMaterial = true; }   // shared materials would hide every tree at once
+      if (o.material.colorWrite === !hide) return;
+      o.material.colorWrite = !hide; o.material.depthWrite = !hide;
+    });
+  }
+  return cut;
+}
+
+// A link with nothing in it is a first visit: start at the entrance. Ask before anything writes the URL.
+export const emptyLink = (loc = location) => !loc.search.replace(/^\?/, '') && !loc.hash.replace(/^#/, '');

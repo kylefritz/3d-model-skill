@@ -323,6 +323,9 @@ After each session, log it (`make tokens`), so the next one can see what this co
 - **Zoom acts on the model, never the page:** cancel Ctrl-wheel everywhere and hand it to
   the canvas, cancel Safari's `gesture*` events, make Ctrl/⌘ ± dolly the camera, and set
   `user-scalable=no` and `touch-action: pan-x pan-y` on the page (`docs/viewer.md`).
+- **Trees never block the model.** Draw them in leaf; fade or cut whole any tree between
+  the camera and the orbit target or near the camera (per-tree base attribute, decided in
+  the vertex shader). Shadows stay on for sun studies.
 - **Nothing over the middle:** the comment panel docks right on a desktop and is a short
   bottom sheet on a phone. Interior doors can be left out or drawn semi-transparent when
   they only block the view; exterior doors stay solid. Floor views clip under that floor's

@@ -88,9 +88,12 @@ rasters out of git.
   depth-test lines.
 - **Low decks are classed as ground** in lidar. Search level patches in every class.
 - **Trees** come from canopy-height peaks; drop peaks over roofs, decks and roads (those
-  are structures). Draw trees as forms, not a point layer. When a tree is too close to the
-  camera, cut the whole tree (one flag per tree), never per vertex: a sliced crown looks
-  like a broken model.
+  are structures). Draw trees as forms, not a point layer, and in leaf: bare trees look
+  sad. **Trees never block the view of the model.** Fade or cut, whole, any tree between
+  the camera and the orbit target or close to the camera. Tag each tree's vertices with its
+  base (a vertex attribute, set once per tree) and decide in the vertex shader; never cut
+  per vertex, because a sliced crown looks like a broken model. Keep tree shadows on for
+  sun studies.
 - **Sun and shadow.** A first-surface DSM blocks every ray under an overhanging crown, so
   model crowns as ellipsoids (base from canopy-return percentiles, top from the lidar) and
   solid structures as voxels. Bare deciduous trees need invisible, shadow-only crowns in

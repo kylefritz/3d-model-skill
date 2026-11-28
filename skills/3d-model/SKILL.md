@@ -56,6 +56,15 @@ deviation cloud. When the automatic coarse step fails, pick 3 matching points by
 and pass `--seed`. Record the residual with the transform and don't claim better.
 Run `make demo-scan` first if anyone doubts the tool.
 
+Fitting one scan into another (inside into outside) on near-square rooms is ambiguous by
+quarter turns, and a rule-based fit picked the wrong one. Match features that can't be
+confused (window glass), have two or three independent pickers (agents) choose them, and
+fit only where they agree. A long exterior loop drifts: bend it back onto pinned anchor
+walls rather than accepting a rigid fit with a large residual. No scan at all? Place the
+house from public lidar (roof edges and ridge from first returns) and take sizes from
+known objects in photos (an 80" door, siding courses, brick courses), with the error bar
+in the source (`estimate ±12"`). `docs/capture.md`, "No scan", has the details.
+
 Then make the scan-vs-model sheets (`uv run tools/scan_sheets.py <registered.ply>`): plan
 cuts per floor and a long section, scan in black, model in red, 1' grid, with the
 median distance printed. Read every sheet. A mismatch is a measurement to fix or furniture
@@ -73,6 +82,15 @@ Geometry comes from generators in `model/build.py`, written in wall coordinates
 Products come from the maker's sheet: unit size, rough opening, jamb depth, colors,
 and the URL go in YAML with `source: spec`. Mark anything the sheet doesn't publish as
 an estimate. Maker colors have names, not hex values. Approximate the hex and say so.
+
+**Real forms, never the scan mesh.** A model made from the scan mesh reads as splotchy,
+and people ask for it to be redone. Walls have thickness; openings have frames, sashes and
+glass; stairs have risers and treads; furniture is modelled pieces. The scan is a
+reference layer, off by default. Every card and source says measured, estimated or
+proposed. Where a stylised drawing and a stated measurement disagree, build to the
+measurement, keep it in one constant, and note the conflict. More in `docs/model.md`,
+"Evidence": date every photo, prefer the newest, ask the owner one concrete question
+rather than guess, and measure twice against a second scale.
 
 Also set, before anyone looks at it:
 
@@ -121,6 +139,16 @@ views, and a panel covering the subject. Read them tiled, not one by one:
 `make sheet OUT=out/sheet.jpg STILLS="street-dusk inside rear-none"` makes one labelled
 sheet under 1568 px. After three rounds on one surface, call it an estimate instead of
 tuning the measurement.
+
+- **Frame shots from the model.** Compute the camera from known object positions (bounding
+  boxes of the parts in question), then re-shoot at phone width with the target in view.
+  Hide what's in front (the deck above, a roof) for a cutaway rather than hunting for an
+  angle.
+- **A review pass beats one more look.** Agents compare the model with the photos room by
+  room and facade by facade and write corrections as data; apply them as data, and keep a
+  log of which were applied and which weren't.
+- **Check the live site by counting**, not by a screenshot that may show a spinner: open it
+  in Playwright, traverse the scene for the new parts, and check the script's version.
 
 ## 6. Drawings, cut list, buy list
 
@@ -287,6 +315,18 @@ After each session, log it (`make tokens`), so the next one can see what this co
 - **Double-tap** is your own detector (iOS sends no `dblclick`): 350 ms, 30 px, one finger.
   Skip glass. In Walk, a floor stands you on it at 1.6 m and a wall stops you 0.6 m short.
 - **Touch hygiene:** `touch-action: none` while walking. Clear keys on `blur`.
+- **Walk collisions:** test walls against front faces only, and ignore anything the walker
+  starts inside (the first hit is a back face), or a start inside a chair can't move. Find
+  the floor with a down ray from knee height, throttled to about every 90 ms, and climb
+  steps up to about 0.35 m. Leave doors out of the wall test so doorways are open, and
+  ignore roofs and trees. Big ground meshes go on a grid lookup, not a raycast.
+- **Zoom acts on the model, never the page:** cancel Ctrl-wheel everywhere and hand it to
+  the canvas, cancel Safari's `gesture*` events, make Ctrl/⌘ ± dolly the camera, and set
+  `user-scalable=no` and `touch-action: pan-x pan-y` on the page (`docs/viewer.md`).
+- **Nothing over the middle:** the comment panel docks right on a desktop and is a short
+  bottom sheet on a phone. Interior doors can be left out or drawn semi-transparent when
+  they only block the view; exterior doors stay solid. Floor views clip under that floor's
+  ceiling, never through the windows (`docs/viewer.md`, "Floors and inside views").
 - Portrait phones need a wider vertical FOV (72 vs 50). On a desktop, `setViewOffset`
   centers the picture beside the panel.
 - Test in a browser, not by reading code. Headless renders under 20 fps, so test that speed
@@ -308,7 +348,18 @@ After each session, log it (`make tokens`), so the next one can see what this co
 - Headless WebGL can run at 5 fps, and the viewer caps each frame's step, so a 0.6 s
   flight takes seconds. Tests wait on state (`viewer.moving()`, `viewer.walkPace()`),
   never on fixed sleeps.
-- A stair with n risers has n - 1 treads. The last step lands on the walk.
+- A stair with n risers has n - 1 treads. The last step lands on the walk. A stair of one
+  to three steps with no floor above is still steps, not a minimum flight.
+- **Check every top against what's over it.** A liner drawn full height poked through a
+  sloped roof, end walls stood up as parapets, partitions stopped short of the ceiling:
+  clip walls to the roof or ceiling above (`docs/model.md`, "Evidence").
+- A new kind of file reference means updating everything that lists files: the loader,
+  any "every published file is referenced" check, and the "referenced files exist" test.
+- Terrain, trees and sun have their own traps (carve under floors, no-data heights, whole
+  trees, crowns for shadows, DST): `docs/model.md`, "Site, terrain and sun".
+- Screenshot tools that find the PR from the working directory must run inside the target
+  repo's checkout. Build outputs that are gitignored mean a deploy from `main` rebuilds:
+  check `main` matches what you tested first.
 - Brick and other textures on a box-built model: project world position per face
   (no UVs needed), and set anisotropy or it shimmers at grazing angles.
 

@@ -127,6 +127,29 @@ Lessons from real scans:
   gets tied in through an interior scan that sees both.
 - **Write down the residual** next to the transform. "Rear good to about 1", street end
   about 3" in Z" is a real result. Don't claim better.
+- **Scan into scan by agreement.** Fitting an inside scan into an outside one on square
+  rooms is ambiguous by quarter turns; a rule-based fit picked the wrong one. Match
+  features nobody can confuse (window glass), let two or three independent pickers choose
+  them, fit where they agree, and have a fresh verifier check it.
+- **Bend a drifting loop.** A long exterior loop can drift most of a metre at its far end.
+  Pin the walls the inside scan fixes and bend the rest onto them with a stiff spline, no
+  extrapolation, rather than keeping a rigid fit with a big residual.
+- **Georeference on roof edges.** Public lidar's first returns give roof edges and the
+  ridge; fit the model's roof to them (a few tens of cm is typical) and check its height
+  against ground returns.
+
+## No scan
+
+A house can be modelled with no scan at all, from public lidar, the assessor's sketch, the
+owner and photos:
+
+- Footprint, ridge and eave heights from lidar first returns and a canopy-height model.
+- Sizes from known objects in photos: an 80" door, a 16x7' garage door, siding or brick
+  courses, a 48x40" pallet. Write the error bar into the source (`estimate ±12"`).
+- Layout from the owner: ask one concrete question with options, record the answer with
+  a date, and expect corrections.
+- Find the reference photos fast with an image-embedding search over the photo library
+  ("water totes" against a local index), date each one, and prefer the newest.
 
 ## What's new (late 2026)
 

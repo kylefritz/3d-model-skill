@@ -34,6 +34,13 @@ The porch works the same way: `rail_runs()` says where the guards go and
 `baluster_layout()` spaces the balusters under the 4" sphere. The model, the plan, the
 elevation and the baluster count on the buy list all call them.
 
+Plans of a whole house work the same way: the builder writes the plan data (walls,
+openings, stairs) that the drawings read, so they can't disagree, and an owner's
+correction to a stair or a door goes in that data, not in a code constant. Stairs below a
+floor are drawn dashed (DN under UP). Each sheet fits its own extents: drop to the next
+scale (1/4" to 3/16") when a floor doesn't fit, and say so in the title block, rather than
+let the drawing run under it.
+
 ## The register
 
 `model/drawings.yaml` is the register: one brief per sheet saying what was asked for,

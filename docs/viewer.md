@@ -85,12 +85,44 @@ Orbit by default, at `rotateSpeed` 0.45 so a swipe doesn't spin the house. Doubl
 to a spot. Walk keeps your view, puts a joystick under the left thumb on touch screens,
 speeds up while held, and double-tap goes there. The full set of rules is in the skill.
 
+**Zoom acts on the model, never the page.** A trackpad pinch or Ctrl/⌘-scroll over the panel
+would scale the whole page, text and all. `app.js` cancels Ctrl-wheel events anywhere and
+hands them to the canvas, cancels Safari's `gesture*` events, and makes Ctrl/⌘ + and − dolly
+the camera. The viewport meta has `maximum-scale=1,user-scalable=no`, and `html, body` have
+`touch-action: pan-x pan-y` so panels still scroll.
+
+## Floors and inside views
+
+- **Floor views clip under the ceiling, not mid-wall.** A cut at floor + 1.5 m splits every
+  window. Lift off the roof and everything above, clip just under that floor's ceiling,
+  and hide that floor's ceilings (sloped ones too). Walls stay full height.
+- **Inside views widen the lens** on a narrow phone instead of backing the camera out
+  through the wall.
+- **Interior doors** can be left out when they don't help anyone read the model, or drawn
+  semi-transparent so they don't block the view. One shut door that "was just blocking
+  stuff" got removed. Exterior doors stay solid.
+- **Labels stay quiet:** a small muted dot per place; its name shows on hover, near the
+  middle of the screen (2 on a phone, 4 on a desktop) or close by in Walk, and only where it
+  doesn't overlap another name. Hide dots behind the house with one line-of-sight ray per
+  frame, round robin.
+- **Proposed models load on first use.** Existing / Proposed fetches the proposed GLBs only
+  the first time someone presses Proposed.
+
 ## Gotchas we hit
 
 - **No normals, no shadows.** Without normals in the GLB, three flat-shades the faces
   correctly but skips shadows without a warning. Export normals.
 - **Shadow camera bounds** need `updateProjectionMatrix()` after you set them, or the
   shadow box stays at the default 10 m and half the house gets no shadows.
+- **Toggling `castShadow` at runtime** needs `material.needsUpdate = true` on every mesh.
+- **Unlit terrain shows no shadows.** Add a `ShadowMaterial` copy of it. With
+  `logarithmicDepthBuffer`, `polygonOffset` does nothing (the shader writes
+  `gl_FragDepth`), so lift the copy a few cm, and `computeVertexNormals()` if the terrain
+  has none.
+- **Glass alpha in vertex colours is ignored.** three uses vertex colour RGB only; give
+  glass its own transparent material or every window draws opaque.
+- **Bump the script's cache-busting version** whenever loader logic changes along with the
+  data, or returning visitors get new data with the old loader.
 - **Changing `transparent` needs `material.needsUpdate`.** three compiles an opaque shader
   variant, and opacity does nothing until it recompiles. A ghosted wall is several stacked
   faces, so keep each one very faint (8%).

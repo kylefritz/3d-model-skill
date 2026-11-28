@@ -809,6 +809,21 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { jog = e.shiftKey; keys.delete(moveKeys[e.key.toLowerCase()]); });
 addEventListener('blur', () => { keys.clear(); jog = false; resetStick(); });   // a key can stick down across an alt-tab
+// Zoom moves the camera, never the page. A trackpad pinch or Ctrl/⌘-scroll is a wheel event with
+// ctrlKey; over the panel or the dock the browser would scale the whole page, text and all.
+addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  if (e.target !== canvas) canvas.dispatchEvent(new WheelEvent('wheel', e));
+}, {passive: false});
+for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault(), {passive: false});   // Safari's pinch
+addEventListener('keydown', e => {   // Ctrl/⌘ + and − dolly the camera; Ctrl/⌘ 0 does nothing rather than reset the page
+  if (!(e.ctrlKey || e.metaKey) || !['+', '=', '-', '_', '0'].includes(e.key)) return;
+  e.preventDefault();
+  if (walking || e.key === '0') return;
+  const f = e.key === '-' || e.key === '_' ? 1.25 : 0.8;
+  camera.position.sub(orbit.target).multiplyScalar(f).add(orbit.target);
+});
 for (const b of document.querySelectorAll('[data-move]')) {
   b.onpointerdown = e => { keys.add(b.dataset.move); try { b.setPointerCapture(e.pointerId); } catch {} };
   b.onpointerup = b.onpointercancel = () => keys.delete(b.dataset.move);
@@ -829,12 +844,23 @@ function pieceOf(o) {
   for (; o; o = o.parent) { id ??= o.userData.kp_id; label ??= o.userData.kp_label; name ??= o.userData.name; slot ??= o.userData.slot; }
   return {id: id || name || null, label: label || (name ? (slot && slot !== 'shell' ? `${name} (${slot})` : name) : null)};
 }
-function sizeInk() { const r = Math.min(devicePixelRatio, 2); ink.width = innerWidth * r; ink.height = innerHeight * r; drawInk(); }
+// The ink is sized and drawn from its own on-screen box, never innerWidth/innerHeight. On a phone
+// the fixed box and innerHeight differ while the address bar shows or hides, and strokes sized
+// from innerHeight were stretched onto the taller box: they landed below the finger.
+let inkBox = {left: 0, top: 0, width: innerWidth, height: innerHeight};
+function sizeInk() {
+  const b = ink.getBoundingClientRect(), r = Math.min(devicePixelRatio, 2);
+  inkBox = b.width && b.height ? b : {left: 0, top: 0, width: innerWidth, height: innerHeight};
+  ink.width = Math.round(inkBox.width * r); ink.height = Math.round(inkBox.height * r);
+  drawInk();
+}
 addEventListener('resize', sizeInk);
+window.visualViewport?.addEventListener('resize', () => { if (noting) sizeInk(); });
 function drawInk() {
-  const r = ink.width / innerWidth;
-  inkCtx.setTransform(r, 0, 0, r, 0, 0);
-  inkCtx.clearRect(0, 0, innerWidth, innerHeight);
+  const r = ink.width / inkBox.width;
+  inkCtx.setTransform(1, 0, 0, 1, 0, 0);
+  inkCtx.clearRect(0, 0, ink.width, ink.height);
+  inkCtx.setTransform(r, 0, 0, r, -inkBox.left * r, -inkBox.top * r);   // strokes are in client pixels
   Object.assign(inkCtx, {lineCap: 'round', lineJoin: 'round', lineWidth: 4, strokeStyle: INK});
   for (const st of strokes) {
     inkCtx.beginPath();
@@ -891,7 +917,11 @@ $('comment').onclick = () => noteMode(true);
 $('note-cancel').onclick = () => noteMode(false);
 for (const b of document.querySelectorAll('#note-tool button')) b.onclick = () => setTool(b.dataset.tool);
 $('note-undo').onclick = () => { const last = undo.pop(); if (last === 'pin') pins.pop().el.remove(); else if (last === 'stroke') { strokes.pop(); drawInk(); } hint(); };
-ink.addEventListener('pointerdown', e => { if (tool !== 'pen') return; ink.setPointerCapture(e.pointerId); inkStroke = [[e.clientX, e.clientY]]; strokes.push(inkStroke); undo.push('stroke'); drawInk(); hint(); });
+ink.addEventListener('pointerdown', e => {
+  if (tool !== 'pen') return;
+  const b = ink.getBoundingClientRect();
+  if (Math.abs(b.height - inkBox.height) > 0.5 || Math.abs(b.top - inkBox.top) > 0.5) sizeInk();   // the address bar moved since
+  ink.setPointerCapture(e.pointerId); inkStroke = [[e.clientX, e.clientY]]; strokes.push(inkStroke); undo.push('stroke'); drawInk(); hint(); });
 ink.addEventListener('pointermove', e => { if (!inkStroke || !ink.hasPointerCapture(e.pointerId)) return; inkStroke.push([e.clientX, e.clientY]); drawInk(); });
 ink.addEventListener('pointerup', () => { inkStroke = null; });
 ink.addEventListener('pointercancel', () => { inkStroke = null; });
@@ -904,12 +934,13 @@ function snapshot() {
   const src = renderer.domElement, k = Math.min(1, 1600 / src.width), w = Math.round(src.width * k), h = Math.round(src.height * k);
   const out = Object.assign(document.createElement('canvas'), {width: w, height: h}), g = out.getContext('2d');
   g.drawImage(src, 0, 0, w, h);
-  g.drawImage(ink, 0, 0, w, h);
-  const s = w / innerWidth;
+  sizeInk();
+  const c = src.getBoundingClientRect(), s = w / c.width;   // client px -> picture px, from the frame's own box
+  g.drawImage(ink, (inkBox.left - c.left) * s, (inkBox.top - c.top) * s, inkBox.width * s, inkBox.height * s);
   placePins();
   for (const p of pins) {
     if (p.el.hidden) continue;
-    const x = parseFloat(p.el.style.left) * s, y = parseFloat(p.el.style.top) * s, r = 13 * s;
+    const x = (parseFloat(p.el.style.left) - c.left) * s, y = (parseFloat(p.el.style.top) - c.top) * s, r = 13 * s;
     g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r + 2 * s, 0, 7); g.fill();
     g.fillStyle = INK; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     Object.assign(g, {fillStyle: '#fff', font: `600 ${13 * s}px system-ui, sans-serif`, textAlign: 'center', textBaseline: 'middle'});

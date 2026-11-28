@@ -11,7 +11,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe6ea; color: var(--ink);
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-text-size-adjust: 100%; }
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-text-size-adjust: 100%;
+  touch-action: pan-x pan-y; }   /* panels still scroll; a pinch never zooms the page (app.js sends zoom to the model) */
 #viewport, #viewport canvas { position: fixed; inset: 0; display: block; }
 body.walking #viewport canvas { touch-action: none; }
 button, select, input { font: inherit; color: inherit; }
@@ -146,12 +147,15 @@ body.full #panel, body.full #dock, body.full #title, body.full #compass { displa
 @media (max-width: 720px) { #dock #comment span { display: none; } }
 body.noting #dock { display: none; }
 #note { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom));
-  width: min(560px, calc(100% - 32px)); max-height: 70vh; overflow: auto; display: flex; flex-direction: column; gap: 8px;
+  width: min(560px, calc(100% - 32px)); max-height: 40dvh; overflow: auto; display: flex; flex-direction: column; gap: 8px;
   background: var(--surface); padding: 10px 12px; border-radius: 14px; box-shadow: 0 2px 14px rgba(0,0,0,.16); }
-@media (min-width: 721px) {   /* beside the design panel, centred in the picture like the view offset */
-  #note { left: calc(50% - 172px); width: min(560px, calc(100% - 376px)); }
+/* Never over the middle of the view: on a desktop the note takes the design panel's place on
+   the right; on a phone it is a bottom sheet of at most 40% of the height. */
+@media (min-width: 721px) {
+  #note { left: auto; transform: none; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top));
+    bottom: auto; width: 320px; max-height: calc(100% - 24px); }
 }
-@media (max-width: 720px) { body.noting #panel { display: none; } }
+body.noting #panel { display: none; }
 #note[hidden] { display: none; }
 #note .note { margin: 0; }
 .note-row { display: flex; gap: 8px; align-items: center; }

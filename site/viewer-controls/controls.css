@@ -16,7 +16,11 @@ body.vc-walking canvas { touch-action: none; }
     display: flex; justify-content: space-between; align-items: flex-end; padding: 0 16px; pointer-events: none; }
   .vc-pad[hidden] { display: none; }
   .vc-pad > * { pointer-events: auto; }
-  .vc-pad .vc-keys, .vc-pad .vc-finish, .vc-pad .vc-hint-keys { display: none; }
+  .vc-pad .vc-keys, .vc-pad .vc-hint-keys { display: none; }
+  /* joystick left, Stop walking in the middle, up/down right: the way out is always on screen */
+  .vc-pad .vc-stick { order: 0; }
+  .vc-pad .vc-finish { order: 1; margin: 0 8px 4px; min-height: 44px; padding: 10px 14px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .vc-pad .vc-rise { order: 2; }
   .vc-rise { flex-direction: column; }
   .vc-stick { display: block; flex: none; position: relative; width: 128px; height: 128px; border-radius: 50%;
     background: rgba(23,32,28,.28); border: 2px solid rgba(255,255,255,.7); touch-action: none; }

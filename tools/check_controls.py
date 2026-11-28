@@ -97,6 +97,21 @@ def desktop(browser, base, shots):
     check(page.evaluate("viewer.controls.walk.on"), "G starts walking")
     page.keyboard.press("g")
     check(not page.evaluate("viewer.controls.walk.on"), "G stops walking")
+    # G from up in the air comes down where the view was looking, on its floor
+    page.evaluate("""(() => { const t = viewer.orbit.target.clone();
+      viewer.controls.flyTo([t.x, t.y + 25, t.z + 15], t.toArray(), {instant: true}); window.tg = t; })()""")
+    page.keyboard.press("g")
+    page.wait_for_timeout(300)
+    pr = page.evaluate("viewer.controls.walk.probe()")
+    check(
+        pr["walking"] and pr["floorY"] is not None and abs(pr["eye"][1] - pr["floorY"] - 1.6) < 0.2,
+        f"G from the air stands on the floor at the view's target (eye {pr['eye'][1]:.2f}, floor {pr['floorY']})",
+    )
+    check(
+        page.evaluate("Math.hypot(viewer.camera.position.x - tg.x, viewer.camera.position.z - tg.z)") < 0.3,
+        "right at the target",
+    )
+    page.keyboard.press("g")
     page.keyboard.press("p")
     page.wait_for_timeout(300)
     check(page.evaluate("viewer.state()") == "existing", "P switches to existing")
@@ -159,7 +174,8 @@ def desktop(browser, base, shots):
       const canvas = document.createElement('canvas');
       document.body.append(canvas);
       window.__act = false;
-      window.__vc2 = m.mountControls({THREE: T, camera: cam, orbit, canvas, hooks: {active: () => window.__act}});
+      window.__vc2 = m.mountControls({THREE: T, camera: cam, orbit, canvas, hooks: {active: () => window.__act,
+        floor: () => window.__floor ?? null, walled: () => !!window.__wall}});
       window.__cam2 = cam; window.__orbit2 = orbit;
       let t = performance.now();
       (function tick(now) { window.__vc2.update((now - t) / 1000); t = now; requestAnimationFrame(tick); })(t);
@@ -176,6 +192,22 @@ def desktop(browser, base, shots):
     check(page.evaluate("__vc2.lookTarget().distanceTo(__cam2.position)") > 2.9, "lookTarget() is ahead of the camera while walking")
     page.evaluate("__vc2.walk.stop()")
     check(page.evaluate("__vc2.lookTarget().distanceTo(__orbit2.target)") < 1e-6, "lookTarget() is the orbit target when not walking")
+    # a site's own footing and walls: hooks.floor and hooks.walled
+    page.evaluate("__act = true; window.__floor = 0.5; __vc2.walk.start()")
+    try:
+        page.wait_for_function("Math.abs(__cam2.position.y - 2.1) < 0.05", timeout=10000)
+        footed = True
+    except Exception:
+        footed = False
+    check(footed, "hooks.floor sets the footing (eye 1.6 m over it)")
+    page.evaluate("window.__wall = true; window.__w0 = __cam2.position.clone()")
+    page.keyboard.down("w")
+    page.wait_for_timeout(600)
+    page.keyboard.up("w")
+    check(page.evaluate("Math.hypot(__cam2.position.x - __w0.x, __cam2.position.z - __w0.z)") < 0.01, "hooks.walled stops you")
+    page.evaluate("window.__wall = false")
+    check(hold(page, "w", "__cam2.position.distanceTo(__w0) > 0.2"), "and lets you go when it says so")
+    page.evaluate("__vc2.walk.stop(); window.__floor = null")
     page.evaluate("__vc2.destroy()")
 
     # the lens control in the panel

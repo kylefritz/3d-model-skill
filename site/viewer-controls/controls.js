@@ -118,6 +118,9 @@ const T = {
  *           Omit it for a full-screen viewer (always active); engagement(canvas) gives the usual rule.
  *         blocked() -> true while keys and taps belong to something else (a comment panel),
  *         baseFov() -> {fov, inside} of the view on screen, onWalk(on), onChange() (sync the link),
+ *         startAt() -> {eye, target, floor} where G / the Walk button starts when no place is given,
+ *         floor({x, z, feet}) -> y | {y} | null and walled({x, z, feet}, dir, dist) -> bool: a site's own
+ *           footing and collision instead of raycasting walkMeshes (a scan too big to raycast, steps),
  *         frame(dt) (per-frame work such as cutBlockers)}.
  * extraKeys: [{key, label, run}] on free keys only.
  * root: where the walk pad, help and lens control go (document.body).
@@ -248,8 +251,14 @@ export function mountControls(o) {
     ray.set(origin, dir); ray.far = far;
     return ray.intersectObjects(targets(), true).filter(solid);
   }
+  // where your feet are: the floor you stand on, or under the eye when there is none yet
+  const feetY = () => (floorY != null ? floorY : camera.position.y - tune.eye - lift);
+  const yOf = f => (f == null ? null : typeof f === 'number' ? f : f.y ?? null);
   // Front faces stop you; a back face first means you're inside that thing (a sofa you started in).
+  // A site with its own collision (a grid over a scan too big to raycast, steps and ledges it knows
+  // about) gives hooks.walled({x, z, feet}, dir, dist) -> true when that move is not allowed.
   function walled(dir, dist) {
+    if (hooks.walled) return !!hooks.walled({x: camera.position.x, z: camera.position.z, feet: feetY()}, dir, dist);
     for (const h of [camera.position.y, camera.position.y - tune.eye + tune.knee]) {
       tmp.o.set(camera.position.x, h, camera.position.z);
       for (const hit of cast(tmp.o, dir, dist + tune.radius)) {
@@ -262,10 +271,35 @@ export function mountControls(o) {
     }
     return false;
   }
-  function probeFloor() {
-    tmp.o.set(camera.position.x, camera.position.y - tune.eye - lift + tune.knee, camera.position.z);
-    const hit = cast(tmp.o, tmp.d.set(0, -1, 0), tune.floorFar).find(h => !h.face || tmp.n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5);
+  // The floor under (x, z) for feet at `feet`: a ray down from knee height, at most floorFar below.
+  // hooks.floor({x, z, feet}) -> y or {y} (or null) replaces the ray for a site that knows better.
+  function floorUnder(x, z, feet) {
+    if (hooks.floor) {
+      const y = yOf(hooks.floor({x, z, feet}));
+      return y != null && y >= feet - tune.floorFar ? y : null;
+    }
+    tmp.o.set(x, feet + tune.knee, z);
+    const hit = cast(tmp.o, tmp.d.set(0, -1, 0), tune.knee + tune.floorFar).find(h => !h.face || tmp.n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5);
     return hit ? hit.point.y : null;
+  }
+  const probeFloor = () => floorUnder(camera.position.x, camera.position.z, camera.position.y - tune.eye - lift);
+  // Starting to walk from an orbit view up in the air: stand on whatever the view looks at, facing
+  // the way the camera faced. The floor there is the highest one at most a storey above the target.
+  function standAtTarget() {
+    const t = orbit.target;
+    const y = hooks.floor ? yOf(hooks.floor({x: t.x, z: t.z, feet: t.y + 1})) : (() => {
+      tmp.o.set(t.x, t.y + 2, t.z);
+      const hit = cast(tmp.o, tmp.d.set(0, -1, 0), 60).find(h => !h.face || tmp.n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5);
+      return hit ? hit.point.y : null;
+    })();
+    if (y == null) return false;
+    tmp.f.copy(t).sub(camera.position).setY(0);
+    if (tmp.f.lengthSq() < 1e-6) camera.getWorldDirection(tmp.f).setY(0);
+    tmp.f.normalize();
+    camera.position.set(t.x, y + tune.eye, t.z);
+    camera.lookAt(t.x + tmp.f.x, y + tune.eye, t.z + tmp.f.z);
+    floorY = y;
+    return true;
   }
   function move(dir, dist) {
     if (dist <= 0) return;
@@ -273,15 +307,21 @@ export function mountControls(o) {
   }
   const walk = {
     get on() { return walking; },
+    // start(): walk from here. start({eye, target, floor}): from there. With no place given the
+    // site may pick one (hooks.startAt() -> {eye, target, floor} or null: a photo's spot, the
+    // front steps); else from the camera if there's a floor under it, else at the orbit target.
     start(at = {}) {
       if (walking && !at.eye) return;
       fly = null;
+      if (!at.eye) at = hooks.startAt?.() || at;
+      lift = 0;
+      floorY = at.floor != null ? at.floor : null;                // an explicit floor beats a ray that might find the floor above
       if (at.eye) { camera.position.fromArray(at.eye); camera.lookAt(new THREE.Vector3().fromArray(at.target || at.look)); }
-      walking = true; orbit.enabled = false; glide = look = null; held.clear(); resetStick(); insideOf.clear(); lift = 0; holdTime = 0;
+      else if (floorY == null && probeFloor() == null) standAtTarget();   // up in the air: come down where you were looking
+      walking = true; orbit.enabled = false; glide = look = null; held.clear(); resetStick(); insideOf.clear(); holdTime = 0;
       camera.up.set(0, 1, 0);
       rot.setFromQuaternion(camera.quaternion, 'YXZ'); rot.z = 0;   // walk from right here, looking where you were; only level the roll
       camera.quaternion.setFromEuler(rot);
-      floorY = at.floor != null ? at.floor : null;                // an explicit floor beats a ray that might find the floor above
       if (floorY != null) camera.position.y = floorY + tune.eye;
       floorAt = performance.now();
       pad.hidden = false; document.body.classList.add('vc-walking');
@@ -293,6 +333,10 @@ export function mountControls(o) {
       walking = false; glide = look = null; held.clear(); resetStick();
       camera.getWorldDirection(tmp.d);
       orbit.target.copy(camera.position).addScaledVector(tmp.d, 3);
+      // an orbit that keeps the camera above its target (maxPolarAngle) would swing the camera to
+      // a level or upward look: drop that point just enough instead (at most a couple of degrees)
+      const minDrop = 3 * Math.cos(orbit.maxPolarAngle ?? Math.PI) + 0.02;
+      if (camera.position.y - orbit.target.y < minDrop) orbit.target.y = camera.position.y - minDrop;
       orbit.enabled = true; orbit.update();
       pad.hidden = true; document.body.classList.remove('vc-walking');
       hooks.onWalk?.(false); hooks.onChange?.();

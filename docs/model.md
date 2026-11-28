@@ -81,7 +81,9 @@ the US) for the core, a coarser ring for the hills, aerial imagery draped on it.
 rasters out of git.
 
 - **Carve the ground under every floor** (a list of polygon and z), and push it below
-  cellars. Otherwise the slope pokes through a raised floor or floods the cellar.
+  cellars. Otherwise the slope pokes through a raised floor or floods the cellar. Don't
+  draw ground or terrain layers (lidar points, scan scraps) inside the house footprint at
+  all, so none of them can cover a basement floor.
 - **Mask no-data.** A DEM sampled past its edge returns its no-data value; read as a
   height, it sent a property line hundreds of metres into the ground, and because the line
   was drawn on top it showed from every view. Fall back to the coarser raster there, and

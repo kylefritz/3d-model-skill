@@ -96,8 +96,19 @@ the camera. The viewport meta has `maximum-scale=1,user-scalable=no`, and `html,
 - **Floor views clip under the ceiling, not mid-wall.** A cut at floor + 1.5 m splits every
   window. Lift off the roof and everything above, clip just under that floor's ceiling,
   and hide that floor's ceilings (sloped ones too). Walls stay full height.
+- **One view per room.** Each room gets one eye-level inside view, and picking the room in
+  the places list goes there. Compute a default from the room polygon: stand 0.5 m in from
+  the corner with the longest diagonal (skip corners inside furniture over 1.2 m tall), eye
+  at floor + 1.6 m, looking 80% of the way to the far corner at floor + 1.0 m. Allow a
+  per-room `view:` override, because the default failed in 3 of 14 rooms (an open door
+  filling a tiny bath, a furnace in a cellar, a camera against the wall of a narrow hall):
+  render every room and look. Mark these views `inside: true`.
 - **Inside views widen the lens** on a narrow phone instead of backing the camera out
   through the wall.
+- **A first visit starts at the front door.** An empty link opens on foot at the main
+  entrance, walking in. Test for the empty link before anything writes to the address
+  (setting the opening view adds `view=`), and give the walk start an explicit floor
+  height, or it lands on an upper floor that sits over the entrance.
 - **Interior doors** can be left out when they don't help anyone read the model, or drawn
   semi-transparent so they don't block the view. One shut door that "was just blocking
   stuff" got removed. Exterior doors stay solid.

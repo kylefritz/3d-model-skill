@@ -92,8 +92,11 @@ rasters out of git.
   sad. **Trees never block the view of the model.** Fade or cut, whole, any tree between
   the camera and the orbit target or close to the camera. Tag each tree's vertices with its
   base (a vertex attribute, set once per tree) and decide in the vertex shader; never cut
-  per vertex, because a sliced crown looks like a broken model. Keep tree shadows on for
-  sun studies.
+  per vertex, because a sliced crown looks like a broken model. Hide a blocking tree in
+  the colour pass only and leave it in the shadow pass: separate meshes get
+  `colorWrite`/`depthWrite` off; merged geometry is cut in the main shader and given a
+  `customDepthMaterial` without the cut. The view stays clear, the shadows stay right, and
+  the cut never has to switch off for a sun study.
 - **Sun and shadow.** A first-surface DSM blocks every ray under an overhanging crown, so
   model crowns as ellipsoids (base from canopy-return percentiles, top from the lidar) and
   solid structures as voxels. Bare deciduous trees need invisible, shadow-only crowns in

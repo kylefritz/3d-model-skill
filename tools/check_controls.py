@@ -9,7 +9,9 @@
 Desktop: a first visit starts walking at the entrance; W/A/D/Q/E move; Esc stops right
 there; the same keys work looking around; [ and ] change the view angle and the link; ?
 opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page.
-Phone: an inside view widens the lens instead of backing out, and the joystick walks.
+Phone: an inside view widens the lens instead of backing out, and the joystick walks. At
+390x844 and 669x755 (touch, coarse pointer) Walk shows the joystick, up/down and Stop walking
+on top of everything, and a viewer whose startAt/floor/walled hooks all throw still walks.
 Headless WebGL is slow, so it waits on state, never on a fixed time.
 """
 
@@ -218,6 +220,99 @@ def desktop(browser, base, shots):
     page.close()
 
 
+PAD_ON_TOP = """sel => { const e = document.querySelector(sel); if (!e) return false;
+  const b = e.getBoundingClientRect(); if (!b.width || !b.height) return false;
+  const x = b.left + b.width / 2, y = b.top + b.height / 2;
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+  const top = document.elementFromPoint(x, y); return !!top && (top === e || e.contains(top)); }"""
+
+
+def drag_stick(page, scope, moved_js, timeout=20000):
+    """Push the joystick up and hold it until moved_js holds."""
+    box = page.locator(f"{scope} .vc-stick").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx, cy - 60)
+    try:
+        page.wait_for_function(moved_js, timeout=timeout)
+        moved = True
+    except Exception:
+        moved = False
+    page.mouse.up()
+    return moved
+
+
+def throwing_hooks(page, label):
+    """A second viewer whose startAt, floor and walled all throw (colliders not built yet):
+    walk still starts, the pad shows on top with its joystick, up/down and Stop walking, and the
+    joystick walks."""
+    page.evaluate("""async () => {
+      const m = await import('./viewer-controls/controls.js');
+      const T = viewer.THREE, cam = new T.PerspectiveCamera(50, 1, 0.1, 100);
+      cam.position.set(0, 1.6, 6);
+      const orbit = {enabled: true, target: new T.Vector3(0, 1.6, 0), minDistance: 0.1, maxDistance: 100,
+        update() { cam.lookAt(this.target); }, addEventListener() {}, removeEventListener() {}};
+      orbit.update();
+      const root = document.createElement('div'); root.id = 'vc-throw'; document.body.append(root);
+      const canvas = document.createElement('canvas'); root.append(canvas);
+      const boom = () => { throw new Error('colliders not built yet'); };
+      window.__warns = [];
+      const warn = console.warn; console.warn = (...a) => { __warns.push(String(a[0])); warn(...a); };
+      window.__vc3 = m.mountControls({THREE: T, camera: cam, orbit, canvas, root,
+        hooks: {startAt: boom, floor: boom, walled: boom, onWalk: boom}});
+      window.__cam3 = cam;
+      let t = performance.now();
+      (function tick(now) { if (!window.__vc3) return; __vc3.update((now - t) / 1000); t = now; requestAnimationFrame(tick); })(t);
+    }""")
+    threw = None
+    try:
+        page.evaluate("__vc3.walk.start()")
+    except Exception as e:
+        threw = str(e)
+    check(threw is None, f"{label}: walk.start() never throws when the site's hooks do {threw or ''}")
+    check(page.evaluate("__vc3.walk.on"), f"{label}: walk starts anyway")
+    for sel, what in ((".vc-stick", "joystick"), (".vc-rise", "up/down"), (".vc-finish", "Stop walking")):
+        check(page.evaluate(PAD_ON_TOP, f"#vc-throw {sel}"), f"{label}: the {what} shows, on top")
+    page.evaluate("window.__p3 = __cam3.position.clone()")
+    check(drag_stick(page, "#vc-throw", "__cam3.position.distanceTo(__p3) > 0.2"), f"{label}: the joystick walks")
+    check(abs(page.evaluate("__cam3.position.y") - 1.6) < 0.05, f"{label}: a throwing floor keeps the height you had")
+    check(sorted(page.evaluate("__vc3.hookErrors()")) == ["floor", "onWalk", "startAt", "walled"],
+          f"{label}: hookErrors() names the hooks that threw ({page.evaluate('__vc3.hookErrors()')})")
+    check(page.evaluate("__warns.filter(w => w.includes('hooks.')).length") == 4, f"{label}: one console warning per hook, not per frame")
+    page.click("#vc-throw .vc-finish")
+    check(not page.evaluate("__vc3.walk.on"), f"{label}: Stop walking stops")
+    page.evaluate("__vc3.destroy(); window.__vc3 = null; document.getElementById('vc-throw').remove()")
+
+
+PHONES = [
+    ("iPhone 390x844", {"viewport": {"width": 390, "height": 844}}),
+    ("phone 669x755", {"viewport": {"width": 669, "height": 755}}),   # a larger phone, wide in Chrome on iOS
+]
+
+
+def phone_sizes(p, browser, base):
+    """Every phone size: the site's own Walk button shows the pad, and throwing hooks don't stop it."""
+    dev = p.devices["iPhone 13"]
+    for label, size in PHONES:
+        page = browser.new_page(**{**dev, **size, "has_touch": True, "is_mobile": True})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(base + "?view=inside")
+        page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
+        check(page.evaluate("matchMedia('(pointer: coarse)').matches"), f"{label}: a coarse pointer")
+        page.click("#walk")
+        for sel, what in ((".vc-stick", "joystick"), (".vc-rise", "up/down"), (".vc-finish", "Stop walking")):
+            check(page.evaluate(PAD_ON_TOP, sel), f"{label}: Walk shows the {what}, on top")
+        page.evaluate("window.p0 = viewer.camera.position.clone()")
+        check(drag_stick(page, "", "viewer.camera.position.distanceTo(window.p0) > 0.2"), f"{label}: the joystick walks")
+        page.click(".vc-finish")
+        check(not page.evaluate("viewer.controls.walk.on"), f"{label}: Stop walking stops")
+        throwing_hooks(page, label)
+        check(not errors, f"{label}: no page errors {errors[:2]}")
+        page.close()
+
+
 def phone(p, browser, base, shots):
     page = browser.new_page(**p.devices["iPhone 13"])
     errors = []
@@ -270,6 +365,7 @@ def main():
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         desktop(browser, base, shots)
         phone(p, browser, base, shots)
+        phone_sizes(p, browser, base)
         browser.close()
     if failures:
         print(f"{len(failures)} failed")

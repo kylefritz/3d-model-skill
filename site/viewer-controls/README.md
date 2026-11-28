@@ -68,7 +68,7 @@ controls.update(dt);
 panel.append(controls.fov.element);      // the lens control, where the site likes
 ```
 
-Returns `{walk, fov, help, flyTo, update, lookTarget, active, moving, touch, keys, destroy}`:
+Returns `{walk, fov, help, flyTo, update, lookTarget, active, moving, touch, hookErrors, keys, destroy}`:
 
 - `lookTarget(ahead = 3)`: what the camera looks at, in walk and orbit alike. `orbit.target`
   goes stale while walking, so links and sightline tests (`cutBlockers`) should use this.
@@ -129,6 +129,32 @@ hooks: {
 starts from the camera if there's a floor under it, and otherwise (an overhead view, up in the air)
 stands on the floor at the orbit target, facing the way the camera faced.
 
+### Hooks that throw never stop walk
+
+Every hook is called through `guardHooks()`. One that throws logs one console warning (per hook,
+not per frame) and walk carries on with a fallback, so the Walk button always starts walking and
+a phone always gets its joystick:
+
+| Hook throws | Walk does |
+|---|---|
+| `startAt` (or returns no usable `{eye}`) | starts from the camera, right where it is |
+| `floor` | keeps the last good floor height, else stays level (camera height − eye height) |
+| `walled` | no wall: you can move |
+| `active` | the keys stay the viewer's |
+| any other | nothing, as if the hook were absent |
+
+`controls.hookErrors()` lists the hooks that have thrown. The usual cause: a hook that reads
+something the site builds lazily (colliders built on the first `standing()`), called cold after a
+link that opened a room view. Build it inside the hook instead (`colliders ??= buildColliders()`),
+and check a cold start on a phone: open a non-empty link, tap Walk, see the pad.
+
+## Phones
+
+On any coarse pointer (`@media (pointer: coarse)`, never a width-only query, so a 669 px wide
+phone gets it as surely as a 390 px one) the pad is the joystick under the left thumb, Stop walking
+in the middle and up/down on the right. A site may move the pad (`bottom`, `z-index`) but must
+keep all three on screen and on top.
+
 ## Walk rules
 
 - Front faces stop you; a back face first means you're inside that thing (a sofa you started
@@ -143,5 +169,8 @@ stands on the floor at the orbit target, facing the way the camera faced.
 ## Tests
 
 `node tools/check_keymap.mjs [path/to/controls.js]`: the contract (canonical keys present, one
-meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-material meshes). `uv run tools/check_controls.py URL`: a person's
-session on a desktop and a phone.
+meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-material meshes,
+hooks that throw guarded with their fallbacks). `uv run tools/check_controls.py URL`: a person's
+session on a desktop and a phone, plus Walk at 390x844 and 669x755 with touch (joystick, up/down
+and Stop walking on top, the joystick walks) and a viewer whose `startAt`, `floor` and `walled`
+all throw still walking.

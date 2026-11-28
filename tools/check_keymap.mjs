@@ -68,4 +68,33 @@ cutBlockers([a, b], cam, {x: 40, z: 0});
 check(aMeshes[1].material.every(m => m.colorWrite), 'moving the target brings the tree back, every material');
 check(typeof mod.engagement === 'function' && typeof mod.emptyLink === 'function', 'engagement() and emptyLink() are exported');
 
+// hooks that throw never stop walk: each warns once and returns its fallback
+const {guardHooks, startPlace, THREW} = mod;
+check(typeof guardHooks === 'function' && typeof startPlace === 'function', 'guardHooks() and startPlace() are exported');
+if (guardHooks && startPlace) {
+  const warns = [];
+  const boom = () => { throw new Error('colliders not built yet'); };
+  const raw = {startAt: boom, floor: boom, walled: boom, active: boom, onWalk: boom, baseFov: () => ({fov: 40})};
+  const g = guardHooks(raw, (...a) => warns.push(a));
+  let escaped = null;
+  try {
+    check(g.hooks.startAt() === undefined, 'a throwing startAt gives nothing (walk starts from the camera)');
+    check(g.hooks.floor({x: 0, z: 0, feet: 0}) === THREW, 'a throwing floor says so (walk keeps the last good height)');
+    check(g.hooks.walled({x: 0, z: 0, feet: 0}, {}, 1) === false, 'a throwing walled is no wall');
+    check(g.hooks.active() === true, 'a throwing active leaves the keys with the viewer');
+    g.hooks.onWalk(true); g.hooks.floor({}); g.hooks.floor({});
+  } catch (e) { escaped = e; }
+  check(!escaped, `no hook's throw escapes the guard ${escaped || ''}`);
+  check(warns.length === 5, `one warning per hook that threw, not per call (${warns.length})`);
+  check(g.threw().sort().join() === 'active,floor,onWalk,startAt,walled', `threw() names them (${g.threw()})`);
+  check(g.hooks.baseFov().fov === 40 && g.hooks.missing === undefined, 'hooks that work, and hooks that are absent, are unchanged');
+  raw.later = boom;
+  let lateOk = true;
+  try { g.hooks.later(); } catch { lateOk = false; }
+  check(lateOk, 'a hook added after mounting is guarded too');
+  check(startPlace({eye: [0, 1.6, 0], target: [0, 1.6, -1], floor: 0})?.floor === 0, 'startPlace keeps a good place');
+  check(startPlace({eye: [0, NaN, 0]}) === null && startPlace(null) === null && startPlace({target: [0, 0, 0]}) === null, 'startPlace refuses a place without a usable eye');
+  check(startPlace({eye: [1, 2, 3], look: [1, 2, 2]})?.target?.[2] === 2, 'startPlace takes look for target');
+}
+
 if (fails.length) { console.error(`${fails.length} failed`); process.exit(1); }

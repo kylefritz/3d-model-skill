@@ -104,9 +104,46 @@ const T = {
   autoPortrait: 72, autoInsidePortrait: 95,     // vertical degrees in auto on a phone held upright
 };
 
+// ---------------------------------------------------------------- hooks that throw
+// A site's hook that throws must never stop walk from starting: a floor() that reads colliders the
+// site builds later would otherwise leave a phone with no joystick at all. Each hook is called
+// through this guard: a throw logs one console warning per hook and the call returns that hook's
+// fallback (THREW for floor, so walk can use the last good height; true for active; else
+// undefined, which every caller already treats as "the site said nothing").
+export const THREW = Symbol('viewer-controls: hook threw');
+const HOOK_FALLBACK = {active: true, floor: THREW, walled: false};
+export function guardHooks(raw = {}, warn = (...a) => console.warn(...a)) {
+  const threw = new Set(), wrapped = new Map();
+  const guard = (name, f) => {   // one wrapper per hook name, remade if the site swaps the function
+    const w = wrapped.get(name);
+    if (w?.f === f) return w.call;
+    const call = function (...args) {
+      try { return f.apply(raw, args); }
+      catch (e) {
+        if (!threw.has(name)) { threw.add(name); warn(`viewer-controls: hooks.${name} threw; carrying on without it`, e); }
+        return name in HOOK_FALLBACK ? HOOK_FALLBACK[name] : undefined;
+      }
+    };
+    wrapped.set(name, {f, call});
+    return call;
+  };
+  // a Proxy, so a hook the site adds after mounting is guarded too
+  const hooks = new Proxy(raw, {get: (t, k) => (typeof t[k] === 'function' && typeof k === 'string' ? guard(k, t[k]) : t[k])});
+  return {hooks, threw: () => [...threw]};
+}
+const isVec = a => Array.isArray(a) && a.length >= 3 && a.slice(0, 3).every(Number.isFinite);
+// A place to start walking, or null when startAt gave nothing usable (a typo'd field, NaN).
+export function startPlace(at) {
+  if (!at || typeof at !== 'object' || !isVec(at.eye)) return null;
+  const target = at.target || at.look;
+  return {eye: at.eye, target: isVec(target) ? target : null, floor: Number.isFinite(at.floor) ? at.floor : null};
+}
+
 // ---------------------------------------------------------------- mount
 /**
- * mountControls({THREE, camera, orbit, canvas, ...}) -> {walk, fov, keys, help, flyTo, update, lookTarget, active, moving, destroy}
+ * mountControls({THREE, camera, orbit, canvas, ...}) -> {walk, fov, keys, help, flyTo, update, lookTarget, active, moving, hookErrors, destroy}
+ *
+ * Every hook is guarded (guardHooks): one that throws warns once and walk carries on without it.
  *
  * THREE, camera, orbit (OrbitControls), canvas: required.
  * walkMeshes(): the Object3D(s) walk collides with and stands on.
@@ -127,7 +164,8 @@ const T = {
  */
 export function mountControls(o) {
   const {THREE, camera, orbit, canvas} = o;
-  const hooks = o.hooks || {}, views = o.views || {count: () => 0, show() {}}, tune = {...T, ...(o.tuning || {})};
+  const guarded = guardHooks(o.hooks || {});
+  const hooks = guarded.hooks, views = o.views || {count: () => 0, show() {}}, tune = {...T, ...(o.tuning || {})};
   const extra = checkExtraKeys(o.extraKeys || []);
   const root = o.root || document.body;
   const off = [];   // [target, type, fn, opts] to remove on destroy
@@ -275,7 +313,9 @@ export function mountControls(o) {
   // hooks.floor({x, z, feet}) -> y or {y} (or null) replaces the ray for a site that knows better.
   function floorUnder(x, z, feet) {
     if (hooks.floor) {
-      const y = yOf(hooks.floor({x, z, feet}));
+      const r = hooks.floor({x, z, feet});
+      if (r === THREW) return floorY != null ? floorY : feet;   // the last good height, else stay level where you are
+      const y = yOf(r);
       return y != null && y >= feet - tune.floorFar ? y : null;
     }
     tmp.o.set(x, feet + tune.knee, z);
@@ -287,7 +327,7 @@ export function mountControls(o) {
   // the way the camera faced. The floor there is the highest one at most a storey above the target.
   function standAtTarget() {
     const t = orbit.target;
-    const y = hooks.floor ? yOf(hooks.floor({x: t.x, z: t.z, feet: t.y + 1})) : (() => {
+    const y = hooks.floor ? (r => (r === THREW ? null : yOf(r)))(hooks.floor({x: t.x, z: t.z, feet: t.y + 1})) : (() => {
       tmp.o.set(t.x, t.y + 2, t.z);
       const hit = cast(tmp.o, tmp.d.set(0, -1, 0), 60).find(h => !h.face || tmp.n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5);
       return hit ? hit.point.y : null;
@@ -310,13 +350,21 @@ export function mountControls(o) {
     // start(): walk from here. start({eye, target, floor}): from there. With no place given the
     // site may pick one (hooks.startAt() -> {eye, target, floor} or null: a photo's spot, the
     // front steps); else from the camera if there's a floor under it, else at the orbit target.
+    // Walk always starts and the pad always shows: a hook that throws (or a place that isn't one)
+    // falls back to walking from the camera, right where it is.
     start(at = {}) {
+      at = at || {};
       if (walking && !at.eye) return;
       fly = null;
-      if (!at.eye) at = hooks.startAt?.() || at;
+      let place = startPlace(at);
+      if (!place && !at.eye) {
+        const s = hooks.startAt?.();
+        place = startPlace(s);
+        if (s && !place) console.warn('viewer-controls: hooks.startAt gave no usable {eye, target, floor}; walking from the camera', s);
+      } else if (!place) console.warn('viewer-controls: walk.start() got no usable {eye, target, floor}; walking from the camera', at);
       lift = 0;
-      floorY = at.floor != null ? at.floor : null;                // an explicit floor beats a ray that might find the floor above
-      if (at.eye) { camera.position.fromArray(at.eye); camera.lookAt(new THREE.Vector3().fromArray(at.target || at.look)); }
+      floorY = place ? place.floor : Number.isFinite(at.floor) ? at.floor : null;   // an explicit floor beats a ray that might find the floor above
+      if (place) { camera.position.fromArray(place.eye); if (place.target) camera.lookAt(new THREE.Vector3().fromArray(place.target)); }
       else if (floorY == null && probeFloor() == null) standAtTarget();   // up in the air: come down where you were looking
       walking = true; orbit.enabled = false; glide = look = null; held.clear(); resetStick(); insideOf.clear(); holdTime = 0;
       camera.up.set(0, 1, 0);
@@ -553,6 +601,7 @@ export function mountControls(o) {
     walk, fov, help, flyTo, update, lookTarget, active, keys: KEYMAP, extraKeys: extra,
     moving: () => !!(fly || glide),
     touch: () => ({pointers: pointers.size, walking, glide: !!glide}),
+    hookErrors: guarded.threw,   // the hooks that have thrown (each warned once in the console)
     destroy() { for (const [t, type, fn, opts] of off) t.removeEventListener(type, fn, opts); pad.remove(); helpEl.remove(); lensEl.remove(); },
   };
 }

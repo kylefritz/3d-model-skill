@@ -74,11 +74,78 @@ viewer uses them for the compass, the real sun and the lot lines. The example's 
 NYC City Hall, deliberately not a real house. For your own, take the bearing from a map
 (the angle of the party wall) and check it against a shadow photo with a known time.
 
+## Site, terrain and sun
+
+For a house with land around it, the ground is public data: a 1 m lidar DEM (USGS 3DEP in
+the US) for the core, a coarser ring for the hills, aerial imagery draped on it. Keep the
+rasters out of git.
+
+- **Carve the ground under every floor** (a list of polygon and z), and push it below
+  cellars. Otherwise the slope pokes through a raised floor or floods the cellar.
+- **Mask no-data.** A DEM sampled past its edge returns its no-data value; read as a
+  height, it sent a property line hundreds of metres into the ground, and because the line
+  was drawn on top it showed from every view. Fall back to the coarser raster there, and
+  depth-test lines.
+- **Low decks are classed as ground** in lidar. Search level patches in every class.
+- **Trees** come from canopy-height peaks; drop peaks over roofs, decks and roads (those
+  are structures). Draw trees as forms, not a point layer, and in leaf: bare trees look
+  sad. **Trees never block the view of the model.** Fade or cut, whole, any tree between
+  the camera and the orbit target or close to the camera. Tag each tree's vertices with its
+  base (a vertex attribute, set once per tree) and decide in the vertex shader; never cut
+  per vertex, because a sliced crown looks like a broken model. Hide a blocking tree in
+  the colour pass only and leave it in the shadow pass: separate meshes get
+  `colorWrite`/`depthWrite` off; merged geometry is cut in the main shader and given a
+  `customDepthMaterial` without the cut. The view stays clear, the shadows stay right, and
+  the cut never has to switch off for a sun study.
+- **Sun and shadow.** A first-surface DSM blocks every ray under an overhanging crown, so
+  model crowns as ellipsoids (base from canopy-return percentiles, top from the lidar) and
+  solid structures as voxels. Bare deciduous trees need invisible, shadow-only crowns in
+  leaf season. Horizons from a wide bare-earth DEM tell you how late the morning sun comes
+  over a ridge.
+- **Time series in local time:** never reshape a year of 5-minute steps into 288 per day.
+  DST days have 23 and 25 hours and everything after shifts. Index by local date and
+  minute.
+
+## Evidence
+
+- **Date every photo source, and prefer the newest.** Rooms get rebuilt and sheds get
+  replaced; a model built from the most photos can be the old house. When photos disagree,
+  say so and ask.
+- **The owner beats inference.** Without a scan, room layout, stair direction and what's
+  under the stair come from the owner's words. Ask one concrete question with options,
+  expect corrections, and record each as `source: owner, <date>`.
+- **Solve angles, don't eyeball them.** A furniture angle read by eye from a photo came out
+  backwards. Fit a level camera to the photo (eye height, a few known points) and solve.
+- **Measure twice.** A one-pixel-row misread of a threshold height (0.30 vs 0.69 m) went
+  through three studies before anyone caught it. Check each number against a second scale
+  (brick courses against a door) before it is used anywhere else.
+- **Tag every number:** spec, measured, derived from a stated number, read off a picture,
+  or chosen.
+- **Check every top against what's above it.** Three different bugs were one mistake: a
+  side-wall liner drawn full height poked through a sloped roof ("wings"), end walls stood
+  above their roof as parapets, and partitions stopped at the eave and left a band of air
+  under the ceiling. Clip each wall to the roof or ceiling over it, and look before
+  blaming something else (the first guess was a tree).
+- **Generators must handle the small case.** A stair of one step with no floor above was
+  built as a minimum flight and became a block filling a doorway. Build 1-3 risers as
+  real steps.
+- **Accessories in the host's frame.** Something mounted on an object (an arm on a cart)
+  is built in that object's origin and axes, so it moves with it. Collect the host's part
+  bounding boxes first and route around them, check clearance numerically, then in a
+  close-up from the mount's side. One placed object can carry several files (`with: [...]`)
+  instead of baking the accessory into the host mesh. Primitives and a swept curve for a
+  cable came to about 5k triangles.
+
 ## Existing and proposed
 
 `existing:` in `options.yaml` is the house as measured: the old window instead of the
 slider, the porch as built. Everything else is proposed. Model the existing condition
 first, and date it.
+
+A proposal is data on top of the measured plan (`proposals/<name>.yaml`: walls added and
+removed, fixtures), applied by the same builder to the 3D model and the drawings. Reason
+it from the services, not the floor area: where the stack and supply lines run, what's
+reachable from below, where a dryer can vent. Say which of those nobody has seen.
 
 ## Close the loop
 

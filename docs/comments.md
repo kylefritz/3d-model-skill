@@ -101,3 +101,16 @@ database id, it prints nothing.
    shows with a check (here, `make check`), or a renamed model quietly stops taking notes.
 7. **Capture in the same task as the render.** `snapshot()` renders and reads the canvas
    in one go, so it needs no `preserveDrawingBuffer` (which costs every frame).
+8. **Size the ink from its own box.** The pen's canvas is `position: fixed; inset: 0`. On a
+   phone that box and `innerHeight` differ while the address bar shows or hides, and ink
+   sized from `innerWidth`/`innerHeight` was stretched onto the taller box: strokes landed
+   below the finger, on screen and in the picture. Size and draw from
+   `getBoundingClientRect()`, re-measure on `visualViewport` resize and at pen-down, and
+   place the ink in the picture by that box. Test it by shifting the ink box 60 px with
+   injected CSS and drawing: the ink must land under the pointer.
+9. **Never block the middle.** The comment panel is a sidebar on the right on a desktop
+   and a bottom sheet of at most 40% of the height on a phone, foldable to its header. A
+   centred panel covers the thing being commented on.
+10. **The pin can name the wrong thing.** A pin on "the wings over the roof" named the tree
+   in front; the fault was a wall. Look at the picture and raycast the view; don't trust
+   the pin's label alone.

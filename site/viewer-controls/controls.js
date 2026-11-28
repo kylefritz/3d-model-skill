@@ -106,13 +106,16 @@ const T = {
 
 // ---------------------------------------------------------------- mount
 /**
- * mountControls({THREE, camera, orbit, canvas, ...}) -> {walk, fov, keys, help, flyTo, update, moving, destroy}
+ * mountControls({THREE, camera, orbit, canvas, ...}) -> {walk, fov, keys, help, flyTo, update, lookTarget, active, moving, destroy}
  *
  * THREE, camera, orbit (OrbitControls), canvas: required.
  * walkMeshes(): the Object3D(s) walk collides with and stands on.
  * pick(clientX, clientY): the hit a double-tap goes to, or null (the site decides what's solid).
  * views: {count(), show(i), quick() -> indices for 1-9}.
  * hooks: {reset, nextState, stepTime({days, minutes}), toggleLabels, fullscreen, escape,
+ *         active() -> false while the viewer isn't the thing in use (a model embedded in a scrolling
+ *           page: arrows, PgUp/PgDn and Ctrl± then stay the page's). Walking is always active.
+ *           Omit it for a full-screen viewer (always active); engagement(canvas) gives the usual rule.
  *         blocked() -> true while keys and taps belong to something else (a comment panel),
  *         baseFov() -> {fov, inside} of the view on screen, onWalk(on), onChange() (sync the link),
  *         frame(dt) (per-frame work such as cutBlockers)}.
@@ -129,6 +132,7 @@ export function mountControls(o) {
   const typing = e => { const t = e.target; return t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable); };
   const focusInField = () => { const a = document.activeElement; return a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable); };
   const busy = () => !!hooks.blocked?.() || focusInField();
+  const active = () => walking || !hooks.active || !!hooks.active();   // walking always owns the keys
   const held = new Set(), stick = [0, 0];
   let run = false, holdTime = 0;
   const holdPace = t => { const k = Math.min(1, Math.max(0, (t - tune.holdGrace) / tune.holdRamp)); return 1 + (tune.holdTop - 1) * k * k * (3 - 2 * k); };
@@ -361,6 +365,7 @@ export function mountControls(o) {
   // would scale the whole page, text and all. Send it to the canvas instead.
   on(window, 'wheel', e => {
     if (!e.ctrlKey) return;
+    if (e.target !== canvas && !active()) return;   // an embedded viewer not in use: the page zooms as usual
     e.preventDefault();
     if (e.target !== canvas) canvas.dispatchEvent(new WheelEvent('wheel', e));
   }, {passive: false});
@@ -407,6 +412,7 @@ export function mountControls(o) {
   }
   on(window, 'keydown', e => {
     run = e.shiftKey;
+    if (!active()) return;   // not in use: every key stays the page's
     const k = keyOf(e);
     // Ctrl/⌘ + − 0 are ours everywhere, even mid-typing: they'd zoom the page otherwise.
     if (k === 'Ctrl+=' || k === 'Ctrl+-' || k === 'Ctrl+0') { e.preventDefault(); if (!typing(e) && !busy()) act(ACTION.get(k), e); return; }
@@ -492,8 +498,15 @@ export function mountControls(o) {
     orbit.update();
   }
 
+  // What the camera is looking at, in walk and orbit alike: orbit.target goes stale while walking,
+  // so a link or a sightline test written mid-walk uses a point `ahead` metres along the view.
+  function lookTarget(ahead = 3) {
+    if (!walking) return orbit.target.clone();
+    return camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(ahead).add(camera.position);
+  }
+
   return {
-    walk, fov, help, flyTo, update, keys: KEYMAP, extraKeys: extra,
+    walk, fov, help, flyTo, update, lookTarget, active, keys: KEYMAP, extraKeys: extra,
     moving: () => !!(fly || glide),
     touch: () => ({pointers: pointers.size, walking, glide: !!glide}),
     destroy() { for (const [t, type, fn, opts] of off) t.removeEventListener(type, fn, opts); pad.remove(); helpEl.remove(); lensEl.remove(); },
@@ -519,13 +532,40 @@ export function cutBlockers(blockers, camera, target, {near = 4, margin = 1} = {
     const hide = onLine || close;
     if (hide) cut++;
     b.object.traverse(o => {
-      if (!o.isMesh) return;
-      if (!o.userData.vcOwnMaterial) { o.material = [].concat(o.material).map(m => m.clone())[0]; o.userData.vcOwnMaterial = true; }   // shared materials would hide every tree at once
-      if (o.material.colorWrite === !hide) return;
-      o.material.colorWrite = !hide; o.material.depthWrite = !hide;
+      if (!o.isMesh || !o.material) return;
+      if (!o.userData.vcOwnMaterial) {   // shared materials would hide every tree at once; keep a multi-material mesh's array whole
+        o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+        o.userData.vcOwnMaterial = true;
+      }
+      for (const m of [].concat(o.material)) {
+        if (m.colorWrite === !hide) continue;
+        m.colorWrite = !hide; m.depthWrite = !hide;
+      }
     });
   }
   return cut;
+}
+
+// The usual active() for a viewer embedded in a scrolling page: keys belong to the model once you
+// have touched it (or a control of it: `within` selectors) and while at least `share` of it is on
+// screen; touching anything else hands them back to the page. Walking is always active anyway.
+//   const eng = engagement(canvas, {within: ['.stage', '.vc-pad']}); hooks: {active: eng.active}
+//   a "Walk in" button calls eng.engage() first.
+export function engagement(canvas, {share = 0.4, within = ['.vc-pad', '.vc-help', '.vc-lens'], engaged = false} = {}) {
+  let touched = engaged, visible = true;
+  const io = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(([e]) => { visible = e.intersectionRatio >= share; }, {threshold: [0, share, 1]}) : null;
+  io?.observe(canvas);
+  const sel = within.join(', ');
+  const down = e => { touched = canvas.contains(e.target) || !!(sel && e.target.closest?.(sel)); };
+  addEventListener('pointerdown', down, true);
+  return {
+    active: () => touched && visible,
+    engage() { touched = true; },
+    get engaged() { return touched; },
+    get onScreen() { return visible; },
+    destroy() { io?.disconnect(); removeEventListener('pointerdown', down, true); },
+  };
 }
 
 // A link with nothing in it is a first visit: start at the entrance. Ask before anything writes the URL.

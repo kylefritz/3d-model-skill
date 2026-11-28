@@ -149,6 +149,41 @@ def desktop(browser, base, shots):
       document.body.dispatchEvent(e); return e.defaultPrevented; }""")
     check(prevented, "Ctrl+= zooms the model, not the page")
 
+    # active(): a viewer embedded in a scrolling page leaves the keys alone until it's in use.
+    # A second instance on its own camera, driven here, with active() switched from the page.
+    page.evaluate("""async () => {
+      const m = await import('./viewer-controls/controls.js');
+      const T = viewer.THREE, cam = new T.PerspectiveCamera(50, 1, 0.1, 100);
+      cam.position.set(0, 2, 10);
+      const orbit = {enabled: true, target: new T.Vector3(), minDistance: 0.1, maxDistance: 100, update() { cam.lookAt(this.target); }, addEventListener() {}, removeEventListener() {}};
+      const canvas = document.createElement('canvas');
+      document.body.append(canvas);
+      window.__act = false;
+      window.__vc2 = m.mountControls({THREE: T, camera: cam, orbit, canvas, hooks: {active: () => window.__act}});
+      window.__cam2 = cam; window.__orbit2 = orbit;
+      let t = performance.now();
+      (function tick(now) { window.__vc2.update((now - t) / 1000); t = now; requestAnimationFrame(tick); })(t);
+    }""")
+    d0 = page.evaluate("__cam2.position.length()")
+    page.keyboard.down("s")
+    page.wait_for_timeout(600)
+    page.keyboard.up("s")
+    check(abs(page.evaluate("__cam2.position.length()") - d0) < 0.01, "an inactive viewer leaves S to the page")
+    page.evaluate("__act = true")
+    page.keyboard.down("s")
+    page.wait_for_timeout(600)
+    page.keyboard.up("s")
+    check(page.evaluate("__cam2.position.length()") > d0 + 0.2, "once active, S moves out")
+    page.evaluate("__vc2.walk.start(); __act = false; window.__w0 = __cam2.position.clone()")
+    page.keyboard.down("w")
+    page.wait_for_timeout(600)
+    page.keyboard.up("w")
+    check(page.evaluate("__cam2.position.distanceTo(__w0)") > 0.2, "walking is always active")
+    check(page.evaluate("__vc2.lookTarget().distanceTo(__cam2.position)") > 2.9, "lookTarget() is ahead of the camera while walking")
+    page.evaluate("__vc2.walk.stop()")
+    check(page.evaluate("__vc2.lookTarget().distanceTo(__orbit2.target)") < 1e-6, "lookTarget() is the orbit target when not walking")
+    page.evaluate("__vc2.destroy()")
+
     # the lens control in the panel
     if shots:
         page.locator(".vc-lens").scroll_into_view_if_needed()

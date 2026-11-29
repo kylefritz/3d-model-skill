@@ -212,13 +212,22 @@ def desktop(browser, base, shots):
     page.evaluate("window.__wall = false")
     check(hold(page, "w", "__cam2.position.distanceTo(__w0) > 0.2"), "and lets you go when it says so")
     # onChange once when a walk comes to rest, so a site's link follows the walk without polling
+    # (waits on state, not time: headless WebGL can go a long while between frames)
     page.wait_for_timeout(300)
     c0 = page.evaluate("__changes")
+    page.evaluate("window.__w0 = __cam2.position.clone()")
     page.keyboard.down("w")
-    page.wait_for_timeout(400)
+    try:
+        page.wait_for_function("__cam2.position.distanceTo(__w0) > 0.3", timeout=20000)   # many frames of walking
+    except Exception:
+        pass
     mid = page.evaluate("__changes")
     page.keyboard.up("w")
-    page.wait_for_timeout(300)
+    try:
+        page.wait_for_function(f"__changes > {c0}", timeout=20000)
+    except Exception:
+        pass
+    page.wait_for_timeout(500)
     c1 = page.evaluate("__changes")
     check(mid == c0 and c1 == c0 + 1, f"onChange fires once when a walk comes to rest, not every frame ({c0} -> {mid} -> {c1})")
     page.evaluate("__vc2.walk.stop(); window.__floor = null")

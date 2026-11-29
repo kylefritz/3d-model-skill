@@ -104,11 +104,22 @@ walkInButton.onclick = () => { eng.engage(); controls.walk.start(entrance); };
 ## Each view's own lens: `hooks.baseFov`
 
 The "Each view's own" lens asks `hooks.baseFov()` for the view on screen: return
-`{fov, inside}` with that view's vertical angle (a tiny bath may want 75°, an overview 45°) and
+`{fov, inside, fitted}` with that view's vertical angle (a tiny bath may want 75°, an overview 45°) and
 whether it's an inside view. On a phone held upright an outside view widens to at least 72°, an
-inside one to at least 95°, so the camera never backs out through a wall. Call `fov.apply()`
-after every view change so the new view's angle takes. A lens the person picked (Eye, iPhone, a
-custom angle) wins over every view's own until they pick "Each view's own" again.
+inside one to at least 95°, so the camera never backs out through a wall. A view the site fits to
+the screen itself (a floor plan turned so its long side runs along the screen's, an overview the
+site pulls back for a narrow screen) says `fitted: true` and keeps its angle: widening it would only
+lean the walls. `autoFov(b, aspect)` is the rule, exported so a site can ask what a phone will get.
+Call `fov.apply()` after every view change so the new view's angle takes. A lens the person picked
+(Eye, iPhone, a custom angle) wins over every view's own until they pick "Each view's own" again.
+The readout says both the angle across the diagonal and the full-frame lens it is (`53° · 43 mm`).
+
+## Keeping a link current: `hooks.onChange`
+
+`onChange` fires when walk starts or stops, when the view angle changes, and once whenever a move
+these controls made comes to rest: keys or the stick let go, a walk look-drag ended, a glide or a
+flight landed. Write the link there (debounced if you like) and it follows a walk without polling
+the camera. OrbitControls drags are the site's own: listen to `orbit`'s `end` for those.
 
 ## A site's own footing: `hooks.floor`, `hooks.walled`, `hooks.startAt`
 
@@ -124,6 +135,13 @@ hooks: {
   startAt: () => photoSpot() || {eye: frontSteps.eye, target: frontSteps.look, floor: frontSteps.floor},
 }
 ```
+
+Walk raycasts `walkMeshes()` two to four times a frame while you move. three.js tests every triangle
+of every mesh the ray's bounding sphere touches, so a big model gets slow: a 337k-triangle house took
+6.5 ms a ray on a desktop, which is too slow for a phone. Above about 100k triangles, either give the
+geometry bounds trees (three-mesh-bvh: `BufferGeometry.prototype.computeBoundsTree = computeBoundsTree`,
+`Mesh.prototype.raycast = acceleratedRaycast`, then `computeBoundsTree()` once per loaded geometry;
+that brought the same ray down to 0.04 ms) or supply `floor` and `walled`.
 
 `startAt` picks where G or the Walk button starts when the call gives no place. Without it walk
 starts from the camera if there's a floor under it, and otherwise (an overhead view, up in the air)
@@ -158,7 +176,12 @@ keep all three on screen and on top.
 ## Walk rules
 
 - Front faces stop you; a back face first means you're inside that thing (a sofa you started
-  in), and it never stops you. Glass and anything `cutBlockers` hid don't stop you.
+  in), and it never stops you. Glass, anything `cutBlockers` hid, anything in a hidden group
+  (three's raycaster ignores `visible`, so a switched-off design state would otherwise still stop
+  you) and anything a section's clipping planes cut away don't stop you or hold you up
+  (`blocks(hit)`, exported). `solidHit(hit)` narrows it further for a site.
+- Double-tap a floor while looking down at it and you arrive looking into the room (at most 8°
+  down, `tuning.arrivePitch`), not at your feet.
 - The floor is found by a ray down from knee height every 90 ms, so you climb a step and don't
   land on the floor above. `walk.start({floor})` gives it outright for the entrance.
 - Q and E lift you off that floor and back; the floor still follows you.
@@ -170,7 +193,8 @@ keep all three on screen and on top.
 
 `node tools/check_keymap.mjs [path/to/controls.js]`: the contract (canonical keys present, one
 meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-material meshes,
-hooks that throw guarded with their fallbacks). `uv run tools/check_controls.py URL`: a person's
-session on a desktop and a phone, plus Walk at 390x844 and 669x755 with touch (joystick, up/down
-and Stop walking on top, the joystick walks) and a viewer whose `startAt`, `floor` and `walled`
-all throw still walking.
+hooks that throw guarded with their fallbacks, `autoFov` with `fitted`, `arrivalPitch`, `blocks`
+on hidden groups and clipping planes, the mm readout). `uv run tools/check_controls.py URL`: a
+person's session on a desktop and a phone, onChange once when a walk comes to rest, plus Walk at
+390x844 and 669x755 with touch (joystick, up/down and Stop walking on top, the joystick walks) and
+a viewer whose `startAt`, `floor` and `walled` all throw still walking.

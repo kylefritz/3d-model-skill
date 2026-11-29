@@ -8,7 +8,8 @@
 
 Desktop: a first visit starts walking at the entrance; W/A/D/Q/E move; Esc stops right
 there; the same keys work looking around; [ and ] change the view angle and the link; ?
-opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page.
+opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page;
+onChange fires once when a walk comes to rest.
 Phone: an inside view widens the lens instead of backing out, and the joystick walks. At
 390x844 and 669x755 (touch, coarse pointer) Walk shows the joystick, up/down and Stop walking
 on top of everything, and a viewer whose startAt/floor/walled hooks all throw still walks.
@@ -176,8 +177,9 @@ def desktop(browser, base, shots):
       const canvas = document.createElement('canvas');
       document.body.append(canvas);
       window.__act = false;
+      window.__changes = 0;
       window.__vc2 = m.mountControls({THREE: T, camera: cam, orbit, canvas, hooks: {active: () => window.__act,
-        floor: () => window.__floor ?? null, walled: () => !!window.__wall}});
+        floor: () => window.__floor ?? null, walled: () => !!window.__wall, onChange: () => { window.__changes++; }}});
       window.__cam2 = cam; window.__orbit2 = orbit;
       let t = performance.now();
       (function tick(now) { window.__vc2.update((now - t) / 1000); t = now; requestAnimationFrame(tick); })(t);
@@ -209,6 +211,25 @@ def desktop(browser, base, shots):
     check(page.evaluate("Math.hypot(__cam2.position.x - __w0.x, __cam2.position.z - __w0.z)") < 0.01, "hooks.walled stops you")
     page.evaluate("window.__wall = false")
     check(hold(page, "w", "__cam2.position.distanceTo(__w0) > 0.2"), "and lets you go when it says so")
+    # onChange once when a walk comes to rest, so a site's link follows the walk without polling
+    # (waits on state, not time: headless WebGL can go a long while between frames)
+    page.wait_for_timeout(300)
+    c0 = page.evaluate("__changes")
+    page.evaluate("window.__w0 = __cam2.position.clone()")
+    page.keyboard.down("w")
+    try:
+        page.wait_for_function("__cam2.position.distanceTo(__w0) > 0.3", timeout=20000)   # many frames of walking
+    except Exception:
+        pass
+    mid = page.evaluate("__changes")
+    page.keyboard.up("w")
+    try:
+        page.wait_for_function(f"__changes > {c0}", timeout=20000)
+    except Exception:
+        pass
+    page.wait_for_timeout(500)
+    c1 = page.evaluate("__changes")
+    check(mid == c0 and c1 == c0 + 1, f"onChange fires once when a walk comes to rest, not every frame ({c0} -> {mid} -> {c1})")
     page.evaluate("__vc2.walk.stop(); window.__floor = null")
     page.evaluate("__vc2.destroy()")
 

@@ -90,6 +90,7 @@ const FRAME_DIAG = Math.hypot(36, 24), RAD = Math.PI / 180;
 export const diagFromMm = mm => 2 * Math.atan(FRAME_DIAG / (2 * mm)) / RAD;
 export const verticalFromDiag = (deg, aspect) => 2 * Math.atan(Math.tan(deg * RAD / 2) / Math.hypot(1, aspect)) / RAD;
 export const diagFromVertical = (deg, aspect) => 2 * Math.atan(Math.tan(deg * RAD / 2) * Math.hypot(1, aspect)) / RAD;
+export const mmFromDiag = deg => FRAME_DIAG / (2 * Math.tan(deg * RAD / 2));   // the readout: 53° across is a 43 mm lens
 const DIAG_MIN = 20, DIAG_MAX = 130, DIAG_STEP = 5;
 
 // ---------------------------------------------------------------- tuning
@@ -102,7 +103,38 @@ const T = {
   orbitMove: 1.2, orbitTurn: 1.2,               // orbit keys: fraction of the distance per second, rad/s
   doubleTapMs: 350, doubleTapPx: 30, tapSlopPx: 10,
   autoPortrait: 72, autoInsidePortrait: 95,     // vertical degrees in auto on a phone held upright
+  arrivePitch: -0.14,                           // radians: double-tap a floor while looking down and you arrive looking ahead (8° down)
 };
+
+// ---------------------------------------------------------------- pure rules (tested in node)
+// Each view's own angle on this screen. b = hooks.baseFov(): {fov, inside, fitted}. A phone held upright
+// widens an outside view to autoPortrait and an inside one to autoInsidePortrait, so the camera never backs
+// out through a wall. A view the site fits to the screen itself (a plan framed to the screen's long side)
+// says fitted: true and keeps its angle: widening it would only add perspective to the walls.
+export function autoFov(b, aspect, t = T) {
+  const v = (b && b.fov) || 50;
+  if (aspect >= 1 || b?.fitted) return v;
+  return Math.max(v, b?.inside ? t.autoInsidePortrait : t.autoPortrait);
+}
+// The look you arrive with after a double-tap onto a floor while walking: a steep look down (at the spot
+// you tapped) comes up to arrivePitch, so you land looking into the room, not at your feet. Up stays up.
+export const arrivalPitch = (pitch, t = T) => Math.max(pitch, t.arrivePitch);
+// Whether a ray hit can stop you or hold you up. three's Raycaster ignores `visible`, so a mesh in a hidden
+// group (a design state that's switched off) would still stop you; and a section that cuts the model with
+// clipping planes leaves what it cut away in the raycast. Neither stops you here, nor does glass, nor a
+// tree that cutBlockers hid.
+export function blocks(h) {
+  const obj = h.object, m = [].concat(obj.material)[0];
+  if (!obj.isMesh || !m || m.visible === false || m.colorWrite === false) return false;
+  for (let p = obj; p; p = p.parent) if (!p.visible) return false;
+  if (m.transparent && m.opacity < 0.9) return false;
+  const planes = m.clippingPlanes;
+  if (planes?.length && h.point) {
+    const behind = pl => pl.distanceToPoint(h.point) < 0;
+    if (m.clipIntersection ? planes.every(behind) : planes.some(behind)) return false;
+  }
+  return true;
+}
 
 // ---------------------------------------------------------------- hooks that throw
 // A site's hook that throws must never stop walk from starting: a floor() that reads colliders the
@@ -154,7 +186,8 @@ export function startPlace(at) {
  *           page: arrows, PgUp/PgDn and Ctrl± then stay the page's). Walking is always active.
  *           Omit it for a full-screen viewer (always active); engagement(canvas) gives the usual rule.
  *         blocked() -> true while keys and taps belong to something else (a comment panel),
- *         baseFov() -> {fov, inside} of the view on screen, onWalk(on), onChange() (sync the link),
+ *         baseFov() -> {fov, inside, fitted} of the view on screen (autoFov says what a phone does with it),
+ *         onWalk(on), onChange() (sync the link; also fires when a move the controls made comes to rest),
  *         startAt() -> {eye, target, floor} where G / the Walk button starts when no place is given,
  *         floor({x, z, feet}) -> y | {y} | null and walled({x, z, feet}, dir, dist) -> bool: a site's own
  *           footing and collision instead of raycasting walkMeshes (a scan too big to raycast, steps),
@@ -243,11 +276,7 @@ export function mountControls(o) {
     <label>Across the diagonal <output></output><input type="range" min="${DIAG_MIN}" max="${DIAG_MAX}" step="1" aria-label="View angle, degrees across the diagonal"></label>
     <p class="vc-note">[ and ] narrow and widen it. Lenses are full-frame equivalents matched across the screen's diagonal.</p>`;
   const lensSel = lensEl.querySelector('select'), lensRange = lensEl.querySelector('input'), lensOut = lensEl.querySelector('output');
-  function autoVertical() {
-    const b = hooks.baseFov?.() || {}, v = b.fov || 50;
-    if (camera.aspect >= 1) return v;
-    return Math.max(v, b.inside ? tune.autoInsidePortrait : tune.autoPortrait);   // inside: widen, never back out through the wall
-  }
+  const autoVertical = () => autoFov(hooks.baseFov?.() || {}, camera.aspect, tune);
   const fov = {
     element: lensEl,
     apply() {
@@ -256,7 +285,7 @@ export function mountControls(o) {
         : verticalFromDiag(L.mm ? diagFromMm(L.mm) : fovState.diag, camera.aspect);
       camera.updateProjectionMatrix();
       const d = Math.round(diagFromVertical(camera.fov, camera.aspect));
-      lensSel.value = fovState.lens; lensRange.value = d; lensOut.textContent = `${d}°`;
+      lensSel.value = fovState.lens; lensRange.value = d; lensOut.textContent = `${d}° · ${Math.round(mmFromDiag(d))} mm`;
     },
     set(lens, diag) {
       if (!LENSES[lens]) lens = 'auto';
@@ -279,12 +308,7 @@ export function mountControls(o) {
   let walking = false, floorY = null, floorAt = 0, lift = 0, glide = null, fly = null, look = null;
   const insideOf = new Set();   // objects whose back face we met first: we started inside them, they don't stop us
   const targets = () => [].concat(o.walkMeshes?.() || []);
-  const solid = h => {
-    const m = [].concat(h.object.material)[0];
-    if (!h.object.isMesh || !h.object.visible || !m || m.visible === false || m.colorWrite === false) return false;   // a tree cut away doesn't stop you
-    if (m.transparent && m.opacity < 0.9) return false;   // glass
-    return o.solidHit ? o.solidHit(h) : true;
-  };
+  const solid = h => blocks(h) && (o.solidHit ? o.solidHit(h) : true);
   function cast(origin, dir, far) {
     ray.set(origin, dir); ray.far = far;
     return ray.intersectObjects(targets(), true).filter(solid);
@@ -412,7 +436,10 @@ export function mountControls(o) {
     if (!hit) return;
     if (walking) {
       const ny = hit.face ? tmp.n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y : 1;
-      if (ny > 0.7) { glide = {from: camera.position.clone(), to: new THREE.Vector3(hit.point.x, hit.point.y + tune.eye, hit.point.z), t: 0}; floorY = hit.point.y; lift = 0; return; }
+      if (ny > 0.7) {   // onto a floor: stand there, and look up into the room if you were looking down at the spot
+        glide = {from: camera.position.clone(), to: new THREE.Vector3(hit.point.x, hit.point.y + tune.eye, hit.point.z), t: 0, fromPitch: rot.x, toPitch: arrivalPitch(rot.x, tune)};
+        floorY = hit.point.y; lift = 0; return;
+      }
       const dx = hit.point.x - camera.position.x, dz = hit.point.z - camera.position.z, flat = Math.hypot(dx, dz), keep = Math.max(0, flat - tune.radius * 2) / (flat || 1);
       glide = {from: camera.position.clone(), to: new THREE.Vector3(camera.position.x + dx * keep, camera.position.y, camera.position.z + dz * keep), t: 0};
       return;
@@ -521,7 +548,17 @@ export function mountControls(o) {
   on(window, 'blur', () => { held.clear(); run = false; resetStick(); });   // a key can stick down across an alt-tab
 
   // ------------------------------------------------ per frame
+  // hooks.onChange also fires once whenever the camera comes to rest after these controls moved it (keys
+  // or the stick let go, a walk look-drag ended, a glide or a flight landed), so a link written from
+  // onChange follows a walk without the site polling the camera every frame.
+  let wasMoving = false;
   function update(dt) {
+    step(dt);
+    const now = !!(fly || glide || look || holdTime > 0);
+    if (wasMoving && !now) hooks.onChange?.();
+    wasMoving = now;
+  }
+  function step(dt) {
     dt = Math.min(0.05, dt);
     hooks.frame?.(dt);
     let x = 0, y = 0, z = 0, turn = 0;
@@ -553,6 +590,7 @@ export function mountControls(o) {
       if (glide) {
         glide.t = Math.min(1, glide.t + dt / 0.45);
         camera.position.lerpVectors(glide.from, glide.to, ease(glide.t));
+        if (glide.toPitch != null) { rot.x = glide.fromPitch + (glide.toPitch - glide.fromPitch) * ease(glide.t); camera.quaternion.setFromEuler(rot); }
         if (glide.t >= 1) glide = null;
       } else {
         const now = performance.now();

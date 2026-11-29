@@ -136,6 +136,13 @@ hooks: {
 }
 ```
 
+Walk raycasts `walkMeshes()` two to four times a frame while you move. three.js tests every triangle
+of every mesh the ray's bounding sphere touches, so a big model gets slow: a 337k-triangle house took
+6.5 ms a ray on a desktop, which is too slow for a phone. Above about 100k triangles, either give the
+geometry bounds trees (three-mesh-bvh: `BufferGeometry.prototype.computeBoundsTree = computeBoundsTree`,
+`Mesh.prototype.raycast = acceleratedRaycast`, then `computeBoundsTree()` once per loaded geometry;
+that brought the same ray down to 0.04 ms) or supply `floor` and `walled`.
+
 `startAt` picks where G or the Walk button starts when the call gives no place. Without it walk
 starts from the camera if there's a floor under it, and otherwise (an overhead view, up in the air)
 stands on the floor at the orbit target, facing the way the camera faced.

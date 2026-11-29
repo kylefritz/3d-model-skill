@@ -97,4 +97,42 @@ if (guardHooks && startPlace) {
   check(startPlace({eye: [1, 2, 3], look: [1, 2, 2]})?.target?.[2] === 2, 'startPlace takes look for target');
 }
 
+// the lens readout: degrees across the diagonal and the full-frame lens they are
+const {mmFromDiag, autoFov, arrivalPitch, blocks} = mod;
+check(typeof mmFromDiag === 'function' && near(mmFromDiag(diagFromMm(43)), 43) && near(mmFromDiag(diagFromMm(13)), 13), 'mmFromDiag undoes diagFromMm (the readout says 53° · 43 mm)');
+
+// each view's own angle on a phone held upright
+if (autoFov) {
+  check(autoFov({fov: 48}, 1.6) === 48, "a landscape screen keeps the view's own angle");
+  check(autoFov({fov: 48}, 0.46) === 72, 'upright, an outside view widens to 72°');
+  check(autoFov({fov: 74, inside: true}, 0.46) === 95, 'upright, an inside view widens to 95° (never backs out through a wall)');
+  check(autoFov({fov: 100, inside: true}, 0.46) === 100, 'a view already wider than that keeps its angle');
+  check(autoFov({fov: 48, fitted: true}, 0.46) === 48 && autoFov({fov: 48, fitted: true, inside: true}, 0.46) === 48, 'a view the site fits to the screen (fitted: a plan) keeps its angle upright');
+  check(autoFov({}, 1.5) === 50 && autoFov(null, 1.5) === 50, 'no baseFov: 50°');
+} else check(false, 'autoFov() is exported');
+
+// a double-tap onto a floor in walk: a look down at the spot comes up to 8° down; a level or upward look stays
+if (arrivalPitch) {
+  check(near(arrivalPitch(-1.2), -0.14), 'looking steeply down at the spot you tapped, you arrive looking into the room');
+  check(arrivalPitch(-0.05) === -0.05 && arrivalPitch(0.4) === 0.4, 'a level or upward look stays as it was');
+} else check(false, 'arrivalPitch() is exported');
+
+// what stops you and holds you up in walk
+if (blocks) {
+  const plane = c => ({distanceToPoint: p => c - p.y});   // keeps y <= c, like a floor plan cut at c
+  const solidMat = (extra = {}) => ({visible: true, colorWrite: true, transparent: false, opacity: 1, ...extra});
+  const group = (visible, parent = null) => ({visible, parent});
+  const hit = (material, parent = null, point = {y: 1}, extra = {}) => ({object: {isMesh: true, visible: true, material, parent, ...extra}, point});
+  check(blocks(hit(solidMat())), 'a plain mesh stops you');
+  check(!blocks(hit(solidMat(), group(false, group(true)))), "a mesh in a hidden group (a design state switched off) does not: three's raycaster ignores visible");
+  check(!blocks(hit(solidMat(), group(true, group(false)))), 'nor does one whose grandparent is hidden');
+  check(!blocks(hit(solidMat(), null, {y: 1}, {visible: false})), 'nor a hidden mesh');
+  check(!blocks(hit(solidMat({transparent: true, opacity: 0.4}))), 'glass does not');
+  check(!blocks(hit(solidMat({colorWrite: false}))), 'a tree cutBlockers hid does not');
+  check(!blocks(hit(solidMat({clippingPlanes: [plane(0.5)]}))), 'what a section cuts away (clipping planes) does not');
+  check(blocks(hit(solidMat({clippingPlanes: [plane(2)]}))), 'what the section keeps still does');
+  check(blocks(hit(solidMat({clippingPlanes: [plane(0.5), plane(2)], clipIntersection: true}))), 'clipIntersection: cut only behind every plane');
+  check(blocks(hit([solidMat(), solidMat({transparent: true, opacity: 0.2})])), 'a multi-material mesh goes by its first material');
+} else check(false, 'blocks() is exported');
+
 if (fails.length) { console.error(`${fails.length} failed`); process.exit(1); }

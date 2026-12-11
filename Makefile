@@ -1,15 +1,16 @@
-.PHONY: build drawings check check-drawings serve shots tours test-viewer test-controls test-minimap demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build drawings check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
-build:            ## model/*.yaml -> site/model, site/options, site/controls.json
+build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
 
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
 
-check: drawings   ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks
+check: drawings   ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve
 	uv run model/check.py
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
+	uv run tools/check_refs.py
 
 check-drawings:   ## with `make serve` running: readable labels, then PDFs
 	uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf
@@ -28,6 +29,15 @@ test-controls:    ## the shared controls on a running `make serve`: keys, walk, 
 
 test-minimap:     ## the mini map on a running `make serve`: tap rooms and places, land in Walk on that floor (desktop and phone)
 	uv run tools/check_minimap.py http://localhost:8000/
+
+test-photos:      ## reference photos on a running `make serve`: stand in one, the photo over the model, slider, prev/next, ?photo=; and the north indicator
+	uv run tools/check_photos.py http://localhost:8000/
+
+refs:             ## list the reference photos in model/refs/*.yaml and what is refused (writes nothing)
+	uv run tools/refs.py --check
+
+render-refs:      ## with `make serve` running: re-render the example's stand-in photos from their cameras, then `make build`
+	uv run tools/render_refs.py http://localhost:8000/
 
 tours:            ## with `make serve` running: record every tour to docs/img
 	uv run tools/record_tour.py http://localhost:8000/ 0 docs/img/tour-front-to-back

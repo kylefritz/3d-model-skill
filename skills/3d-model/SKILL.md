@@ -1,6 +1,6 @@
 ---
 name: 3d-model
-description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make construction drawings, a cut list or a buy list from the model, record an animated walkthrough, publish or fix the viewer (Walk mode, the phone joystick, the Comment button), or read and answer the notes people send from the viewer.
+description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make construction drawings, a cut list or a buy list from the model, record an animated walkthrough, check the model against photos by standing where each was taken with the photo laid over the model, publish or fix the viewer (Walk mode, the phone joystick, the mini map, the north indicator, the Comment button), or read and answer the notes people send from the viewer.
 ---
 
 # 3d-model
@@ -20,7 +20,7 @@ capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
 
 Read the doc for the step you're on: `docs/capture.md`, `docs/model.md`, `docs/viewer.md`,
 `docs/parameters.md`, `docs/drawings.md`, `docs/publish.md`, `docs/comments.md`,
-`docs/minimap.md`.
+`docs/minimap.md`, `docs/photos.md`.
 
 ## 1. Capture
 
@@ -102,6 +102,8 @@ Also set, before anyone looks at it:
   from a map and check it against a dated photo's shadows.
 - `lights:` for dusk (porch ceiling, sconces, a lamp per room) and `section` views (a cut
   height in inches) for floor plans.
+- `rooms:` in `house.yaml` for the mini map, and the reference photos in `model/refs/*.yaml`
+  (section 5). Every model ships with both.
 
 ## 4. Parameters
 
@@ -148,6 +150,21 @@ tuning the measurement.
 - **A review pass beats one more look.** Agents compare the model with the photos room by
   room and facade by facade and write corrections as data; apply them as data, and keep a
   log of which were applied and which weren't.
+- **Reference photos are the strongest check there is.** Solve each photo's camera from
+  corners whose position is already known (`uv run tools/solve_camera.py`, a pinhole fitted
+  by least squares), record it in `model/refs/<part>.yaml` with its residual (`fit_px`), and
+  the viewer lets anyone stand in that photo with it laid over the model. On a real house the
+  owner found a missing window and a kitchenette on the wrong wall in minutes this way,
+  after other reviews had passed both. No facade or room is checked until a photo has been
+  laid over it. Rules, all in `docs/photos.md`:
+  - Never list a photo that shows people (`people: true` or a `never:` list keeps the record
+    and `tools/refs.py` refuses it).
+  - A camera solved from a dimension read off the same photo is weak: the solve agrees with
+    itself, not the house. Its yaml must say `weak: true` and why; the viewer shows it.
+  - Private photos are served only behind sign-in: mark the refs file `private: true`, keep
+    the files out of git, and build with `--private-photos` only for a site that is.
+  - The known points must line up within about 10 px before you judge anything else by a
+    photo. Three rounds on one thing, then call it an estimate.
 - **Check the live site by counting**, not by a screenshot that may show a spinner: open it
   in Playwright, traverse the scene for the new parts, and check the script's version.
 
@@ -191,6 +208,9 @@ Ask: **"GitHub Pages or Cloudflare?"** Then follow `docs/publish.md`.
 
 Publishing is outward-facing. Confirm before the first deploy, and strip private notes
 (addresses, correspondence, security details) from anything that goes into a GLB.
+Reference photos of a real house are private unless the owner says otherwise: a public
+host gets the default build, which leaves out every refs file marked `private: true`
+(`docs/photos.md`, "Rules"). Photos of people are never published.
 
 Serve it compressed (`docs/publish.md`, "Compression"). A GLB is mostly floats that
 repeat, so it shrinks 5-20x, but only if something compresses it. Check with
@@ -299,6 +319,23 @@ about 40% of the tokens and of the cost.
 
 After each session, log it (`make tokens`), so the next one can see what this cost.
 
+## The default viewer: every model ships with these
+
+The example's viewer is the starting point for every site, and these are part of it, not
+extras. Check each one off before showing a model to anyone:
+
+- [ ] **The shared controls** (`site/viewer-controls/`): the one key map, Walk, the joystick,
+      the view angle, the `?` help. Below.
+- [ ] **The mini map** (`site/minimap/`): rooms and places by name, a tab per floor, tap to
+      walk there. The generator writes it from the model's own rooms.
+- [ ] **Photos over the model** (`site/photos/`): every reference photo listed, pinned, and
+      standable, with the Model ↔ Photo slider and `?photo=<id>` links. At least one outside
+      and one inside; each with `fit_px`; none of people; private ones only behind sign-in.
+- [ ] **The north indicator**: the dial under the title, needle to true north, N upright,
+      from `site.y_bearing`; it agrees with the mini map's north arrow.
+- [ ] **Browser checks pass on a desktop and a phone**: `make test-controls`,
+      `make test-minimap`, `make test-photos` (they drive the page; reading code isn't a test).
+
 ## Viewer controls
 
 **Use the shared module, `site/viewer-controls/`** (its README has the API). It holds the one key
@@ -333,6 +370,43 @@ or a name starts Walk there, standing on that floor.
 - **Test it in a browser, desktop and phone:** tap three or more places on different floors
   and check each ends in Walk, in that place, on its floor (`tools/check_minimap.py`).
 - Improve it here and copy it out, as with the controls.
+
+### Photos over the model
+
+Every viewer shows its reference photos with `site/photos/` (format, camera solve, wiring
+and rules in `docs/photos.md`): a list in the panel, a pin at each camera, and Stand here,
+which puts the viewer's camera where the photo was taken, at the photo's angle of view, with
+the photo over the model and a slider between them.
+
+- **The generator writes the list** (the contract's `photos` key) from `model/refs/*.yaml`;
+  `tools/refs.py` makes the web copies (no EXIF) and refuses people, `never:` ids and, by
+  default, private files. With no photographs at all (the made-up example), render stand-ins
+  from the model and label them as renders in `source` and in the picture.
+- **Three things must agree or it doesn't line up:** the view angle (`hooks.baseFov` returns
+  `{fov: refs.fov(), fitted: true}` while standing), the picture's centre (`area()`, the same
+  offset the camera's `setViewOffset` uses), and the camera pose (meters, heading clockwise
+  from the model's +y: the same frame as `tools/solve_camera.py`).
+- **The photo goes right after the canvas** in the page: over the picture, under every
+  panel. The card sits where the walk pad goes and steps aside for a walk; it never covers
+  the mini map or the joystick. Moving away takes the photo off; pins hide during tours.
+- **Test it in a browser, desktop and phone** (`tools/check_photos.py`): open a photo, the
+  camera is at its `at`, known corners land where the photo's pinhole puts them, the slider,
+  prev and next, `?photo=<id>`, and leaving gives the controls back.
+
+### The north indicator
+
+The dial under the title (`#compass`, `updateCompass()` in `app.js`; `docs/viewer.md`, "The
+north indicator"). `site.y_bearing` is the compass bearing of model +Y; the view's bearing
+is that plus the camera's turn from +Y, and the needle is rotated by minus the bearing.
+
+- **Rotate the needle, not the letter.** The N goes to the rim on the north side and stays
+  upright. A whole dial that rotates, with a tick through the letter, reads as a smudge.
+- **Looking straight down, use the top of the screen** as the heading, or the needle spins
+  on noise in plan views.
+- **One number feeds both arrows.** The mini map's `up_bearing` is the same `y_bearing`, so
+  its north arrow and the dial agree; `tools/check_photos.py` checks it. Take the bearing
+  from a map and check it against a dated photo's shadows. Only a model drawn with +Y to
+  true north has `y_bearing: 0`.
 
 The lessons behind the controls, for when you change them:
 
@@ -381,6 +455,11 @@ The lessons behind the controls, for when you change them:
 - GLTFLoader strips dots from `object.name` (`door.operable` becomes `dooroperable`). Match
   nodes on `userData.name`, which keeps the original. Material names keep their dots.
 - trimesh boxes share vertices. `unmerge_vertices()` before export, or faces shade smooth.
+- **glTF colors are linear; hexes are sRGB.** Convert before writing `baseColorFactor`
+  (`srgb_to_linear` in `build.py`), or every color the viewer doesn't recolor loads too
+  light. trimesh then rounds the factor to 8 bits, which crushes dark colors, so write the
+  exact floats back into the GLB's JSON chunk (`exact_base_colors`). Check in the console:
+  `material.color.getHexString()` equals the hex in the YAML.
 - trimesh writes no normals unless you ask. Without them three skips shadows with no
   warning. Export with `include_normals=True` and set flat vertex normals yourself
   (`np.repeat(face_normals, 3, axis=0)` on unmerged faces).

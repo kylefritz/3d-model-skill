@@ -31,6 +31,8 @@ jobs:
       - run: node tools/check_keymap.mjs
       # the mini map: what a tap means, and every room and place of the built house is reachable
       - run: node --test tools/check_minimap.mjs
+      # reference photos: the camera solve recovers a known camera, and the list refuses people and private photos
+      - run: uv run tools/check_refs.py
       # drawings readable on a phone, then printed to PDF from the same pages
       # the same Playwright the check pins: an unpinned install raced a cached older one (browser build mismatch)
       - run: uvx --from playwright==1.65.2 playwright install --with-deps chromium
@@ -42,6 +44,8 @@ jobs:
           uv run tools/check_controls.py http://localhost:8000/
           # the mini map: tap rooms and places, land in Walk on that floor, desktop and phone
           uv run tools/check_minimap.py http://localhost:8000/
+          # reference photos: stand in one, the photo over the model, slider, prev/next, ?photo=; and the north indicator
+          uv run tools/check_photos.py http://localhost:8000/
       - uses: actions/configure-pages@v6
         if: github.ref == 'refs/heads/main'
       - uses: actions/upload-pages-artifact@v5

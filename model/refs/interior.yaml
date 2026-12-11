@@ -1,0 +1,19 @@
+# Reference photos of the inside (see exterior.yaml for the frame, and docs/photos.md).
+# Like the outside ones, this is a render of the example model standing in for a photo.
+# An inside photo names its `room` (an id from house.yaml `rooms`), and is usually taken with
+# a wide lens: record the lens that was solved, not the one the phone claims.
+
+- id: kitchen
+  file: model/refs/photos/kitchen.jpg
+  title: Kitchen, toward the rear wall
+  era: existing
+  at: [3.5, 9.8, 1.6]
+  heading: 355
+  pitch: -4
+  focal35: 16                    # a phone's wide camera, cropped a little
+  width: 960
+  room: kitchen
+  source: Example render, not a photo
+  fit_px: 0
+  note: A render of the example model from this camera, standing in for a photo.
+  render: {query: "state=existing&hour=16&month=9&lot=0", height: 720}

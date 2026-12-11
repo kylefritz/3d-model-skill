@@ -1,0 +1,44 @@
+# Reference photos of the outside, each with the camera that was solved for it. The viewer
+# lists them, pins them in the model and lays each one over the model from where it was taken
+# (docs/photos.md has the format, the camera solve and the rules).
+#
+# The example house is made up, so nobody has photographed it. These two pictures are renders
+# of the example model itself, made by tools/render_refs.py from the camera written here (the
+# `render:` key, which a real entry doesn't have). They stand in for photos so the feature has
+# something to show; `source` says so, and so does the caption in each picture. With a real
+# house, `file` is a photo, the camera comes from tools/solve_camera.py, and `fit_px` is the
+# residual of that solve.
+#
+# Frame: meters, x along the front, y from the front wall toward the yard, z up from the
+# first-floor finished floor. heading is degrees clockwise from +y seen from above (so the
+# compass bearing of the view is site.y_bearing + heading); pitch is up positive.
+
+- id: street
+  file: model/refs/photos/street.jpg
+  title: Front, from across the street
+  era: existing                  # the design state the picture shows: the house as it is
+  at: [5.4, -9.5, 0.95]          # in the street, eye 1.6 m above the pavement
+  heading: 343
+  pitch: 9
+  focal35: 26                    # a phone's main camera
+  width: 960                     # the picture focal35 / fpx refer to
+  room: null
+  source: Example render, not a photo
+  fit_px: 0                      # exact by construction: the picture was rendered from this camera
+  note: A render of the example model from this camera, standing in for a photo.
+  render: {query: "state=existing&hour=9&month=9&lot=0", height: 720}
+
+- id: rear-yard
+  file: model/refs/photos/rear-yard.jpg
+  title: Rear wing, from the back yard
+  era: existing
+  at: [1.2, 21.5, 1.0]
+  heading: 165
+  pitch: 8
+  focal35: 26
+  width: 960
+  room: null
+  source: Example render, not a photo
+  fit_px: 0
+  note: A render of the example model from this camera, standing in for a photo.
+  render: {query: "state=existing&hour=16&month=9&lot=0", height: 720}

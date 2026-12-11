@@ -93,11 +93,18 @@ fieldset a.drawings { display: inline-block; font-size: 12px; color: var(--accen
 body[data-state="existing"] #title span::after { content: " · existing"; color: #c4561a; }
 button.wide, label.wide { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 4px 0; border-radius: 8px; background: #e8e9e4; font-size: 13px; cursor: pointer; }
 label.filepick input { display: block; margin-top: 4px; font-size: 12px; }
+/* ---- the north indicator. app.js turns --north as the camera turns. Only the needle rotates;
+   the N rides the rim on the north side and stays upright (turn out, move, turn back). The whole
+   disc used to rotate with a tick drawn through the letter: at most headings it read as a smudge. */
 #compass { position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 56px); left: max(12px, env(safe-area-inset-left));
-  width: 40px; height: 40px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 6px rgba(0,0,0,.1);
-  display: grid; place-items: center; transform: rotate(var(--north, 0deg)); }
-#compass i { font: 700 12px/1 system-ui, sans-serif; font-style: normal; color: #c4561a; transform: translateY(-9px); }
-#compass::after { content: ""; position: absolute; width: 2px; height: 14px; background: #c4561a; top: 5px; border-radius: 1px; opacity: .5; }
+  width: 44px; height: 44px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 6px rgba(0,0,0,.1); }
+#compass span { position: absolute; inset: 0; transform: rotate(var(--north, 0deg)); }
+#compass span::before, #compass span::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 10px; margin-left: -3.5px; }
+#compass span::before { margin-top: -10px; background: #c4561a; clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* the north half */
+#compass span::after { background: #aab0ab; clip-path: polygon(0 0, 100% 0, 50% 100%); }                          /* the south half */
+#compass i { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; text-align: center;
+  font: 700 10px/12px system-ui, sans-serif; font-style: normal; color: #c4561a;
+  transform: rotate(var(--north, 0deg)) translateY(-16px) rotate(calc(-1 * var(--north, 0deg))); }
 /* ---- model details: size, counts and the work log, folded away */
 .details summary { cursor: pointer; font-weight: 650; font-size: 13px; padding: 2px 0 6px; }
 .details summary span { font-weight: 400; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
@@ -117,6 +124,14 @@ label.filepick input { display: block; margin-top: 4px; font-size: 12px; }
 body.full #panel, body.full #dock, body.full #title, body.full #compass { display: none; }
 /* the mini map (minimap/minimap.css): out of the way of a full-screen picture and of a comment's pen */
 body.full .mm, body.noting .mm { display: none; }
+/* reference photos (photos/photos.css): the card sits bottom left where the walk pad goes, so it
+   steps aside for a walk; a full-screen picture and a comment get the view to themselves */
+body.walking .ph-card, body.full .ph-card, body.full .ph-over, body.noting .ph-card { display: none; }
+.photos .note { margin: 6px 0 8px; }
+@media (max-width: 720px) {
+  body.panel-open .ph-card { display: none; }                          /* the open design sheet covers that part of the screen */
+  body.photo-open .mm { --mm-max-h: calc(100dvh - 440px); }           /* an open map stops above the photo's card */
+}
 
 /* ---- comment: tap things for numbered pins or draw with the pen, write a note, send (worker/index.js stores it) */
 #dock #comment { background: #e8e9e4; font-weight: 600; }

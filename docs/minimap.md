@@ -33,7 +33,9 @@ those. With no room data, map the outline and the named places only, and say so.
 
 Map coordinates are the model's plan frame, in one unit (meters here): x to the right, y
 up the map. The example's up is +Y, toward the yard; `up_bearing` says what compass
-bearing that is, and the map draws a north arrow from it.
+bearing that is, and the map draws a north arrow from it. It is the same number as
+`site.y_bearing`, which turns the viewer's north indicator, so the two always agree
+(`docs/viewer.md`, "The north indicator").
 
 ```jsonc
 {

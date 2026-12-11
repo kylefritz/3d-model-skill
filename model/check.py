@@ -101,6 +101,24 @@ for f in fields.values():
     if f["kind"] == "color" and "options" in f:
         check(f["default"] in [o[0] for o in f["options"]], f"{f['id']}: default {f['default']} not in its palette")
 
+# reference photos (tools/refs.py, docs/photos.md): the example ships some, inside and outside,
+# every picture the contract names was built, and nothing private is in a default build
+photos = contract.get("photos", [])
+check(len(photos) >= 2 and any(ph.get("room") for ph in photos) and any(not ph.get("room") for ph in photos),
+      f"controls.json lists {len(photos)} reference photos: the example needs one outside and one inside (model/refs/*.yaml)")
+check(len({ph["id"] for ph in photos}) == len(photos), "two reference photos share an id")
+room_ids = {r["id"] for r in contract["minimap"]["rooms"]}
+for ph in photos:
+    for k in ("img", "thumb"):
+        check((build.SITE / ph[k]).exists(), f"reference photo {ph['id']}: {ph[k]} missing (rebuild)")
+    check(ph.get("fit_px") is not None, f"reference photo {ph['id']}: record fit_px, the residual of its camera solve")
+    check(not ph.get("room") or ph["room"] in room_ids, f"reference photo {ph['id']}: room {ph.get('room')!r} is not a room in house.yaml")
+    check(not ph.get("private"), f"reference photo {ph['id']} is private: this is the public example")
+    check(0 < ph["vfov"] < 150 and ph["aspect"] > 0, f"reference photo {ph['id']}: impossible lens ({ph['vfov']} deg)")
+copies = {Path(ph[k]).name for ph in photos for k in ("img", "thumb")}
+on_disk = {f.name for f in (build.SITE / "refs").glob("*")} if (build.SITE / "refs").exists() else set()
+check(on_disk == copies, f"site/refs holds files the contract doesn't list: {sorted(on_disk - copies)}")
+
 # a phone on a so-so connection: keep the first load small
 first = contract["assets"]["model/house.glb"]["bytes"] + sum(
     contract["assets"][t.format(**{k: fields[k]["default"] for k in swaps})]["bytes"] for t in contract["slots"].values())

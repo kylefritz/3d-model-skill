@@ -1,0 +1,190 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["playwright==1.65.2"]
+# ///
+"""Use the mini map (site/minimap) like a person would, on a desktop and on a phone.
+
+    uv run tools/check_minimap.py http://localhost:8000/ [--shots DIR]
+
+Taps rooms on both floors, the porch, the yard and the rear-door point, and checks each tap
+ends in Walk, standing on that floor at that spot, with the map's marker there too. On the
+phone the map starts as a "Map" pill, opens clear of the walk pad, and the big map folds
+back after a pick. Headless WebGL is slow, so it waits on state, never on a fixed time.
+"""
+
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+failures = []
+
+
+def check(ok, msg):
+    print(("ok   " if ok else "FAIL ") + msg)
+    if not ok:
+        failures.append(msg)
+
+
+# map coordinates -> where that is on the screen
+AT = """([x, y]) => { const svg = document.querySelector('.mm-map'), p = new DOMPoint(x, -y).matrixTransform(svg.getScreenCTM()); return [p.x, p.y]; }"""
+CENTROID = """id => { const m = viewer.contract.minimap, e = [...m.rooms, ...m.places].find(e => e.id === id);
+  if (!e.poly) return e.at; let a = 0, cx = 0, cy = 0;
+  for (let i = 0, j = e.poly.length - 1; i < e.poly.length; j = i++) { const w = e.poly[j][0] * e.poly[i][1] - e.poly[i][0] * e.poly[j][1]; a += w; cx += (e.poly[j][0] + e.poly[i][0]) * w; cy += (e.poly[j][1] + e.poly[i][1]) * w; }
+  return [cx / (3 * a), cy / (3 * a)]; }"""
+INSIDE = """([id, x, y]) => { const m = viewer.contract.minimap, e = [...m.rooms, ...m.places].find(e => e.id === id);
+  if (!e.poly) return Math.hypot(x - e.at[0], y - e.at[1]) < 0.2; let hit = false;
+  for (let i = 0, j = e.poly.length - 1; i < e.poly.length; j = i++) { const [x0, y0] = e.poly[i], [x1, y1] = e.poly[j];
+    if ((y0 > y) !== (y1 > y) && x < x0 + (y - y0) * (x1 - x0) / (y1 - y0)) hit = !hit; }
+  return hit; }"""
+
+
+def go(page, label, sheet, place, floor, tap, off=(0.0, 0.0)):
+    """Pick a sheet, tap a place on the map, and check the walk that follows."""
+    page.click(f".mm-tabs button[data-sheet='{sheet}']")
+    page.wait_for_function(f"viewer.map.sheet() === '{sheet}'")
+    if not tap:
+        page.keyboard.press("Escape")      # desktop: start each pick from a stop; the phone goes walk to walk
+    c = page.evaluate(CENTROID, place)
+    x, y = page.evaluate(AT, [c[0] + off[0], c[1] + off[1]])
+    (page.touchscreen.tap if tap else page.mouse.click)(x, y)
+    try:
+        page.wait_for_function("viewer.controls.walk.on && viewer.controls.walk.probe().floorY != null", timeout=20000)
+    except Exception:
+        pass
+    pr = page.evaluate("viewer.controls.walk.probe()")
+    check(pr["walking"], f"{label}: tapping {place} starts Walk")
+    cam = page.evaluate("[viewer.camera.position.x, -viewer.camera.position.z, viewer.camera.position.y]")
+    check(page.evaluate(INSIDE, [place, cam[0], cam[1]]), f"{label}: standing in {place} ({cam[0]:.2f}, {cam[1]:.2f})")
+    want = floor if floor is not None else page.evaluate("([x, y]) => viewer.groundAt(x, y)", cam[:2])
+    check(want is not None and abs(cam[2] - want - 1.6) < 0.08 and abs((pr["floorY"] or 0) - want) < 0.08,
+          f"{label}: on the floor there (eye {cam[2]:.2f}, floor {want})")
+    try:   # the marker moves on the next frame
+        page.wait_for_function("""([x, y]) => { const m = /translate\\(([-\\d.]+),([-\\d.]+)\\)/.exec(document.querySelector('.mm-you').getAttribute('transform') || '');
+          return !!m && Math.hypot(m[1] - x, -m[2] - y) < 0.1; }""", arg=cam[:2], timeout=20000)
+        marked = True
+    except Exception:
+        marked = False
+    check(marked, f"{label}: the map's marker is there too")
+    return cam
+
+
+def ready(page, base, query=""):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base + query)
+    page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
+    return errors
+
+
+FIRST, SECOND = 0.0, 3.048
+STOPS = [("first", "kitchen", FIRST, (0.0, 0.0)), ("second", "front-bedroom", SECOND, (0.9, -0.8)), ("second", "study", SECOND, (0.0, 0.0)),
+         ("first", "living", FIRST, (-1.0, 0.6)), ("lot", "porch", None, (0.8, 0.3)), ("lot", "yard", None, (0.5, 2.0)), ("lot", "rear-door", None, (0.0, 0.0))]
+
+
+ON_TOP = """sel => { const e = document.querySelector(sel); if (!e) return false; const b = e.getBoundingClientRect(); if (!b.width) return false;
+  const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!top && (top === e || e.contains(top)); }"""
+OVERLAP = """([a, b]) => { const A = document.querySelector(a)?.getBoundingClientRect(), B = document.querySelector(b)?.getBoundingClientRect();
+  return !!A && !!B && A.width > 0 && B.width > 0 && A.left < B.right && B.left < A.right && A.top < B.bottom && B.top < A.bottom; }"""
+
+
+def desktop(browser, base, shots):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = ready(page, base, "?view=street")
+    check(page.is_visible(".mm-map"), "desktop: the map is open on a first visit")
+    check(page.locator(".mm-tabs button").count() == 3, "desktop: a tab per sheet")
+    box, title, panel = (page.locator(s).bounding_box() for s in (".mm-card", "#compass", "#panel"))
+    check(box["y"] >= title["y"] + title["height"] and box["x"] + box["width"] < panel["x"], "desktop: clear of the title, the compass and the panel")
+    page.wait_for_timeout(500)
+    if shots:
+        page.screenshot(path=str(shots / "minimap-desktop-street.png"))
+    for sheet, place, floor, off in STOPS:
+        go(page, "desktop", sheet, place, floor, False, off)
+        if shots and place in ("kitchen", "front-bedroom", "porch"):
+            page.wait_for_timeout(500)
+            page.screenshot(path=str(shots / f"minimap-desktop-{place}.png"))
+    check(page.is_visible(".vc-pad") and not page.evaluate(OVERLAP, [".mm-card", ".vc-pad"]), "desktop: walking, the map is clear of the walk pad")
+    # the house on the lot sheet opens its plan
+    page.click(".mm-tabs button[data-sheet='lot']")
+    x, y = page.evaluate(AT, page.evaluate("viewer.contract.minimap.focus"))
+    page.mouse.click(x, y)
+    check(page.evaluate("viewer.map.sheet()") == "first", "desktop: tapping the house on the lot sheet opens the first floor")
+    # the marker turns with the camera
+    page.evaluate("window.m0 = document.querySelector('.mm-you').getAttribute('transform')")
+    page.keyboard.down("ArrowLeft")
+    try:
+        page.wait_for_function("document.querySelector('.mm-you').getAttribute('transform') !== window.m0", timeout=20000)
+        turned = True
+    except Exception:
+        turned = False
+    page.keyboard.up("ArrowLeft")
+    check(turned, "desktop: the marker turns when you do")
+    # bigger, closed, open again; the choice survives a reload
+    page.click(".mm-size")
+    check(page.evaluate("viewer.map.el.dataset.state") == "big", "desktop: the arrows make it bigger")
+    page.click(".mm-close")
+    check(page.is_visible(".mm-pill") and not page.is_visible(".mm-map"), "desktop: closing leaves a Map pill")
+    page.reload()
+    page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
+    check(page.is_visible(".mm-pill"), "desktop: closed is remembered")
+    page.click(".mm-pill")
+    check(page.is_visible(".mm-map"), "desktop: the pill opens it")
+    check(not errors, f"desktop: no page errors {errors[:2]}")
+    page.close()
+
+
+def phone(p, browser, base, shots):
+    page = browser.new_page(**p.devices["iPhone 13"])
+    errors = ready(page, base, "?view=street")
+    check(page.is_visible(".mm-pill") and not page.is_visible(".mm-map"), "phone: the map starts as a pill")
+    if shots:
+        page.screenshot(path=str(shots / "minimap-phone-pill.png"))
+    page.tap(".mm-pill")
+    check(page.is_visible(".mm-map"), "phone: the pill opens the map")
+    w = page.locator(".mm-card").bounding_box()
+    check(w["x"] >= 0 and w["x"] + w["width"] <= 390 and w["width"] <= 200, f"phone: the open map is small and on screen ({w['width']:.0f} px)")
+    for sheet, place, floor, off in STOPS[:5]:
+        go(page, "phone", sheet, place, floor, True, off)
+        if shots and place in ("kitchen", "front-bedroom", "porch"):
+            page.wait_for_timeout(500)
+            page.screenshot(path=str(shots / f"minimap-phone-{place}.png"))
+    for sel, what in ((".vc-stick", "joystick"), (".vc-rise", "up/down"), (".vc-finish", "Stop walking")):
+        check(page.evaluate(ON_TOP, sel), f"phone: walking, the {what} is on top")
+        check(not page.evaluate(OVERLAP, [".mm-card", sel]), f"phone: the map is clear of the {what}")
+    # bigger: nearly the full width; a pick folds it back so you see where you landed
+    page.tap(".mm-size")
+    page.wait_for_function("viewer.map.el.dataset.state === 'big'")
+    page.wait_for_timeout(300)
+    big = page.locator(".mm-card").bounding_box()
+    check(big["width"] > 330, f"phone: bigger fills the width ({big['width']:.0f} px)")
+    if shots:
+        page.screenshot(path=str(shots / "minimap-phone-big.png"))
+    go(page, "phone big", "first", "dining", FIRST, True)
+    check(page.evaluate("viewer.map.el.dataset.state") == "open", "phone: the big map folds back after a pick")
+    page.tap(".mm-close")
+    check(page.is_visible(".mm-pill"), "phone: close leaves the pill")
+    check(not errors, f"phone: no page errors {errors[:2]}")
+    page.close()
+
+
+def main():
+    args = sys.argv[1:]
+    shots = None
+    if "--shots" in args:
+        i = args.index("--shots")
+        shots = Path(args[i + 1])
+        shots.mkdir(parents=True, exist_ok=True)
+        del args[i:i + 2]
+    base = args[0] if args else "http://localhost:8000/"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        desktop(browser, base, shots)
+        phone(p, browser, base, shots)
+        browser.close()
+    if failures:
+        print(f"{len(failures)} failed")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

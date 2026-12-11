@@ -72,6 +72,20 @@ neighbors:
   source: estimate         # context only, massed as plain blocks
   count_each_side: 1
 
+# Rooms, for the viewer's mini map (docs/minimap.md): each is a rectangle between the inside
+# faces of the walls, on the floor it names. The example has no partitions, so the main block
+# is split where the furniture would split it.
+rooms:
+  source: estimate
+  first:
+    - {id: living, name: Living room, x: [1', 15'], y: [1', 16']}
+    - {id: dining, name: Dining room, x: [1', 15'], y: [16', 31']}
+    - {id: kitchen, name: Kitchen, x: [6', 15'], y: [31', 45']}
+  second:
+    - {id: front-bedroom, name: Front bedroom, label: Front bed, x: [1', 15'], y: [1', 16']}
+    - {id: back-bedroom, name: Back bedroom, label: Back bed, x: [1', 15'], y: [16', 31']}
+    - {id: study, name: Study, x: [6', 15'], y: [32', 45']}
+
 # How the slider goes into a 12" brick bearing wall. One set of numbers for the 3D
 # model, the drawings and the cut list (see build.rear_opening).
 rear_door_install:

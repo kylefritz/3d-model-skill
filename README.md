@@ -29,6 +29,8 @@ LiDAR scans to plan a back porch. Every dimension says where it came from
 - **Construction drawings** for whatever's on screen: the slider install (elevation, jamb
   plan, head and sill) for each door, and the porch railing for each guard height and
   depth, with a cut list and a buy list. Web pages you can read on a phone, and PDFs.
+- **A mini map**: a small plan with the rooms and the yard named and the camera marked. Tap
+  a room and you are walking in it, on that floor ([docs/minimap.md](docs/minimap.md)).
 - **Comments** (on Cloudflare): tap things to pin them or draw on the view, write a note,
   send. An agent reads the notes with the picture, makes the change and answers in the
   viewer ([docs/comments.md](docs/comments.md)).
@@ -98,7 +100,7 @@ $ make comments         # open notes sent from the viewer's Comment button
    the same layout functions as the model, checked for readability, for drawn = cut =
    bought, against cuts through the GLBs, and for anything the buy list leaves out.
    **[Viewer](docs/viewer.md):** existing/proposed, light and sun, plan cuts, evidence,
-   save and share.
+   save and share. **[Mini map](docs/minimap.md):** a plan you tap to walk to a room.
 5. **[Publish](docs/publish.md):** GitHub Pages (this repo deploys itself) or Cloudflare
    Workers with your own domain. The viewer's "Model details" shows what the model weighs
    and, if you keep one, a work log of the Claude Code sessions that built it, with tokens

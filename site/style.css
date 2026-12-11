@@ -115,6 +115,8 @@ label.filepick input { display: block; margin-top: 4px; font-size: 12px; }
 .worklog td small { display: block; font-size: 11px; color: var(--muted); }
 .worklog tfoot td { font-weight: 650; }
 body.full #panel, body.full #dock, body.full #title, body.full #compass { display: none; }
+/* the mini map (minimap/minimap.css): out of the way of a full-screen picture and of a comment's pen */
+body.full .mm, body.noting .mm { display: none; }
 
 /* ---- comment: tap things for numbered pins or draw with the pen, write a note, send (worker/index.js stores it) */
 #dock #comment { background: #e8e9e4; font-weight: 600; }

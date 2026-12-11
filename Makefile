@@ -1,4 +1,4 @@
-.PHONY: build drawings check check-drawings serve shots tours test-viewer test-controls demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build drawings check check-drawings serve shots tours test-viewer test-controls test-minimap demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json
 	uv run model/build.py
@@ -6,9 +6,10 @@ build:            ## model/*.yaml -> site/model, site/options, site/controls.jso
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
 
-check: drawings   ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map
+check: drawings   ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks
 	uv run model/check.py
 	node tools/check_keymap.mjs
+	node --test tools/check_minimap.mjs
 
 check-drawings:   ## with `make serve` running: readable labels, then PDFs
 	uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf
@@ -24,6 +25,9 @@ test-viewer:      ## drive a running `make serve` on an emulated iPhone
 
 test-controls:    ## the shared controls on a running `make serve`: keys, walk, view angle, help, joystick
 	uv run tools/check_controls.py http://localhost:8000/
+
+test-minimap:     ## the mini map on a running `make serve`: tap rooms and places, land in Walk on that floor (desktop and phone)
+	uv run tools/check_minimap.py http://localhost:8000/
 
 tours:            ## with `make serve` running: record every tour to docs/img
 	uv run tools/record_tour.py http://localhost:8000/ 0 docs/img/tour-front-to-back

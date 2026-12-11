@@ -1,0 +1,173 @@
+# The mini map
+
+A small plan in the corner of the viewer. It shows the house outline, the rooms by name,
+the named places outside, a tab per floor, and where the camera is and which way it faces.
+Tap a spot or a name and you are in Walk mode there: standing on that floor, eyes 1.6 m
+up, facing into the room.
+
+| | |
+| --- | --- |
+| ![The map beside the model, standing in the kitchen](img/minimap-desktop.png) | ![On a phone, upstairs](img/minimap-phone.png) |
+| **Desktop: top left, under the compass** | **Phone: top right, clear of the joystick** |
+
+`site/minimap/minimap.js` and `minimap.css` are one self-contained module, like
+`site/viewer-controls/`. It draws SVG from data and knows nothing about three.js or about
+any one house. The viewer supplies two things: where the camera is, and how to walk
+somewhere. To use it on another site, copy the folder, write the `minimap` key from your
+own model data, and supply `pose` and `go`.
+
+## Where the data comes from
+
+The generator writes it, from the same numbers the geometry is built from, so the map
+moves when the model does. Here `minimap_contract()` in `model/build.py` writes the
+`minimap` key of `site/controls.json`:
+
+- the outline from the main block and the wing (`house.yaml` `main`, `wing`);
+- the rooms from `house.yaml` `rooms`, each on its floor's height;
+- the porch, the yard, the sidewalk and the rear-door point from `porch` and `site`.
+
+A real model has room polygons already if it has floor plans or furniture per room: use
+those. With no room data, map the outline and the named places only, and say so.
+
+## Contract: `controls.json` → `minimap`
+
+Map coordinates are the model's plan frame, in one unit (meters here): x to the right, y
+up the map. The example's up is +Y, toward the yard; `up_bearing` says what compass
+bearing that is, and the map draws a north arrow from it.
+
+```jsonc
+{
+  "version": 1,
+  "units": "meters; ...",
+  "eye": 1.6,                    // eye height above the floor
+  "up_bearing": 300,             // optional: compass bearing of the map's up; draws the north arrow
+  "variant_field": "state",      // optional, for the viewer: which setting picks the variant
+  "sheets": [                    // one tab each, in order
+    {"id": "first",  "name": "1st", "title": "First floor",  "level": "first",  "bounds": [x0, y0, x1, y1]},
+    {"id": "second", "name": "2nd", "title": "Second floor", "level": "second", "bounds": [...]},
+    {"id": "lot",    "name": "Lot", "title": "Porch, yard and sidewalk", "level": null, "bounds": [...]}
+  ],
+  "outline": [[x, y], ...],      // the house footprint, drawn on every sheet
+  "focus": [x, y],               // a point to face from open ground (the house)
+  "rooms": [
+    {"id": "kitchen", "name": "Kitchen", "label": "Kitchen",   // label "" draws no text
+     "level": "first",           // the sheet level it is drawn on
+     "floor": 0.0,               // floor height above the model's zero
+     "poly": [[x, y], ...],
+     "variants": ["proposed"]}   // optional: only in these variants; absent = always
+  ],
+  "places": [
+    {"id": "porch", "name": "Front porch", "label": "Porch",
+     "kind": "terrace",          // terrace | lawn | paving | water | court | building | point: sets the fill
+     "poly": [[x, y], ...],      // absent for kind "point"
+     "at": [x, y],               // label position, and where a point is drawn
+     "look": [x, y],             // optional: what to face on arrival
+     "floor": null,              // null = the map doesn't know; the viewer finds the ground
+     "level": "second",          // optional: only on that level's sheet (an upstairs deck)
+     "stand": "beside",          // optional: don't stand in it, stand next to it (water)
+     "radius": 0.9,              // optional, points: how near a tap counts (default 2.5)
+     "variants": ["existing"]}
+  ]
+}
+```
+
+A sheet with a `level` draws the rooms of that level over the house outline. A sheet with
+`level: null` draws the places and the house as one shape; tapping the house there
+switches to the first level sheet.
+
+## What a tap resolves to
+
+`pickSpot(data, sheet, variant, x, y, from)` (exported, pure, no DOM) returns
+`{x, y, floor, eye, look, name, id, kind, sheet}`:
+
+- **On a named point** (a door, a gate), within its radius: the point itself.
+- **In a room**: that spot, pulled at least 0.4 m inside the walls, facing the middle of
+  the room.
+- **On the middle of a room, or its label**: a step back from the middle, looking along
+  the room's long axis, onward from where the camera was (`from`).
+- **On a wall or in a gap, within 1.5 m of a room**: the nearest room.
+- **Inside the house but in no room**: `{miss: 'no-room'}`, and nothing moves.
+- **The house on a sheet without a level**: `{sheet: <first level sheet>}`; the map
+  switches tabs.
+- **In a place**: that spot, `floor` as given (often `null`), facing `look` or its middle.
+- **In a place with `stand: beside`** (water): 1.2 m outside its edge, facing across it,
+  on the floor of whichever place is under that spot.
+- **Open ground**: that spot, `floor: null`, facing `focus`.
+
+`node --test tools/check_minimap.mjs` covers these cases, and checks that every room and
+place of the built example can be reached by tapping its label.
+
+## Wiring it into a viewer
+
+```js
+import {mountMinimap} from './minimap/minimap.js';
+
+const map = mountMinimap({
+  data: contract.minimap,
+  variant: settings.state,               // optional
+  pose: () => ({x, y, heading}),         // camera in map coordinates; heading clockwise from the map's up
+  go(spot) { /* walk there */ },
+  say: toast,                            // optional
+  storageKey: 'minimap-example-house',   // remembers open / big / closed and the sheet
+  open: innerWidth > 720,                // first visit: open on desktop, a "Map" pill on a phone
+});
+map.tick();                // every frame
+map.setVariant('existing');   // when the model's state changes
+```
+
+`site/app.js` does this in `mountMap()`. The glTF is Y-up, so a model point (x, y, z) is
+(x, z, −y) in the scene, and `pose` is
+`{x: camera.position.x, y: -camera.position.z, heading: atan2(f.x, -f.z)}` with `f` the
+camera's forward vector.
+
+`mapGo(spot)` is the `go` callback:
+
+1. `floor = spot.floor ?? groundAt(spot.x, spot.y)`.
+2. Stops a tour and clears a plan cut (it would hide the room you land in).
+3. `controls.walk.start({eye, target, floor})` with the eye `spot.eye` above the floor and
+   the target at eye height toward `spot.look`. Give the walk the floor outright: a ray
+   from the eye can land on the wrong storey.
+
+**`groundAt` finds the floor where the map doesn't know it.** It casts a ray straight down
+and takes the lowest surface that faces up, is visible, is not glass and has 1.9 m of
+headroom over it. Lowest, so under a porch roof you land on the porch floor and not on the
+roof. Headroom, so on a landing you stand on the landing and not in the ground under it.
+If nothing has headroom it takes the lowest.
+
+The returned object is `{el, tick, setVariant, setSheet, sheet, open, close, isOpen,
+resize, destroy}`. `window.viewer.map` exposes it for tests.
+
+## Layout
+
+- Desktop: top left under the compass, 264 px wide. The arrows button makes it bigger.
+- Phone (720 px and narrower): a "Map" pill top right. Open, it is 190 px wide; bigger, it
+  fills the width and folds back to small after a pick so you see where you landed
+  (`shrinkOnGo: false` turns that off).
+- `--mm-max-h` caps the plan's height. A long narrow lot would otherwise run down the
+  screen into the walk pad; the defaults stop above the pad on a desktop and above the
+  joystick and its up/down buttons on a phone. Text and the marker size themselves from
+  the plan as drawn, so a capped plan keeps readable names.
+- Place it with `--mm-top`, `--mm-left`, `--mm-right`, `--mm-w`; colour it with the other
+  `--mm-*` properties at the top of `minimap.css`. Hide it in the page's own full-screen
+  and comment modes (`body.full .mm, body.noting .mm { display: none; }` here).
+- A name shows only where it fits in its room; every shape still says its name on hover
+  and takes the tap. Give long names a short `label`.
+
+## Checking it
+
+`uv run tools/check_minimap.py http://localhost:8000/` (`make test-minimap`) drives a real
+browser, a desktop and an iPhone 13: it taps rooms on both floors, the porch, the yard and
+the rear-door point, and checks each tap ends in Walk, standing in that place on its floor,
+with the marker there too. It also checks the map never covers the walk pad, the joystick
+or the up/down buttons. CI runs it.
+
+Things that went wrong while building it, worth checking on a new site:
+
+- **A tall plan covered the walk pad.** The example lot is 16' wide and 87' deep, so a map
+  264 px wide wanted to be 600 px tall. Cap the height.
+- **Names shrank to nothing when the height was capped.** The text size came from the
+  box's width; it has to come from the scale the plan is really drawn at.
+- **The rear landing put people in the ground.** "The lowest surface that faces up" is the
+  dirt under the concrete. Require headroom.
+- **A toast over the tabs.** On a phone the page's toast sits where the map's tabs are; the
+  map's own line under the plan already says where you landed, so `go` doesn't toast.

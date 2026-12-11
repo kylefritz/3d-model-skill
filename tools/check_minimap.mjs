@@ -1,0 +1,102 @@
+// node --test tools/check_minimap.mjs
+// What a tap on the mini map means (site/minimap/minimap.js pickSpot: pure, no DOM, no three.js),
+// then the same rules against the example house's own map when site/controls.json has been built.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {existsSync, readFileSync} from 'node:fs';
+import {pickSpot, inside, centroid} from '../site/minimap/minimap.js';
+
+const sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+const data = {
+  eye: 1.6, focus: [5, 5],
+  sheets: [{id: 'main', level: 'main'}, {id: 'lower', level: 'lower'}, {id: 'grounds', level: null}],
+  outline: sq(0, 0, 10, 10),
+  rooms: [
+    {id: 'kitchen', name: 'Kitchen', level: 'main', floor: 0.5, poly: sq(0, 0, 6, 4)},
+    {id: 'den', name: 'Den', level: 'main', floor: 0, poly: sq(0, 5, 4, 4), variants: ['today']},
+    {id: 'rec', name: 'Rec room', level: 'lower', floor: -2.5, poly: sq(0, 0, 6, 4)},
+  ],
+  places: [
+    {id: 'terrace', name: 'Pond terrace', kind: 'terrace', floor: -2, poly: sq(20, 0, 12, 12)},
+    {id: 'pond', name: 'Pond', kind: 'water', stand: 'beside', floor: null, poly: sq(24, 4, 4, 4)},
+    {id: 'deck', name: 'Deck', kind: 'terrace', level: 'main', floor: 0.4, poly: sq(10, 0, 4, 4)},
+    {id: 'gate', name: 'Gate', kind: 'point', at: [-20, -20], floor: null},
+  ],
+};
+const [main, lower, grounds] = data.sheets;
+
+test('a tap in a room stands there on its floor, inside the walls, facing the middle', () => {
+  const s = pickSpot(data, main, 'today', 0.1, 0.1);
+  assert.equal(s.id, 'kitchen');
+  assert.equal(s.floor, 0.5);
+  assert.equal(s.eye, 1.6);
+  assert.ok(s.x >= 0.39 && s.y >= 0.39, 'pulled in from the corner');
+  assert.deepEqual(s.look, centroid(data.rooms[0].poly));
+});
+
+test('the middle of a room looks along its long axis', () => {
+  const s = pickSpot(data, main, 'today', 3, 2);
+  assert.equal(s.id, 'kitchen');
+  assert.ok(Math.abs(s.look[1] - 2) < 1e-6 && Math.abs(s.look[0] - s.x) > 1, 'looks along x');
+  assert.ok(inside(data.rooms[0].poly, s.x, s.y));
+});
+
+test('a tap in a gap snaps to the nearest room, or misses', () => {
+  assert.equal(pickSpot(data, main, 'today', 2, 4.5).id, 'kitchen');
+  assert.deepEqual(pickSpot(data, main, 'today', 9, 9), {miss: 'no-room'});
+});
+
+test('rooms follow the sheet level and the variant', () => {
+  assert.equal(pickSpot(data, lower, 'today', 3, 1).id, 'rec');
+  assert.equal(pickSpot(data, main, 'today', 2, 7).id, 'den');
+  assert.deepEqual(pickSpot(data, main, '2020', 2, 7.5), {miss: 'no-room'});
+});
+
+test('the house on a sheet without a level opens the first floor plan', () => {
+  assert.deepEqual(pickSpot(data, grounds, 'today', 5, 5), {sheet: 'main'});
+});
+
+test('water is stood beside, on the terrace under that spot', () => {
+  const s = pickSpot(data, grounds, 'today', 24.5, 6);
+  assert.equal(s.id, 'pond');
+  assert.ok(!inside(data.places[1].poly, s.x, s.y), 'not in the water');
+  assert.equal(s.floor, -2);
+});
+
+test('a place with a level is only on that level', () => {
+  const d = pickSpot(data, main, 'today', 11, 1);
+  assert.equal(d.id, 'deck'); assert.equal(d.floor, 0.4);
+  assert.equal(pickSpot(data, lower, 'today', 11, 1).kind, 'ground');
+  assert.equal(pickSpot(data, grounds, 'today', 11, 1).kind, 'ground');
+});
+
+test('a named point, a place and open ground', () => {
+  assert.equal(pickSpot(data, grounds, 'today', -19, -21).id, 'gate');
+  const t = pickSpot(data, grounds, 'today', 21, 1);
+  assert.equal(t.id, 'terrace'); assert.equal(t.floor, -2);
+  const g = pickSpot(data, grounds, 'today', 50, 50);
+  assert.equal(g.kind, 'ground'); assert.equal(g.floor, null); assert.deepEqual(g.look, [5, 5]);
+});
+
+// The example house's own map, when it has been built (make build).
+const built = new URL('../site/controls.json', import.meta.url);
+test('the example house: every room and place is reachable by tapping its label', {skip: !existsSync(built)}, () => {
+  const map = JSON.parse(readFileSync(built)).minimap;
+  assert.ok(map?.sheets?.length >= 2 && map.rooms.length >= 2, 'controls.json has a minimap with sheets and rooms');
+  for (const r of map.rooms) {
+    const sheet = map.sheets.find(s => s.level === r.level);
+    assert.ok(sheet, `${r.id}: a sheet for level ${r.level}`);
+    assert.ok(inside(map.outline, ...centroid(r.poly)), `${r.id} is inside the house outline`);
+    const s = pickSpot(map, sheet, null, ...centroid(r.poly));
+    assert.equal(s.id, r.id);
+    assert.equal(s.floor, r.floor);
+    assert.ok(inside(r.poly, s.x, s.y), `${r.id}: you stand inside it`);
+  }
+  const lot = map.sheets.find(s => !s.level);
+  for (const p of map.places) {
+    const s = pickSpot(map, lot, null, ...p.at);
+    assert.equal(s.id, p.id, `${p.id} is picked at its own label`);
+    const [x0, y0, x1, y1] = lot.bounds;
+    assert.ok(p.at[0] > x0 && p.at[0] < x1 && p.at[1] > y0 && p.at[1] < y1, `${p.id} is on the lot sheet`);
+  }
+});

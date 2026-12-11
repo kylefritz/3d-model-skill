@@ -764,6 +764,7 @@ def contract_for(opts, doors, travel, spec, p):
         "existing": opts.get("existing", {}),
         "lights": [{"name": l["name"], "at": web(l["at"]), "color": l["color"], "power": l["power"]} for l in opts.get("lights", [])],
         "site": site_contract(spec, p),
+        "minimap": minimap_contract(spec, p),
         "tours": [{"name": t["name"], "keys": [{"at": k["at"], "eye": web(k["eye"]), "target": web(k["target"]),
                                                   **({"set": k["set"]} if k.get("set") else {})} for k in t["keys"]]}
                   for t in opts.get("tours", [])],
@@ -777,6 +778,63 @@ def site_contract(spec, p):
     lot = [(0, front), (W, front), (W, front + s["lot_depth"]), (0, front + s["lot_depth"])]
     return {"anchor": s["anchor"], "y_bearing": s["y_bearing"], "ground": round(p["grade"] * IN, 3),
             "lot": [web((x, y, 0))[::2] for x, y in lot]}   # [x, z] pairs in the viewer's frame
+
+
+def minimap_contract(spec, p):
+    """The mini map (site/minimap/, docs/minimap.md): a plan the viewer draws and you tap to walk
+    to. Plan coordinates are the model's own X and Y in meters, so the map's up is +Y (the yard).
+    Rooms come from house.yaml `rooms`; the outline and the places from the same numbers the
+    geometry is built from, so the map moves when the model does."""
+    m = lambda x, y: [round(x * IN, 3), round(y * IN, 3)]
+    rect = lambda x0, x1, y0, y1: [m(x0, y0), m(x1, y0), m(x1, y1), m(x0, y1)]
+    W, D, s, pc = p["W"], p["D"], spec["site"], spec["porch"]
+    outline = [m(0, 0), m(W, 0), m(W, p["wy1"]), m(p["wx0"], p["wy1"]), m(p["wx0"], D), m(0, D)]
+    floors = {"first": 0.0, "second": p["f1"]}
+    rooms = [{"id": r["id"], "name": r["name"], "label": r.get("label", r["name"]), "level": level,
+              "floor": round(floors[level] * IN, 3), "poly": rect(*r["x"], *r["y"])}
+             for level in floors for r in spec["rooms"][level]]
+    yard_end = p["wy1"] + s["yard_depth"]
+    door_x = (p["wx0"] + p["wx1"]) / 2
+    # floor: null on all of these: the viewer finds the ground with a ray down, so a porch built
+    # 6' deep instead of 8' never leaves someone standing in the air past its edge
+    places = [
+        {"id": "sidewalk", "name": "Sidewalk", "label": "Sidewalk", "kind": "paving", "floor": None,
+         "poly": rect(-W, 2 * W, s["front_line"] - s["sidewalk"], s["front_line"]), "look": m(W / 2, 0)},
+        {"id": "yard", "name": "Back yard", "label": "Back yard", "kind": "lawn", "floor": None,
+         "poly": [m(0, D), m(p["wx0"], D), m(p["wx0"], p["wy1"]), m(W, p["wy1"]), m(W, yard_end), m(0, yard_end)],
+         "at": m(W / 2, (p["wy1"] + yard_end) / 2), "look": m(door_x, p["wy1"])},
+        {"id": "porch", "name": "Front porch", "label": "Porch", "kind": "terrace", "floor": None,
+         "poly": rect(0, W, -pc["depth"], 0)},
+        {"id": "rear-door", "name": "Rear door", "label": "", "kind": "point", "floor": None, "radius": 0.9,
+         "at": m(door_x, p["wy1"] + 30), "look": m(door_x, p["wy1"] - 60)},
+    ]
+    for e in places:
+        if "poly" in e and "at" not in e:
+            e["at"] = [round(sum(q[i] for q in e["poly"]) / len(e["poly"]), 3) for i in (0, 1)]
+
+    def bounds(polys, margin):
+        xs = [q[0] for poly in polys for q in poly]
+        ys = [q[1] for poly in polys for q in poly]
+        return [round(min(xs) - margin, 2), round(min(ys) - margin, 2), round(max(xs) + margin, 2), round(max(ys) + margin, 2)]
+
+    house = bounds([outline, places[2]["poly"]], 1.2)     # the house and its porch
+    lot = bounds([outline] + [e["poly"] for e in places if "poly" in e], 0.6)
+    lot[0], lot[2] = round(-0.45 * W * IN, 2), round(1.45 * W * IN, 2)   # the sidewalk runs on past the neighbors; don't frame all of it
+    return {
+        "version": 1,
+        "units": "meters; x along the front, y from the front wall toward the yard; floor = meters above first-floor finished floor",
+        "eye": 1.6,
+        "up_bearing": s["y_bearing"],     # compass bearing of the map's up (+y): draws the north arrow
+        "sheets": [
+            {"id": "first", "name": "1st", "title": "First floor", "level": "first", "bounds": house},
+            {"id": "second", "name": "2nd", "title": "Second floor", "level": "second", "bounds": house},
+            {"id": "lot", "name": "Lot", "title": "Porch, yard and sidewalk", "level": None, "bounds": lot},
+        ],
+        "outline": outline,
+        "focus": m(W / 2, D / 2),
+        "rooms": rooms,
+        "places": places,
+    }
 
 
 def demo_scan(parts, n=90_000, seed=7):

@@ -102,6 +102,12 @@ hand them to the canvas, cancel Safari's `gesture*` events, and make Ctrl/⌘ + 
 the camera. The viewport meta has `maximum-scale=1,user-scalable=no`, and `html, body` have
 `touch-action: pan-x pan-y` so panels still scroll.
 
+## The mini map
+
+A small plan in the corner: rooms and places by name, a tab per floor, the camera marked. Tap
+a room to walk in it. The module is `site/minimap/`; the contract, the wiring and the layout
+rules are in [minimap.md](minimap.md).
+
 ## Floors and inside views
 
 - **Floor views clip under the ceiling, not mid-wall.** A cut at floor + 1.5 m splits every

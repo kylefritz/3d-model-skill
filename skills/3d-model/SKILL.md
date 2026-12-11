@@ -19,7 +19,8 @@ capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
 ```
 
 Read the doc for the step you're on: `docs/capture.md`, `docs/model.md`, `docs/viewer.md`,
-`docs/parameters.md`, `docs/drawings.md`, `docs/publish.md`, `docs/comments.md`.
+`docs/parameters.md`, `docs/drawings.md`, `docs/publish.md`, `docs/comments.md`,
+`docs/minimap.md`.
 
 ## 1. Capture
 
@@ -313,7 +314,27 @@ supplies hooks (what's solid, its views, design states for P, a sun clock for `,
   sends the fix back to `viewer-controls/` so every site gets it.
 - Keys pause while any field has focus and while a comment panel is open (`hooks.blocked`).
 
-The lessons behind it, for when you change it:
+### The mini map
+
+Every viewer with rooms or named places gets the mini map, `site/minimap/` (contract, wiring
+and layout in `docs/minimap.md`): a small plan with the house outline, the rooms by name, the
+named places outside, a tab per floor and the camera's position and direction. A tap on a spot
+or a name starts Walk there, standing on that floor.
+
+- **The generator writes the map** (the contract's `minimap` key) from the same data as the
+  geometry: outline, room polygons with each floor's height, places. Don't draw it by hand in
+  the viewer. No room data yet: map the outline and the named places, and say so.
+- **The viewer supplies `pose` and `go`, nothing else.** `go` gets the spot and its floor
+  height and calls `walk.start({eye, target, floor})`. Where the map gives no floor (open
+  ground), cast a ray down and take the lowest surface that faces up with 1.9 m of headroom.
+- **Keep it clear of the walk pad and the joystick** on every screen (`--mm-max-h`,
+  `--mm-top`), a "Map" pill on a phone until asked for, hidden in full screen and while
+  commenting.
+- **Test it in a browser, desktop and phone:** tap three or more places on different floors
+  and check each ends in Walk, in that place, on its floor (`tools/check_minimap.py`).
+- Improve it here and copy it out, as with the controls.
+
+The lessons behind the controls, for when you change them:
 
 - **Orbit** with `rotateSpeed` 0.45 and `dampingFactor` 0.1, so a swipe doesn't spin the
   house. Double-tap flies to the spot at half the distance (clamped 3 to 12 m) over 0.6 s.

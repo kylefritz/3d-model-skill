@@ -6,6 +6,7 @@ import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
 import {mountControls, emptyLink} from './viewer-controls/controls.js';
+import {mountMinimap} from './minimap/minimap.js';
 
 const $ = id => document.getElementById(id);
 const firstVisit = emptyLink();   // read before anything writes the link: a first visit starts at the entrance
@@ -751,6 +752,49 @@ $('walk').onclick = () => controls.walk.toggle();
   });
 }
 
+// ---------------------------------------------------------------- mini map (minimap/, docs/minimap.md)
+// The map says where in plan (the model's x and y, meters) and, for a room, the floor's height.
+// Outside it doesn't know the height, so a ray straight down finds it: the lowest thing that
+// faces up with headroom over it. Lowest, so under the porch roof you land on the porch floor,
+// not the roof; headroom, so on the rear landing you stand on the landing, not in the ground under it.
+let map = null;
+const HEADROOM = 1.9, down = new THREE.Raycaster(), UP = new THREE.Vector3();
+function shownDeep(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+function groundAt(x, y) {
+  down.set(new THREE.Vector3(x, 150, -y), new THREE.Vector3(0, -1, 0));
+  let above = Infinity, low = null, lowest = null;
+  for (const h of down.intersectObject(root, true)) {       // nearest first: from the sky down
+    if (!h.face || !h.object.isMesh || !shownDeep(h.object)) continue;
+    const m = [].concat(h.object.material)[0];
+    if (m?.transparent && m.opacity < 0.9) continue;
+    if (UP.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5) {
+      lowest = h.point.y;
+      if (above - h.point.y >= HEADROOM) low = h.point.y;
+    }
+    above = h.point.y;
+  }
+  return low ?? lowest;
+}
+function mapGo(spot) {
+  const floor = spot.floor ?? groundAt(spot.x, spot.y);
+  if (floor == null) { toast('No ground to stand on there'); return; }
+  if (touring) playTour(null);
+  clip = null; applyClip();                                  // a plan cut would hide the room you land in
+  document.body.classList.remove('panel-open');
+  const y = floor + spot.eye, look = spot.look && Math.hypot(spot.look[0] - spot.x, spot.look[1] - spot.y) > 0.05 ? spot.look : [spot.x, spot.y + 1];
+  controls.walk.start({eye: [spot.x, y, -spot.y], target: [look[0], y, -look[1]], floor});   // the map's own line says where you landed
+}
+function mountMap() {
+  if (!contract.minimap) return;
+  const f = new THREE.Vector3();
+  map = mountMinimap({
+    data: contract.minimap, open: innerWidth > 720, storageKey: `minimap-${contract.name}`,
+    // the glTF is Y-up: a model point (x, y, z) is (x, z, -y) in the scene
+    pose() { camera.getWorldDirection(f); return {x: camera.position.x, y: -camera.position.z, heading: Math.atan2(f.x, -f.z) * 180 / Math.PI}; },
+    go: mapGo, say: toast,
+  });
+}
+
 // ---------------------------------------------------------------- comment
 // Tap things to drop numbered pins (each keeps its 3D point and what it hit), or draw with the
 // pen, then write a note. Send posts it with a picture of the view to worker/index.js (D1);
@@ -978,6 +1022,7 @@ renderer.setAnimationLoop(time => {
     const t = (performance.now() - touring.start) / 1000, end = touring.tour.keys.at(-1).at;
     if (!touring.busy) { touring.busy = true; tourFrame(touring.tour, Math.min(t, end), true).then(() => { if (touring) touring.busy = false; }); }
     if (t > end + 0.5) playTour(null);
+    map?.tick();
     renderer.render(scene, camera);
     return;
   }
@@ -985,6 +1030,7 @@ renderer.setAnimationLoop(time => {
   lastTime = time;
   controls.update(dt);   // walk, keys, flights between views, and orbit
   updateCompass();
+  map?.tick();
   renderer.render(scene, camera);
   if (noting) placePins();
 });
@@ -1009,9 +1055,10 @@ renderer.setAnimationLoop(time => {
   viewFromQuery(q);
   // A first visit starts on foot at the entrance, walking in (the contract says where, and on which floor).
   if (firstVisit && contract.entrance) controls.walk.start(contract.entrance);
+  mountMap();
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)
   for (const [i, t] of (contract.tours || []).entries()) $('tour-pick').add(new Option(t.name, i));
-  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
+  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
     tours: contract.tours,
     // one deterministic frame of a tour, as a JPEG data URL: what tools/record_tour.py captures
     async tourFrame(i, t) { renderer.setAnimationLoop(null); await tourFrame(contract.tours[i], t); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.92); }};

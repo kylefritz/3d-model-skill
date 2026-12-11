@@ -1,0 +1,61 @@
+/* minimap.css: the plan inset from minimap.js. Theme it with the custom properties; everything
+   is under .mm. A page places it by overriding --mm-top / --mm-left / --mm-right (and may hide
+   it in its own full-screen mode). --mm-max-h caps the plan's height: a long narrow lot would
+   otherwise run down the screen into the walk pad. */
+.mm {
+  --mm-surface: rgba(250, 249, 246, .95); --mm-ink: #1f2a2e; --mm-muted: #5d6b70; --mm-line: #c9cdc6;
+  --mm-accent: #2f5d62; --mm-you: #c4561a;
+  --mm-house: #e9e6de; --mm-room: #fffdf8; --mm-wall: #3d474a;
+  --mm-terrace: #d9d3c7; --mm-water: #8fcfdc; --mm-court: #b7c3a0; --mm-building: #8b8f8c;
+  --mm-lawn: #c5d3ad; --mm-paving: #cfccc5;
+  --mm-w: 264px; --mm-top: 118px; --mm-left: 12px; --mm-right: auto;
+  --mm-max-h: min(62dvh, calc(100dvh - var(--mm-top) - 400px));   /* stops above a walk pad in the bottom corner */
+  position: fixed; top: calc(var(--mm-top) + env(safe-area-inset-top)); left: var(--mm-left); right: var(--mm-right); z-index: 3;
+  font: 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--mm-ink);
+  -webkit-user-select: none; user-select: none;
+}
+.mm button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.mm-card { position: relative; width: var(--mm-w); background: var(--mm-surface); border-radius: 12px; box-shadow: 0 2px 14px rgba(0, 0, 0, .14); padding: 5px; }
+.mm[data-state="big"] .mm-card { width: min(calc(100vw - 24px), 440px); }
+.mm[data-state="closed"] .mm-card, .mm:not([data-state="closed"]) .mm-pill { display: none; }
+.mm-pill { min-width: 52px; min-height: 40px; padding: 0 14px; border-radius: 999px; font-weight: 600; font-size: 13px;
+  background: var(--mm-surface) !important; box-shadow: 0 1px 6px rgba(0, 0, 0, .14); }
+.mm-head { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; }
+.mm-tabs { display: flex; flex: 1; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }   /* many floors: the row scrolls */
+.mm-tabs button { flex: 1; min-height: 30px; padding: 0 6px; border-radius: 999px; background: #e8e9e4; font-size: 12px; white-space: nowrap; }
+.mm-tabs button[aria-selected="true"] { background: var(--mm-accent); color: #fff; font-weight: 600; }
+.mm-size, .mm-close { flex: none; width: 30px; height: 30px; border-radius: 8px; font-size: 17px; line-height: 1; color: var(--mm-muted); }
+.mm-map { display: block; width: 100%; max-height: 62vh; max-height: var(--mm-max-h); border-radius: 8px; background: #dfe5d6; cursor: pointer; touch-action: manipulation; }
+.mm-map * { vector-effect: non-scaling-stroke; }
+.mm-place { stroke: rgba(0, 0, 0, .25); stroke-width: 1; fill: var(--mm-terrace); }
+.mm-water { fill: var(--mm-water); }
+.mm-court { fill: var(--mm-court); }
+.mm-building { fill: var(--mm-building); }
+.mm-lawn { fill: var(--mm-lawn); }
+.mm-paving { fill: var(--mm-paving); }
+.mm-north { pointer-events: none; fill: var(--mm-you); stroke: #fff; stroke-width: 1; }
+.mm-house { fill: var(--mm-house); stroke: var(--mm-wall); stroke-width: 1.6; stroke-linejoin: round; }
+.mm-house.mm-solid { fill: var(--mm-room); }
+.mm-room { fill: var(--mm-room); stroke: var(--mm-wall); stroke-width: .8; stroke-linejoin: round; }
+.mm-point { fill: var(--mm-wall); }
+.mm-label { fill: var(--mm-ink); pointer-events: none; font-weight: 500; paint-order: stroke; stroke: rgba(255, 253, 248, .75); stroke-width: 2.5px; }
+.mm-you { pointer-events: none; }
+.mm-dot { fill: var(--mm-you); stroke: #fff; stroke-width: 1.5; }
+.mm-cone { fill: var(--mm-you); fill-opacity: .32; }
+.mm-you.mm-off { opacity: .45; }
+.mm-hint { margin: 4px 4px 1px; font-size: 11px; color: var(--mm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (hover: hover) { .mm-room:hover, .mm-place:hover { filter: brightness(.93); } }
+
+/* A phone: the top-right corner, clear of the joystick and the bottom sheet; a thumb-sized pill
+   when closed, and a tap on ⤢ makes it nearly full width for small rooms. */
+@media (max-width: 720px) {
+  .mm { --mm-w: 190px; --mm-top: 10px; --mm-left: auto; --mm-right: 10px; --mm-max-h: calc(100dvh - 340px); }   /* clear of the joystick and its up/down buttons */
+  .mm[data-state="big"] { --mm-max-h: calc(100dvh - 170px); }
+  .mm-tabs button { min-height: 34px; padding: 0 4px; }
+  /* three tabs fill the row; bigger and close get a strip under the map, beside the hint,
+     so they never cover part of the plan */
+  .mm-card { padding-bottom: 40px; }
+  .mm-size, .mm-close { position: absolute; bottom: 4px; width: 32px; height: 32px; border-radius: 50%; }
+  .mm-close { right: 6px; } .mm-size { right: 42px; }
+  .mm-hint { position: absolute; left: 6px; right: 80px; bottom: 11px; margin: 0; }
+}

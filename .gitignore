@@ -9,5 +9,7 @@ node_modules/
 .DS_Store
 site/drawings/
 site/scan/
+site/refs/
+private/
 .claude/worktrees/
 .claude/settings.local.json

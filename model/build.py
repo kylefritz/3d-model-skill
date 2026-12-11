@@ -1,14 +1,17 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["trimesh>=4.4", "numpy>=1.26", "pyyaml>=6"]
+# dependencies = ["trimesh>=4.4", "numpy>=1.26", "pyyaml>=6", "pillow>=10"]
 # ///
 """Build the example house from model/*.yaml into site/.
 
     uv run model/build.py
+    uv run model/build.py --private-photos   # also the reference photos marked private (a site behind sign-in only)
 
 Writes site/model/house.glb (everything every option shares), one GLB per value of
 each swap slot under site/options/, and site/controls.json, the contract the viewer
-reads. Same inputs, same bytes: nothing here is random except seeded shingle widths.
+reads. Also site/refs/, the web copies of the reference photos listed in model/refs/*.yaml
+(tools/refs.py, docs/photos.md). Same inputs, same bytes: nothing here is random except
+seeded shingle widths.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import itertools
 import json
 import random
 import re
+import struct
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -595,6 +599,17 @@ def door_part(spec, p, door, wall):
 Z_UP_TO_Y_UP = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], float)
 
 
+def srgb_to_linear(c: float) -> float:
+    """One sRGB channel (0..1), as a hex or a sampled photo pixel gives it, to the linear value glTF stores."""
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def base_color(hex_, alpha=1.0):
+    """'#8C4A36' -> a glTF baseColorFactor. The factor is linear and the hex is sRGB: written
+    unconverted, every color in the file comes out too light (a mid grey by about 60 levels)."""
+    return [*(srgb_to_linear(int(hex_[i:i + 2], 16) / 255) for i in (1, 3, 5)), alpha]
+
+
 def to_scene(part: Part, colors: dict, prefix="") -> trimesh.Scene:
     scene = trimesh.Scene()
     S = np.diag([IN, IN, IN, 1.0]) @ Z_UP_TO_Y_UP
@@ -605,10 +620,13 @@ def to_scene(part: Part, colors: dict, prefix="") -> trimesh.Scene:
             mesh.apply_transform(S)
             mesh.unmerge_vertices()  # flat faces: each face gets its own vertices...
             mesh.vertex_normals = np.repeat(mesh.face_normals, 3, axis=0)   # ...and its face normal (no scipy needed)
-            rgba = colors.get(mat, "#cccccc")
+            base = base_color(colors.get(mat, "#cccccc"), 90 / 255 if mat == "glass" else 1.0)
+            scene.metadata.setdefault("base_color", {})[mat] = base
             mesh.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(
                 name=mat,
-                baseColorFactor=[*(int(rgba[i:i + 2], 16) for i in (1, 3, 5)), 90 if mat == "glass" else 255],
+                # trimesh rounds the factor to 8 bits, which crushes dark colors (linear 0.0018 for
+                # #060606 becomes 0): write_glb puts back the exact floats kept in the metadata
+                baseColorFactor=base,
                 metallicFactor=0.6 if mat in ("hardware", "roof.metal") else 0.0,
                 roughnessFactor=0.15 if mat == "glass" else 0.8,
                 alphaMode="BLEND" if mat == "glass" else None,
@@ -622,9 +640,26 @@ def to_scene(part: Part, colors: dict, prefix="") -> trimesh.Scene:
     return scene
 
 
+def exact_base_colors(glb: bytes, colors: dict) -> bytes:
+    """Rewrite each named material's baseColorFactor in a GLB's JSON chunk with the unrounded
+    linear floats (6 places), and fix the chunk and file lengths. The binary chunk is untouched."""
+    if not colors:
+        return glb
+    n = struct.unpack("<I", glb[12:16])[0]
+    doc = json.loads(glb[20:20 + n])
+    for m in doc.get("materials", []):
+        if m.get("name") in colors:
+            m.setdefault("pbrMetallicRoughness", {})["baseColorFactor"] = [round(c, 6) for c in colors[m["name"]]]
+    chunk = json.dumps(doc, separators=(",", ":")).encode()
+    chunk += b" " * (-len(chunk) % 4)
+    rest = glb[20 + n:]
+    return glb[:8] + struct.pack("<I", 20 + len(chunk) + len(rest)) + struct.pack("<I", len(chunk)) + b"JSON" + chunk + rest
+
+
 def write_glb(scene, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = scene.export(file_type="glb", include_normals=True)   # three needs normals for shadows; without them it flat-shades and skips them
+    # three needs normals for shadows; without them it flat-shades and skips them
+    data = exact_base_colors(scene.export(file_type="glb", include_normals=True), scene.metadata.get("base_color", {}))
     path.write_bytes(data)
     faces = sum(len(g.faces) for g in scene.geometry.values())
     return {"faces": faces, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()[:16]}
@@ -695,11 +730,25 @@ def main():
     contract["assets"] = assets
     contract["scan"] = {"url": "scan/points.glb", "points": len(scan.vertices), "bytes": len(data),
                         "note": "Simulated scan for the demo: points sampled off the model with 1 cm of noise."}
+    contract["photos"] = reference_photos()
     contract["source_sha256"] = fingerprint()   # see fingerprint.py
     (SITE / "controls.json").write_text(json.dumps(contract, indent=1) + "\n")
     total = sum(a["bytes"] for a in assets.values())
     print(f"wrote {len(assets)} GLBs, {total / 1e6:.2f} MB, {sum(a['faces'] for a in assets.values())} faces")
     write_stats([*assets, "scan/points.glb"])
+
+
+def reference_photos():
+    """The contract's `photos` (site/photos/, docs/photos.md): every photo in model/refs/*.yaml
+    with its solved camera, and its web copy in site/refs/. tools/refs.py refuses photos of
+    people and leaves private ones out unless this build was asked for them."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import refs   # noqa: E402  needs pillow
+    photos, notes = refs.photos(private="--private-photos" in sys.argv)
+    for n in notes:
+        print("  refs:", n)
+    print(f"wrote site/refs: {len(photos)} reference photos")
+    return photos
 
 
 def write_stats(rels):

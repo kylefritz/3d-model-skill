@@ -190,11 +190,19 @@ def main(base):
             pace = page.evaluate("viewer.walkPace()")
         except Exception:
             pace = page.evaluate("viewer.walkPace()")
+        # Walk starts where the camera is (the view's own height) and settles to eye height over the
+        # floor on the first step, so "level" is the eye staying 1.6 m over the floor it found,
+        # not the height never changing from the moment the stick is pressed.
+        try:
+            page.wait_for_function("(() => { const w = viewer.controls.walk.probe(); return w.floorY != null && Math.abs(w.eye[1] - w.floorY - 1.6) < 0.02; })()", timeout=20000)
+        except Exception:
+            pass
         p1 = cam(page)
+        floor = page.evaluate("viewer.controls.walk.probe().floorY")
         page.mouse.up()
         check(dist(p0, p1) > 0.05, f"stick walks ({dist(p0, p1):.2f} m)")
         check(pace > 1.3, f"holding speeds up (pace reached {pace:.2f}x)")
-        check(abs(p1[1] - p0[1]) < 0.01, "walking stays level")
+        check(floor is not None and abs(p1[1] - floor - 1.6) < 0.02, f"walking stays level, eye 1.6 m over the floor ({p1[1] - (floor or 0):.2f} m)")
 
         check(not errors, f"no page errors {errors[:2]}")
         check_details(browser, base)

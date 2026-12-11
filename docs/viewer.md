@@ -31,7 +31,31 @@ what it could be" is one link.
   inside) and the glass glowing, so windows read lit.
 - **Exposure** for all three.
 
-The compass under the title turns with the camera.
+## The north indicator
+
+The dial under the title says which way is north. Its needle points at true north as it
+lies on the screen, and the N rides the rim on that side, always upright. Hover (or ask a
+screen reader) and it says which way you're facing: "Facing WNW (294°)".
+
+![The north indicator](img/compass.png)
+
+- `updateCompass()` in `app.js` sets one CSS variable, `--north`, every frame the heading
+  changes. The view's compass bearing is `site.y_bearing` (the bearing of model +Y, in
+  `house.yaml`, taken from a map and checked against a dated photo's shadows) plus the
+  camera's turn from +Y. North is that many degrees counter-clockwise from straight up the
+  screen, so `--north` is minus the bearing.
+- Only the needle rotates. The letter is turned out to the rim, moved, and turned back
+  (`rotate(a) translateY(-16px) rotate(-a)`), so it never lies on its side. The first
+  version rotated the whole dial with a tick drawn through the letter: at most headings it
+  read as a smudge.
+- Looking straight down (a plan cut) the view has no forward on the ground, so the top of
+  the screen stands in for it. Before that the needle spun on rounding noise in plan views.
+- **It agrees with the mini map.** The map draws its own north arrow from `up_bearing`, the
+  bearing of the map's up, which the generator sets to the same `y_bearing`. Face the map's
+  up and the two arrows are parallel; turn, and the dial's needle turns by exactly what the
+  map's marker does. `tools/check_photos.py` checks both, and that the N stays upright.
+- A model whose +Y is true north has `y_bearing: 0`, and then heading and bearing are the
+  same number. Don't assume it: a rowhouse is drawn square to its street, not to north.
 
 ## Plan cuts
 
@@ -108,6 +132,16 @@ A small plan in the corner: rooms and places by name, a tab per floor, the camer
 a room to walk in it. The module is `site/minimap/`; the contract, the wiring and the layout
 rules are in [minimap.md](minimap.md).
 
+## Reference photos
+
+The photos the model was checked against, each with its solved camera. Pick one from the
+panel (or its pin in the model) to stand where it was taken with the photo laid over the
+model, and slide between the two; `?photo=<id>` links to one. The module is `site/photos/`;
+the format of `model/refs/*.yaml`, the camera solve and the rules (no people, private photos
+only behind sign-in) are in [photos.md](photos.md).
+
+![A reference photo over the model](img/photos-desktop.jpg)
+
 ## Floors and inside views
 
 - **Floor views clip under the ceiling, not mid-wall.** A cut at floor + 1.5 m splits every
@@ -159,3 +193,9 @@ rules are in [minimap.md](minimap.md).
 - **Coplanar faces z-fight.** Here it showed up as plaster-white stripes in the brick, three
   times. Raycast the pixel (`window.viewer` is exposed for that), then give each wall its
   own volume.
+- **Colors in a GLB are linear; a hex is sRGB.** glTF's `baseColorFactor` is linear light.
+  Written straight from a hex, every color loads too light (concrete `#BDB8AE` showed as
+  `#DFDDD7`), and only the materials the viewer recolors from the contract looked right.
+  `build.py` converts (`srgb_to_linear`) and, because trimesh rounds the factor to 8 bits and
+  crushes dark colors, writes the exact floats back into the GLB's JSON (`exact_base_colors`).
+  Check one: `material.color.getHexString()` in the console should be the hex in the YAML.

@@ -7,10 +7,12 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
 import {mountControls, emptyLink} from './viewer-controls/controls.js';
 import {mountMinimap} from './minimap/minimap.js';
+import {mountPhotos} from './photos/photos.js';
 
 const $ = id => document.getElementById(id);
 const firstVisit = emptyLink();   // read before anything writes the link: a first visit starts at the entrance
 let controls = null;              // the shared keys, walk, view angle and zoom guard (viewer-controls/)
+let refs = null;                  // reference photos over the model (photos/)
 
 // ---------------------------------------------------------------- scene
 const scene = new THREE.Scene();
@@ -43,10 +45,24 @@ function fit() {
   camera.aspect = innerWidth / innerHeight;
   if (controls) controls.fov.apply(); else camera.fov = camera.aspect < 1 ? 72 : 50;
   // On a desktop the panel covers the right 344px: center the picture in what's left.
+  // On a phone, standing in a reference photo lifts the picture clear of the photo's card.
   if (innerWidth > 720) camera.setViewOffset(innerWidth, innerHeight, 172, 0, innerWidth, innerHeight);
+  else if (photoLift()) camera.setViewOffset(innerWidth, innerHeight, 0, photoLift(), innerWidth, innerHeight);
   else camera.clearViewOffset();
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  refs?.layout();   // a photo laid over the model follows the window
+}
+// On a phone the photo's card takes the bottom of the screen: the photo (and so the picture's
+// centre) goes in the band between the title and the card.
+function photoBand() {
+  const c = refs?.card.getBoundingClientRect();
+  return {top: $('title').getBoundingClientRect().bottom + 4, bottom: (c?.height ? c.top : innerHeight - 255) - 4};
+}
+function photoLift() {
+  if (innerWidth > 720 || !refs?.standing()) return 0;
+  const b = photoBand();
+  return Math.max(0, Math.round(innerHeight / 2 - (b.top + b.bottom) / 2));
 }
 addEventListener('resize', fit);
 fit();
@@ -160,7 +176,7 @@ function brickUV(geometry) {
 // Day puts the sun where it really is (lat/long, the model's bearing, month and hour);
 // dusk turns on the contract's lights and lights the windows from inside.
 const DISPLAY_DEFAULTS = {light: 'day', hour: 10, month: 6,   // 10 a.m.: this example faces ESE, so the front is in sun
-  exposure: 0, scan: false, ghost: false, lot: true};
+  exposure: 0, scan: false, ghost: false, lot: true, pins: true};
 const display = {...DISPLAY_DEFAULTS};
 const LIGHTS = {
   day: {sky: '#dfe6ea', hemi: 2.1, sun: 2.4, fill: 0.6, glow: 0, lamps: 0, shadows: true},
@@ -220,7 +236,7 @@ function buildLamps() {
     lamps.add(p);
   }
 }
-// The lot, dashed on the ground, and a compass that turns with the camera.
+// The lot, dashed on the ground, and the north indicator that turns with the camera.
 let lotLine = null;
 function buildLot() {
   const g = contract.site.ground + 0.03, pts = contract.site.lot.map(([x, z]) => new THREE.Vector3(x, g, z));
@@ -228,13 +244,29 @@ function buildLot() {
   lotLine.computeLineDistances();
   scene.add(lotLine);
 }
+// The north indicator (#compass): its needle points at true north as it lies on the screen.
+// site.y_bearing is the compass bearing of model +Y (house.yaml `site`, taken from a map); the
+// viewer's (x, -z) is the model's (x, y), so the view's bearing is y_bearing plus the camera's
+// turn from +Y, and north is that many degrees counter-clockwise from straight up the screen.
+// The mini map draws its own north arrow from the same number (minimap.up_bearing = y_bearing,
+// the bearing of the map's up): face the map's up and the two arrows are parallel.
+const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const facing = new THREE.Vector3();
+let compassAt = null;
 function updateCompass() {
   if (!contract) return;
-  const f = new THREE.Vector3();
-  camera.getWorldDirection(f);
-  // viewer (x, -z) is model (x, y); bearing of the view = y_bearing + angle of the view from +Y
-  const heading = contract.site.y_bearing + Math.atan2(f.x, -f.z) * 180 / Math.PI;
-  $('compass').style.setProperty('--north', `${-heading}deg`);
+  camera.getWorldDirection(facing);
+  // Looking straight down (a plan cut) or up, forward has no direction on the ground: the top of
+  // the screen does. Without this the needle spun on rounding noise in the plan views.
+  if (Math.abs(facing.y) > 0.99) { const down = facing.y < 0; facing.set(0, 1, 0).applyQuaternion(camera.quaternion); if (!down) facing.negate(); }
+  const heading = ((contract.site.y_bearing + Math.atan2(facing.x, -facing.z) * 180 / Math.PI) % 360 + 360) % 360;
+  if (heading.toFixed(1) === compassAt) return;
+  compassAt = heading.toFixed(1);
+  const el = $('compass'), says = `Facing ${POINTS[Math.round(heading / 22.5) % 16]} (${Math.round(heading) % 360}°). The needle points north.`;
+  el.style.setProperty('--north', `${-heading}deg`);
+  el.dataset.heading = compassAt;
+  el.title = says;
+  el.setAttribute('aria-label', says);
 }
 // The evidence layer: the registered scan as points, and the model ghosted to see through it.
 let scanPoints = null;
@@ -467,6 +499,9 @@ function extraSections() {
   // The lens control is the shared one (viewer-controls): the same on every site.
   if (controls) out.push(controls.fov.element);
 
+  // Reference photos: the list is the shared module's (photos/); a thumbnail stands you in its photo.
+  if (refs) out.push(refs.section());
+
   const ev = section('Evidence & site');
   if (contract.scan) {
     const r = check(ev, 'Scan points', 'scan', applyEvidence);
@@ -629,6 +664,7 @@ $('panel-toggle').onclick = () => {
 
 // ---------------------------------------------------------------- views and links
 function showView(i, animate = true) {
+  refs?.leave();   // a view is somewhere else: the photo comes off before the camera moves
   selected = (i + views.length) % views.length;
   $('view').value = selected;
   const v = views[selected];
@@ -661,7 +697,8 @@ function linkURL() {
   if (state === 'existing') p.set('state', 'existing');
   for (const [k, v] of Object.entries(display)) if (v !== DISPLAY_DEFAULTS[k]) p.set(k, typeof v === 'boolean' ? Number(v) : v);
   p.set('view', views[selected].name.toLowerCase().replace(/\W+/g, '-'));
-  for (const [k, v] of Object.entries(controls.fov.params())) p.set(k, v);   // lens, and the angle when it's custom
+  if (refs?.standing()) p.set('photo', refs.standing().id);   // a reference photo is its own camera and lens
+  else for (const [k, v] of Object.entries(controls.fov.params())) p.set(k, v);   // lens, and the angle when it's custom
   return location.pathname + '?' + p;
 }
 // The other way: a link's settings, light and state (at start, and for a comment's "Go there").
@@ -722,7 +759,8 @@ controls = mountControls({
   pick,
   views: {count: () => views.length, show: i => showView(i)},
   hooks: {
-    baseFov: () => ({fov: views[selected]?.fov, inside: views[selected]?.inside}),
+    // standing in a reference photo, the angle is the one that sizes the model to the photo
+    baseFov: () => refs?.standing() ? {fov: refs.fov(), fitted: true} : {fov: views[selected]?.fov, inside: views[selected]?.inside},
     blocked: () => noting || !!touring,   // commenting or touring: keys and taps belong to them
     reset: () => showView(selected),
     nextState: () => setState(state === 'existing' ? 'proposed' : 'existing'),
@@ -735,20 +773,49 @@ controls = mountControls({
       applyLight(); buildPanel(); syncURL();
     },
     fullscreen: () => document.body.classList.toggle('full'),   // hide the panels: the picture alone
-    escape: () => { document.body.classList.remove('full', 'panel-open'); },
-    onWalk: on => { document.body.classList.toggle('walking', on); $('walk').textContent = on ? 'Finish' : 'Walk'; },
+    escape: () => { document.body.classList.remove('full', 'panel-open'); if (refs?.selected()) { refs.leave(); refs.select(null); } },
+    onWalk: on => { if (on) refs?.leave(); document.body.classList.toggle('walking', on); $('walk').textContent = on ? 'Finish' : 'Walk'; },
     onChange: () => { if (views.length) syncURL(); },
   },
 });
 fit();
 $('walk').onclick = () => controls.walk.toggle();
 // Commenting: a tap drops a pin. The shared controls stand aside while noting (hooks.blocked).
+// Otherwise a tap (not a drag) on a reference photo's pin opens that photo's card.
 {
   let press = null;
-  canvas.addEventListener('pointerdown', e => { press = noting && tool === 'point' ? {x: e.clientX, y: e.clientY} : null; });
+  canvas.addEventListener('pointerdown', e => { press = e.isPrimary && (!noting || tool === 'point') ? {x: e.clientX, y: e.clientY} : null; });
   canvas.addEventListener('pointerup', e => {
-    if (press && noting && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 10) addPin(e.clientX, e.clientY);
+    const moved = press ? Math.hypot(e.clientX - press.x, e.clientY - press.y) : Infinity;
+    if (noting) { if (moved <= 10) addPin(e.clientX, e.clientY); }
+    else if (moved <= 6) refs?.tap(e.clientX, e.clientY);
     press = null;
+  });
+}
+
+// ---------------------------------------------------------------- reference photos (photos/, docs/photos.md)
+// Photos with a solved camera, from model/refs/*.yaml by way of tools/refs.py (the contract's
+// `photos`). Standing in one shows the house as it was photographed (`era` is a design state
+// here: existing), with nothing else in the way and the picture centred where the viewer
+// centres it: left of the design panel on a desktop, lifted clear of the photo's card on a phone.
+async function matchEra(p) {
+  if (p.era === 'existing' || p.era === 'proposed') await setState(p.era);
+}
+function mountRefs() {
+  if (!contract.photos?.length) return;   // no reference photos built: no section, no pins
+  refs = mountPhotos({
+    THREE, scene, camera, orbit, controls, canvas,
+    photos: contract.photos, eras: {existing: 'Existing', proposed: 'Proposed'}, pins: display.pins,
+    area: () => {
+      if (innerWidth > 720) return {w: innerWidth - 344, h: innerHeight, cx: (innerWidth - 344) / 2};
+      const b = photoBand();
+      return {w: innerWidth, h: innerHeight, cx: innerWidth / 2, cy: innerHeight / 2 - photoLift(), maxH: Math.max(120, b.bottom - b.top)};
+    },
+    matchEra,
+    beforeStand() { if (touring) playTour(null); clip = null; applyClip(); document.body.classList.remove('panel-open'); },
+    onChange() { fit(); if (views.length) syncURL(); },
+    onPins(on) { display.pins = on; syncURL(); },
+    blocked: () => noting || !!touring,
   });
 }
 
@@ -902,6 +969,14 @@ function snapshot() {
   g.drawImage(src, 0, 0, w, h);
   sizeInk();
   const c = src.getBoundingClientRect(), s = w / c.width;   // client px -> picture px, from the frame's own box
+  // a reference photo laid over the model is part of what the note is about: draw it in
+  const ph = refs?.opacity() ? refs.over.querySelector('img') : null;
+  if (ph?.complete && ph.naturalWidth) {
+    const b = ph.getBoundingClientRect();
+    g.globalAlpha = refs.opacity();
+    g.drawImage(ph, (b.left - c.left) * s, (b.top - c.top) * s, b.width * s, b.height * s);
+    g.globalAlpha = 1;
+  }
   g.drawImage(ink, (inkBox.left - c.left) * s, (inkBox.top - c.top) * s, inkBox.width * s, inkBox.height * s);
   placePins();
   for (const p of pins) {
@@ -952,10 +1027,18 @@ async function loadNotes(openList) {
 }
 async function goThere(link) {
   const q = new URL(link, location.href).searchParams;
+  refs?.leave();
   readQuery(q);
+  refs?.setPins(display.pins);
   buildPanel();
   await applySlots();
   viewFromQuery(q);
+  await photoFromQuery(q);
+}
+// A link to a reference photo opens standing in it, the photo over the model.
+async function photoFromQuery(q) {
+  const p = q.has('photo') ? refs?.byId(q.get('photo')) : null;
+  if (p) await refs.stand(p, {instant: true});
 }
 function commentsOn() { fetchNotes().then(d => { if (Array.isArray(d.comments)) $('comment').hidden = false; }).catch(() => {}); }
 
@@ -1010,10 +1093,12 @@ async function tourFrame(tour, t, live = false) {
 }
 function playTour(tour) {
   controls.walk.stop();
+  if (tour) refs?.leave();
   if (tour && state === 'existing') setState('proposed');
   touring = tour ? {tour, start: performance.now(), busy: false} : null;
   $('tour').textContent = touring ? 'Stop' : 'Tour';
   orbit.enabled = !touring;
+  refs?.hide(!!touring);   // no photo pins in a tour
 }
 $('tour').onclick = () => playTour(touring ? null : contract.tours[Number($('tour-pick').value) || 0]);
 
@@ -1022,6 +1107,7 @@ renderer.setAnimationLoop(time => {
     const t = (performance.now() - touring.start) / 1000, end = touring.tour.keys.at(-1).at;
     if (!touring.busy) { touring.busy = true; tourFrame(touring.tour, Math.min(t, end), true).then(() => { if (touring) touring.busy = false; }); }
     if (t > end + 0.5) playTour(null);
+    updateCompass();
     map?.tick();
     renderer.render(scene, camera);
     return;
@@ -1031,6 +1117,7 @@ renderer.setAnimationLoop(time => {
   controls.update(dt);   // walk, keys, flights between views, and orbit
   updateCompass();
   map?.tick();
+  refs?.tick();
   renderer.render(scene, camera);
   if (noting) placePins();
 });
@@ -1046,6 +1133,7 @@ renderer.setAnimationLoop(time => {
   readQuery(q);
   buildLamps();
   buildLot();
+  mountRefs();
   buildPanel();
   const shell = (await load('model/house.glb')).clone(true);
   shell.userData.slot = 'shell';
@@ -1056,12 +1144,13 @@ renderer.setAnimationLoop(time => {
   // A first visit starts on foot at the entrance, walking in (the contract says where, and on which floor).
   if (firstVisit && contract.entrance) controls.walk.start(contract.entrance);
   mountMap();
+  await photoFromQuery(q);
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)
   for (const [i, t] of (contract.tours || []).entries()) $('tour-pick').add(new Option(t.name, i));
-  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
+  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, refs, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
     tours: contract.tours,
     // one deterministic frame of a tour, as a JPEG data URL: what tools/record_tour.py captures
-    async tourFrame(i, t) { renderer.setAnimationLoop(null); await tourFrame(contract.tours[i], t); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.92); }};
+    async tourFrame(i, t) { renderer.setAnimationLoop(null); refs?.hide(true); await tourFrame(contract.tours[i], t); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.92); }};
   if (q.has('tour')) playTour(contract.tours.find(t => t.name.toLowerCase().replace(/\W+/g, '-') === q.get('tour')) || contract.tours[0]);
   $('loading').remove();
   document.body.classList.add('ready');

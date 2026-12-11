@@ -1,0 +1,55 @@
+/* Reference photos over the model (photos.js): the list in the page's panel, the card, and the
+   photo laid over the picture. A page places the card by overriding --ph-left / --ph-right /
+   --ph-bottom / --ph-w, and hides it in its own full-screen and walk modes. */
+.ph-card, .photos {
+  --ph-surface: rgba(250, 249, 246, .95); --ph-ink: #1f2a2e; --ph-muted: #5d6b70; --ph-key: #e8e9e4;
+  --ph-accent: #2f5d62; --ph-on-accent: #fff; --ph-mark: #c4561a;
+}
+.ph-card { --ph-w: 376px; --ph-left: 12px; --ph-right: auto; --ph-bottom: 68px;
+  position: fixed; left: var(--ph-left); right: var(--ph-right); bottom: calc(var(--ph-bottom) + env(safe-area-inset-bottom)); z-index: 3;
+  width: var(--ph-w); display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px;
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ph-ink);
+  background: var(--ph-surface); box-shadow: 0 2px 14px rgba(0, 0, 0, .16); }
+.ph-card[hidden] { display: none; }
+.ph-card button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.ph-top { display: flex; gap: 10px; align-items: flex-start; }
+.ph-pic { flex: none; width: 72px; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; background: var(--ph-key); }
+.ph-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ph-what { flex: 1; min-width: 0; }
+.ph-what b { display: block; font-size: 13px; line-height: 1.25; }
+.ph-what span { display: block; font-size: 11px; color: var(--ph-muted); margin-top: 2px; }
+.ph-what em { font-style: normal; font-weight: 600; color: var(--ph-mark); }
+.ph-card .ph-x { flex: none; width: 32px; height: 32px; margin: -4px -4px 0 0; border-radius: 8px; font-size: 20px; line-height: 1; color: var(--ph-muted); }
+.ph-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ph-card .ph-go { min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--ph-accent); color: var(--ph-on-accent); font-weight: 600; }
+.ph-card .ph-go[aria-pressed="true"] { background: var(--ph-key); color: var(--ph-ink); }
+.ph-switch { display: flex; align-items: center; gap: 5px; font-size: 13px; min-height: 36px; }
+.ph-switch input { accent-color: var(--ph-accent); width: 16px; height: 16px; margin: 0; }
+.ph-step { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.ph-card .ph-step button { width: 34px; height: 34px; border-radius: 50%; background: var(--ph-key); font-size: 18px; line-height: 1; }
+.ph-card .ph-step button:disabled { opacity: .4; }
+.ph-step i { font-style: normal; font-size: 11px; color: var(--ph-muted); min-width: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+.ph-fade { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--ph-muted); }
+.ph-fade[hidden] { display: none; }
+.ph-fade input { flex: 1; min-width: 0; margin: 0; accent-color: var(--ph-accent); }
+
+/* the photo itself: over the picture, under every panel; it never takes a click */
+.ph-over { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.ph-over[hidden] { display: none; }
+.ph-over img { position: absolute; display: block; max-width: none; }
+
+/* the list in the page's panel */
+.photos legend span { font-weight: 400; color: var(--ph-muted); margin-left: 4px; }
+.ph-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.ph-thumb { padding: 0; border: 0; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; background: var(--ph-key); cursor: pointer; }
+.ph-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ph-thumb[aria-current="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ph-mark); }
+
+@media (max-width: 720px) {
+  /* above a dock and a folded bottom sheet; a page with neither sets --ph-bottom */
+  .ph-card { --ph-w: auto; --ph-left: 8px; --ph-right: 8px; --ph-bottom: 112px; padding: 8px; gap: 6px; }
+  .ph-pic { width: 56px; }
+  .ph-switch span { display: none; }
+  .ph-acts { flex-wrap: nowrap; }
+  .ph-what .ph-note { display: none; }   /* the card stays short on a phone: the photo is behind it */
+}

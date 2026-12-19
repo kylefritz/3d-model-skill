@@ -13,3 +13,7 @@ site/refs/
 private/
 .claude/worktrees/
 .claude/settings.local.json
+site/agents.md
+site/llms.txt
+site/kit/
+site/data/

@@ -40,6 +40,10 @@ LiDAR scans to plan a back porch. Every dimension says where it came from
   send. An agent reads the notes with the picture, makes the change and answers in the
   viewer ([docs/comments.md](docs/comments.md)).
 
+- **A handoff for other people's AI**: `/agents.md`, `/llms.txt` and one zip (the agent kit) with
+  the data, the model and instructions, so someone else's agent can build on the model without
+  this repo ([docs/handoff.md](docs/handoff.md)).
+
 | Lap siding, Sea Salt | Cedar shingles, Rosemary |
 | --- | --- |
 | ![](docs/img/street-lap-sea-salt.png) | ![](docs/img/street-shingle.png) |

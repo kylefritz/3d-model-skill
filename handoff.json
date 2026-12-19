@@ -1,0 +1,22 @@
+{
+  "slug": "example-house",
+  "title": "3d-model-skill example house",
+  "summary": "A made-up two-storey brick rowhouse with a rear wing and a front porch: a measured, parametric 3D model with design options, construction drawings and the source of every number. A working example to copy.",
+  "url": "https://kylefritz.github.io/3d-model-skill",
+  "public": true,
+  "site": "site",
+  "page": "site/index.html",
+  "agents": "handoff/AGENTS.md",
+  "files": [
+    {"src": "model/house.yaml", "as": "data/house.yaml", "what": "The house as numbers: every dimension with its `source` (tape, scan, drawing, spec, estimate), in feet and inches. A change to the house is a change to this file."},
+    {"src": "model/options.yaml", "as": "data/options.yaml", "what": "The design parameters: paints, claddings, porch sliders, the sliding doors. Each is a colour, a swap, a range or steps."},
+    {"src": "model/doors.yaml", "as": "data/doors.yaml", "what": "The three sliding doors from their makers' sheets: unit size, rough opening, jamb depth, colours."},
+    {"src": "model/drawings.yaml", "as": "data/drawings.yaml", "what": "What the construction drawings show: lumber, fasteners, clearances."},
+    {"src": "site/controls.json", "as": "controls.json", "what": "What the viewer reads, in metres: the parameters and which GLB each value loads (`slots`), named views, the entrance, the lot and north (`site`), rooms by floor (`minimap`), tours, reference photos."},
+    {"src": "site/model/house.glb", "as": "model/house.glb", "what": "The built house (glTF binary, metres, Y up). Option geometry is in `options/*.glb`, one file per value, named by `controls.json` `slots`."},
+    {"src": "site/drawings/takeoff.json", "as": "drawings/takeoff.json", "what": "The cut list and buy list behind the drawings, per option."},
+    {"src": "site/stats.json", "as": "stats.json", "what": "Size and face count of every built GLB."},
+    {"src": "docs/model.md", "as": "docs/model.md", "serve": false, "what": "How the model is built from the YAML, and how to add a part."},
+    {"src": "docs/parameters.md", "as": "docs/parameters.md", "serve": false, "what": "How a design option is added so the model, the viewer and the drawings agree."}
+  ]
+}

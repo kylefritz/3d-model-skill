@@ -1,4 +1,4 @@
-.PHONY: build drawings check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build drawings kit check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
@@ -6,11 +6,16 @@ build:            ## model/*.yaml -> site/model, site/options, site/controls.jso
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
 
-check: drawings   ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve
+kit: drawings     ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
+	python3 tools/agent_kit.py handoff.json
+
+check: kit        ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff
 	uv run model/check.py
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
 	uv run tools/check_refs.py
+	python3 tools/agent_kit.py handoff.json --check
+	python3 -m unittest tools/test_agent_kit.py
 
 check-drawings:   ## with `make serve` running: readable labels, then PDFs
 	uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf

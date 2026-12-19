@@ -32,6 +32,7 @@ button { cursor: pointer; border: 0; background: none; }
   background: var(--surface); border-radius: 12px; box-shadow: 0 2px 14px rgba(0,0,0,.12); }
 #panel-toggle { display: none; }
 #panel-body { overflow: auto; padding: 4px 14px 14px; overscroll-behavior: contain; }
+#handoff { flex: none; margin: 0; padding: 8px 14px 10px; border-top: 1px solid var(--line, rgba(0,0,0,.12)); }
 fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 10px 0 4px; }
 fieldset:first-child { border-top: 0; }
 legend { font-weight: 650; padding: 0; font-size: 13px; letter-spacing: .2px; }

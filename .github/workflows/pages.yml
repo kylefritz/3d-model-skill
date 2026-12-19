@@ -33,6 +33,10 @@ jobs:
       - run: node --test tools/check_minimap.mjs
       # reference photos: the camera solve recovers a known camera, and the list refuses people and private photos
       - run: uv run tools/check_refs.py
+      # the handoff: agents.md, llms.txt and the agent kit, so another person's AI can build on the model
+      - run: python3 tools/agent_kit.py handoff.json
+      - run: python3 tools/agent_kit.py handoff.json --check
+      - run: python3 -m unittest tools/test_agent_kit.py
       # drawings readable on a phone, then printed to PDF from the same pages
       # the same Playwright the check pins: an unpinned install raced a cached older one (browser build mismatch)
       - run: uvx --from playwright==1.65.2 playwright install --with-deps chromium

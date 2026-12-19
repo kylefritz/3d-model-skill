@@ -1,6 +1,6 @@
 ---
 name: 3d-model
-description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make construction drawings, a cut list or a buy list from the model, record an animated walkthrough, check the model against photos by standing where each was taken with the photo laid over the model, publish or fix the viewer (Walk mode, the phone joystick, the mini map, the north indicator, the Comment button), or read and answer the notes people send from the viewer.
+description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make construction drawings, a cut list or a buy list from the model, record an animated walkthrough, check the model against photos by standing where each was taken with the photo laid over the model, publish or fix the viewer (Walk mode, the phone joystick, the mini map, the north indicator, the Comment button), read and answer the notes people send from the viewer, or make a model agent accessible (agents.md, llms.txt, an agent kit) so someone else's AI can build on it.
 ---
 
 # 3d-model
@@ -20,7 +20,7 @@ capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
 
 Read the doc for the step you're on: `docs/capture.md`, `docs/model.md`, `docs/viewer.md`,
 `docs/parameters.md`, `docs/drawings.md`, `docs/publish.md`, `docs/comments.md`,
-`docs/minimap.md`, `docs/photos.md`.
+`docs/minimap.md`, `docs/photos.md`, `docs/handoff.md`.
 
 ## 1. Capture
 
@@ -262,6 +262,32 @@ uv run tools/comments.py reply ID "text" [--status done|wontfix|open]
   instead of drawing the next circle); pin `compatibility_date` to one `wrangler dev`'s
   bundled workerd supports.
 
+## 9. The handoff: let someone else's AI build on it
+
+Every published model carries what another person's agent needs to pick it up (plan a layout, add
+a wall, price a change) without this repo. `docs/handoff.md` has the details.
+
+- **`/agents.md`**, from a hand-written `handoff/AGENTS.md`, for an agent that knows nothing: what
+  the place is and its names; the frame and units with the exact transform and how the GLB is
+  oriented; a table of the files; what is measured and what is estimated; how to read and leave
+  comments; the conventions; how to build on the model without editing it; how to propose a
+  change. `/llms.txt` is a short index.
+- **`/kit/<slug>-agent-kit.zip`**: `AGENTS.md` plus the source YAML, the built GLB, a
+  machine-readable JSON of rooms, openings and fixtures (with kind and source), the plans. Each
+  file is also served on its own; `kit/manifest.json` has sizes and SHA-256.
+- **In the viewer**: "Build on this model", the two links, and one line for people.
+- `handoff.json` lists the files; `make kit` builds (`tools/agent_kit.py`, standard library
+  only); `make check` and CI run `--check`, which fails on a missing section, a missing link, a
+  stale or missing file, a credential, or (public sites) an email address or phone number.
+- **Write the frame section from the code, not from memory**: read the transform out of the
+  generator and test one known corner through it. A wrong rotation in agents.md sends every agent
+  that trusts it to the wrong place.
+- **Access stays as it is.** The kit is as private as the site. Behind a login an agent without
+  the person's browser cannot fetch it: the person downloads the kit and hands it over. Never add
+  a token or publish a private kit to get round that; tell the owner what it would take.
+- Nothing goes in the kit that the site does not already show: no photos of people, no private
+  documents, no credentials.
+
 ## Measure the model
 
 Size is something to show, not to cut. Never decimate, simplify or split a model to make
@@ -333,6 +359,9 @@ extras. Check each one off before showing a model to anyone:
       and one inside; each with `fit_px`; none of people; private ones only behind sign-in.
 - [ ] **The north indicator**: the dial under the title, needle to true north, N upright,
       from `site.y_bearing`; it agrees with the mini map's north arrow.
+- [ ] **The handoff** (`handoff.json`, `handoff/AGENTS.md`): `/agents.md`, `/llms.txt`, the
+      agent kit zip and a "Build on this model" link, so someone else's AI can build on it.
+      Section 9.
 - [ ] **Browser checks pass on a desktop and a phone**: `make test-controls`,
       `make test-minimap`, `make test-photos` (they drive the page; reading code isn't a test).
 

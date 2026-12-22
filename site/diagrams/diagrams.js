@@ -8,6 +8,7 @@
 //     state: 'r=kitchen',             // what to open on, a string from encodeState; the address bar wins when hash is true
 //     hash: true,                     // keep the state in location.hash. false in a panel; then onState(string) tells you
 //     at: [x, y, z],                  // open on the room this point is in (model inches), e.g. where the viewer's camera stands
+//     era: 'existing',                // which version to open on, when neither the link nor state says
 //     title: 'Example house', home: '../',   // the name at the top, and where "back" goes
 //     page: 'https://…/diagrams/',    // the full page a shared link opens, for a panel; default: index.html here with ?data=
 //     onClose() {},                   // shows a Close button (a panel in a viewer); Escape with nothing open calls it too
@@ -19,14 +20,14 @@
 // Keys work only while something in here has the focus, and are not passed on, so a viewer's own keys
 // are never touched and never fight these. Styles: diagrams.css, themed with --dg-* custom properties.
 
-import {LAYERS, PAPERS, SCALES, DISCLAIMER, viewKey, defaultLayers, isEstimate} from './contract.js';
+import {FLAT, LAYERS, PAPERS, SCALES, DISCLAIMER, viewKey, defaultLayers, isEstimate} from './contract.js';
 import {capabilities, layersPresent, pick, roomWalls, roomSize, floorArea} from './model.js';
 import {completeView, moveCut, turnCut} from './project.js';
 import {createDrawer} from './worker.js';
 import {feet, areaText, layoutDims, fitDims, snapPoints, snapTo, makeDim, moveDim, resnap, dimLines} from './dims.js';
-import {toSVG, legend, pickScale} from './svg.js';
-import {exportSVG, exportPNG, exportPDF, exportDXF, fileName} from './export.js';
-import {encodeState, decodeState, freshState, tidyView, layersOn, homeStorey} from './state.js';
+import {toSVG, legend} from './svg.js';
+import {exportSVG, exportPNG, exportPDF, exportDXF, fileName, pagePlan} from './export.js';
+import {encodeState, decodeState, freshState, tidyView, layersOn, homeStorey, isOutside} from './state.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const WIDE = 860;            // px: three columns from here up
@@ -145,13 +146,13 @@ export function mountDiagrams(o) {
     const before = S; S = next;
     if (before && (viewKey(before.view) !== viewKey(S.view) || !same(before.view.rooms, S.view.rooms)) && before.zoom === S.zoom) S = {...S, zoom: null};
     const v = S.view;
-    if (v.kind !== 'side') { if (v.storey) recall.storey = v.storey; recall.rooms = v.rooms; }
+    if (!isOutside(v)) { if (v.storey) recall.storey = v.storey; recall.rooms = v.rooms; }
     if (v.cut) { recall.cut = v.cut; recall.look = v.look; }
     if (v.kind === 'wall') recall.wall = [v.rooms[0], v.wall];
     if (v.kind === 'side') recall.side = v.side;
     if (chosen != null && chosen >= mine().length) chosen = null;
     panels(); write();
-    if (JSON.stringify(v) !== drawnFor) draw(); else render();
+    if (wanted() !== drawnFor) draw(); else render();
   }
   const swap = (from, to, word) => { if (!from.length) return tell(`Nothing to ${word}`); endTool(); to.push(S); settle(from.pop()); tell(word === 'undo' ? 'Undone' : 'Done again', {quiet: true}); };
   const undo = () => swap(past, future, 'undo'), redo = () => swap(future, past, 'redo');
@@ -180,7 +181,7 @@ export function mountDiagrams(o) {
 
   // ---------------------------------------------------------------- choosing what to draw
   const curStorey = () => S.view.storey || recall.storey || homeStorey(model);
-  const curRooms = () => S.view.kind === 'side' ? [] : S.view.rooms;
+  const curRooms = () => isOutside(S.view) ? [] : S.view.rooms;
   const base = () => ({storey: curStorey(), rooms: curRooms(), era: S.view.era});
   const caps = () => capabilities(model, base());
   const room = id => model.rooms.find(r => r.id === id);
@@ -190,7 +191,7 @@ export function mountDiagrams(o) {
     const can = caps()[kind];
     if (can && !can.ok) return tell(can.why || 'The data has nothing for that view');
     const v = {...base(), kind};
-    if (S.view.kind === 'side' && kind !== 'side') v.rooms = recall.rooms || [];
+    if (isOutside(S.view) && !isOutside(v)) v.rooms = recall.rooms || [];
     if (kind === 'plan') v.at = recall.at;
     if (kind === 'side') v.side = recall.side;
     if (kind === 'wall') {
@@ -220,7 +221,7 @@ export function mountDiagrams(o) {
   }
   function setRooms(ids) {
     const v = S.view, one = ids.length === 1;
-    if (v.kind === 'side' || (v.kind === 'wall' && ids.length > 1)) return go({...base(), rooms: ids, storey: ids.length ? room(ids[0]).storey : curStorey(), kind: 'plan', at: recall.at});
+    if (isOutside(v) || (v.kind === 'wall' && ids.length > 1)) return go({...base(), rooms: ids, storey: ids.length ? room(ids[0]).storey : curStorey(), kind: 'plan', at: recall.at});
     if (v.kind === 'wall') return one ? go({...v, rooms: ids, wall: walls(ids[0])[0]?.i ?? 0}) : go({...base(), rooms: [], kind: 'section', ...sectionFor({...base(), rooms: []})});
     if (v.kind === 'section') return go({...v, rooms: ids, storey: ids.length ? room(ids[0]).storey : curStorey(), ...sectionFor({...v, rooms: ids})});
     go({...v, rooms: ids, storey: ids.length ? room(ids[0]).storey : curStorey()});
@@ -235,7 +236,13 @@ export function mountDiagrams(o) {
     go({...base(), storey: id, rooms: [], kind: v.kind === 'ceiling' && capabilities(model, {storey: id, rooms: [], era: v.era}).ceiling.ok ? 'ceiling' : 'plan', at: undefined});
     tell(model.storeys.find(x => x.id === id).name, {quiet: true});
   }
-  const outside = () => { if (!caps().side.ok) return tell(caps().side.why || 'The sides of the house are not in the data'); if (S.view.kind !== 'side') setKind('side'); };
+  const outside = () => { const c = caps(); if (!isOutside(S.view)) setKind(c.side.ok || !c.above.ok ? 'side' : 'above'); };
+  function nextSide() {   // every side in turn, then from overhead
+    if (!isOutside(S.view)) return outside();
+    const l = caps().side.ok ? model.sides : [], i = l.findIndex(x => x.id === S.view.side), n = S.view.kind === 'above' ? l[0] : l[i + 1];
+    if (n) go({...S.view, kind: 'side', side: n.id}); else if (caps().above.ok) setKind('above'); else if (l.length) go({...S.view, side: l[0].id});
+    tell(n?.name || drawing.title, {quiet: true});
+  }
   function flip() { if (S.view.kind === 'section') { go({...S.view, look: S.view.look === 'left' ? 'right' : 'left'}); tell('Looking the other way', {quiet: true}); } }
   function nextWall(step = 1) {
     if (S.view.kind !== 'wall') return setKind('wall');
@@ -253,10 +260,13 @@ export function mountDiagrams(o) {
 
   // ---------------------------------------------------------------- drawing
   let busyT = 0;
+  // A drawing depends on the view, and on which solid layers are on: what is off hides nothing.
+  const wanted = () => JSON.stringify([S.view, solidOn()]);
+  const solidOn = () => { const on = layersOn(S); return LAYERS.filter(l => on.has(l.id) && (l.id === 'estimated' || !['Dimensions', 'Labels'].includes(l.group))).map(l => l.id); };
   function draw() {
-    const want = JSON.stringify(S.view);
+    const want = wanted();
     clearTimeout(busyT); busyT = setTimeout(() => root.classList.add('dg-busy'), 250);
-    drawer.draw(S.view, {}).then(d => { if (!d || gone || want !== JSON.stringify(S.view)) return; got(d, want); }, fail);
+    drawer.draw(S.view, {layers: layersOn(S)}).then(d => { if (!d || gone || want !== wanted()) return; got(d, want); }, fail);
   }
   function got(d, want) { clearTimeout(busyT); root.classList.remove('dg-busy'); drawing = d; drawnFor = want; look = null; render(); }
   function fail(e) {
@@ -269,7 +279,7 @@ export function mountDiagrams(o) {
   function quick() {
     if (quickBusy) { quickAgain = true; return; }
     quickBusy = true;
-    drawer.draw(S.view, {quick: true}).then(d => { if (d && !gone) { drawing = d; drawnFor = ''; look = null; render(true); } }, fail).finally(() => { quickBusy = false; if (quickAgain) { quickAgain = false; quick(); } });
+    drawer.draw(S.view, {quick: true, layers: layersOn(S)}).then(d => { if (d && !gone) { drawing = d; drawnFor = ''; look = null; render(true); } }, fail).finally(() => { quickBusy = false; if (quickAgain) { quickAgain = false; quick(); } });
     clearTimeout(stillT); stillT = setTimeout(draw, 220);
   }
 
@@ -285,11 +295,8 @@ export function mountDiagrams(o) {
   function mineNow() { const l = mine(); if (!l.length || drawing.quick) return {dims: l, loose: 0}; return resnap(l, drawing); }
 
   function fitCam(list) {
-    const [W, H] = size(), f = fitDims(drawing, {layers: layersOn(S), mine: list, width: W, height: H, pad: W < 500 ? 10 : 20}), tight = b => Math.min((W - 8) / (b[2] - b[0] || 1), (H - 8) / (b[3] - b[1] || 1));
-    let px = f.pxPerIn, b = f.bounds;
-    // On a small stage a smaller scale can stack the rows higher, so go down until it really is all on the page.
-    for (let i = 0; i < 8 && tight(b) < px * 0.999; i++) { px = Math.min(px * 0.94, Math.max(tight(b), px * 0.8)); b = lay(px, list).bounds; }
-    return {px, cu: (b[0] + b[2]) / 2, cv: (b[1] + b[3]) / 2};
+    const [W, H] = size(), f = fitDims(drawing, {layers: layersOn(S), mine: list, width: W, height: H, pad: W < 500 ? 10 : 20}), b = f.bounds;
+    return {px: f.pxPerIn, cu: (b[0] + b[2]) / 2, cv: (b[1] + b[3]) / 2};
   }
 
   let warned = '';
@@ -373,7 +380,7 @@ export function mountDiagrams(o) {
     if (tool.step === 'b') { const p = toPx(tool.a.p); ov.append(s('circle', {class: 'dg-end', cx: p[0], cy: p[1], r: 5})); if (Math.hypot(at.p[0] - tool.a.p[0], at.p[1] - tool.a.p[1]) > 0.1) putDim(oneDim(makeDim(tool.a, at, {axis: 'auto', off: 0})), 'dg-ghost'); }
     const [x, y] = toPx(at.p), [W, H] = size(), free = at.kind === 'free';
     ov.append(s('path', {class: 'dg-cross', d: `M${x - 16},${y}H${x + 16}M${x},${y - 16}V${y + 16}`}), s('circle', {class: free ? 'dg-ring dg-free' : 'dg-ring', cx: x, cy: y, r: 6}));
-    const label = snapName(at), w = Math.min(W - 8, label.length * 6.6 + 16), lx = clamp(x, w / 2 + 4, W - w / 2 - 4), ly = y + (tool.lift ? 62 : 30) > H - 14 ? y - 26 : y + (tool.lift ? 62 : 30);
+    const label = snapName(at), w = Math.min(W - 8, label.length * 6.6 + 16), lx = clamp(x, w / 2 + 4, W - w / 2 - 4), under = tool.lift ? Math.max(50, y) + 64 : y + 30, ly = under > H - 14 ? y - (tool.lift ? 66 : 26) : under;   // clear of the magnifier
     const g = s('g', {class: 'dg-snap'}); g.append(s('rect', {x: lx - w / 2, y: ly - 12, width: w, height: 22, rx: 11}), s('text', {x: lx, y: ly + 3.5, 'text-anchor': 'middle'}, label)); ov.append(g);
     if (tool.lift) {   // the magnifier, right on the crosshair and above the thumb
       const [px, py] = toPx(at.p, rendered), z = 2.4, pic = loupe.firstChild;
@@ -584,20 +591,20 @@ export function mountDiagrams(o) {
     box.hidden = !items.length;
   }
   function panels() {
-    const v = S.view, c = caps(), up2 = v.kind === 'plan' || v.kind === 'ceiling';
-    const last = recall.profile && c[recall.profile]?.ok ? recall.profile : v.rooms.length === 1 && c.wall.ok ? 'wall' : c.section.ok ? 'section' : c.side.ok ? 'side' : 'section';
-    if (!up2) recall.profile = v.kind === 'wall' ? undefined : v.kind; if (v.kind === 'plan') recall.at = v.at;
-    fill(seg1, [{k: 'eye', t: 'Bird\'s eye', on: up2, go: () => up2 || setKind('plan')}, {k: 'profile', t: 'Profile', on: !up2, go: () => up2 && setKind(last)}]);
-    const kinds = up2 ? [['plan', 'Floor plan'], ['ceiling', 'Ceiling plan']] : [['section', 'Section'], ['wall', 'Wall'], ['side', 'Side']];
+    const v = S.view, c = caps(), up2 = FLAT.includes(v.kind), out = isOutside(v);
+    const last = out ? 'side' : recall.profile && c[recall.profile]?.ok ? recall.profile : v.rooms.length === 1 && c.wall.ok ? 'wall' : c.section.ok ? 'section' : c.side.ok ? 'side' : 'section';
+    if (!up2 && !out) recall.profile = v.kind === 'wall' ? undefined : v.kind; if (v.kind === 'plan') recall.at = v.at;
+    fill(seg1, [{k: 'eye', t: 'Bird\'s eye', on: up2, go: () => up2 || setKind(out && c.above.ok ? 'above' : 'plan')}, {k: 'profile', t: 'Profile', on: !up2, go: () => up2 && setKind(last)}]);
+    const kinds = v.kind === 'above' ? [['above', 'Roof and site']] : up2 ? [['plan', 'Floor plan'], ['ceiling', 'Ceiling plan']] : [['section', 'Section'], ['wall', 'Wall'], ['side', 'Side']];
     fill(seg2, kinds.map(([k, t]) => ({k, t, on: v.kind === k, no: v.kind !== k && !c[k].ok ? c[k].why || 'Not in the data' : null, go: () => setKind(k)})));
     why.textContent = kinds.filter(([k]) => v.kind !== k && !c[k].ok).map(([k, t]) => `${t}: ${c[k].why || 'not in the data'}`).join('. '); why.hidden = !why.textContent;
     const rowKind = v.kind === 'wall' ? walls(v.rooms[0]).map(w => ({k: 'w' + w.i, t: w.name, on: w.i === v.wall, go: () => go({...S.view, wall: w.i})}))
       : v.kind === 'side' ? model.sides.map(x => ({k: 'e' + x.id, t: x.name, on: x.id === v.side, go: () => go({...S.view, side: x.id})}))
       : v.kind === 'section' ? [{k: 'flip', t: 'Flip', go: flip}, {k: 'turn', t: 'Turn 90°', go: () => { go(turnCut(model, S.view, 90)); }}, ...(model.cuts || []).map(x => ({k: 'c' + x.id, t: `${x.id}  ${x.name}`, on: same(x.line, v.cut) && x.look === v.look, go: () => go({...S.view, cut: x.line, look: x.look})}))] : [];
     fill(sub, rowKind);
-    fill(floors, [...model.storeys.map(x => ({k: 's' + x.id, t: model.storeys.length < 2 ? x.name : x.short || x.name, name: x.name, on: v.kind !== 'side' && !(v.kind === 'section' && !v.rooms.length) && x.id === curStorey(), go: () => setStorey(x.id)})), {k: 'out', t: 'Outside', on: v.kind === 'side', no: c.side.ok ? null : c.side.why, go: outside}]);
+    fill(floors, [...model.storeys.map(x => ({k: 's' + x.id, t: model.storeys.length < 2 ? x.name : x.short || x.name, name: x.name, on: !out && !(v.kind === 'section' && !v.rooms.length) && x.id === curStorey(), go: () => setStorey(x.id)})), {k: 'out', t: 'Outside', on: out, no: c.side.ok || c.above.ok ? null : c.side.why, go: outside}]);
     const here = model.rooms.filter(r => r.storey === curStorey() && alive(r));
-    fill(rooms, here.length ? [...here.map(r => ({k: r.id, t: r.label || r.name, name: r.name, on: curRooms().includes(r.id), go: () => toggleRoom(r.id)})), {k: '*', t: 'Whole floor', on: !curRooms().length && v.kind !== 'side', go: () => v.kind === 'side' ? setStorey(curStorey()) : setRooms([])}] : []);
+    fill(rooms, here.length ? [...here.map(r => ({k: r.id, t: r.label || r.name, name: r.name, on: curRooms().includes(r.id), go: () => toggleRoom(r.id)})), {k: '*', t: 'Whole floor', on: !curRooms().length && !out, go: () => out ? setStorey(curStorey()) : setRooms([])}] : []);
     pickHint.textContent = here.length ? (v.kind === 'section' ? 'Drag the orange line to move the cut. ' : '') + (wide ? 'Click a room. Shift-click adds one. Click beside the house for the outside.' : 'Tap rooms to add or drop them. Tap beside the house for the outside.') : 'Rooms are not in the data, so pick a floor.';
     fill(eraSeg, model.eras?.length > 1 ? [...model.eras.map(x => ({k: x.id, t: x.name, on: v.era === x.id, go: () => go({...S.view, era: x.id})})), {k: 'both', t: 'Both', name: 'Both: what goes and what is new', on: v.era === 'both', go: () => go({...S.view, era: 'both'})}] : []);
     atRow.hidden = v.kind !== 'plan';
@@ -653,7 +660,7 @@ export function mountDiagrams(o) {
         title: h('input', {type: 'text', maxlength: 120, placeholder: 'Title (optional)', 'aria-label': 'Title', onchange: () => commit({title: F.title.value.trim()})}),
         by: h('input', {type: 'text', maxlength: 60, placeholder: 'Drawn by (optional)', 'aria-label': 'Drawn by', autocomplete: 'name', value: kept.by || '', onchange: () => keep({by: F.by.value.trim()})}),
         paper: h('select', {'aria-label': 'Paper', onchange: () => { keep({paper: F.paper.value}); commit({paper: F.paper.value}); }}, ...Object.entries(PAPERS).map(([k, p]) => opt(k, `${p.name}, ${p.w} × ${p.h}`))),
-        way: h('select', {'aria-label': 'Way round', onchange: () => { keep({portrait: F.way.value === 'p'}); commit({portrait: F.way.value === 'p'}); }}, opt('l', 'Landscape'), opt('p', 'Portrait')),
+        way: h('select', {'aria-label': 'Way round', onchange: () => commit({portrait: F.way.value === 'a' ? null : F.way.value === 'p'})}, opt('a', 'Best way round'), opt('l', 'Landscape'), opt('p', 'Portrait')),
         scale: h('select', {'aria-label': 'Scale', onchange: () => commit({scale: F.scale.value})}, opt('fit', 'Largest that fits'), ...SCALES.map(x => opt(x.id, x.name))),
         note: h('p', {class: 'dg-hint'}),
         set: btn('Room set: plan and walls, one PDF', () => save('set'), {class: 'dg-set'}),
@@ -664,18 +671,23 @@ export function mountDiagrams(o) {
         F.note, F.more, h('p', {class: 'dg-hint dg-fine'}, 'PDF prints to scale. DXF is in real inches for CAD. ' + DISCLAIMER)));
     }
     if (document.activeElement !== F.title) F.title.value = S.title;
-    F.paper.value = S.paper; F.way.value = S.portrait ? 'p' : 'l'; F.scale.value = S.scale; F.set.hidden = S.view.rooms.length !== 1 || !caps().wall.ok;
+    F.paper.value = S.paper; F.way.value = S.portrait == null ? 'a' : S.portrait ? 'p' : 'l'; F.scale.value = S.scale; F.set.hidden = S.view.rooms.length !== 1 || !caps().wall.ok;
   }
+  let noteT = 0;
   function scaleNote() {
     if (!F || !drawing) return;
-    const list = mineNow().dims, p = pickScale(k => lay(k, list).bounds, PAPERS[S.paper], {portrait: S.portrait}), fit = SCALES.findIndex(x => x.id === p.scale.id), want = SCALES.findIndex(x => x.id === S.scale), nm = SCALES[fit]?.name;
-    F.note.textContent = S.scale === 'fit' ? (p.fits && nm ? `Prints at ${nm}` : 'Too big for this paper at any listed scale: pick a bigger sheet') : !p.fits || want > fit ? `${SCALES[want].name} runs off this sheet${p.fits && nm ? `; ${nm} fits` : ''}` : `Prints at ${SCALES[want].name}`;
+    clearTimeout(noteT);   // laying a sheet out takes a moment on a big drawing, so not while anything moves
+    noteT = setTimeout(() => {
+      if (gone || !drawing) return;
+      const p = pagePlan(drawing, paperwork()), n = p.cols * p.rows, way = S.portrait == null ? p.portrait ? ', portrait' : ', landscape' : '';
+      F.note.textContent = p.fits ? `Prints at ${p.scale.name}${way}` : S.scale === 'fit' ? 'Too big for this paper at any listed scale: pick a bigger sheet' : `At ${p.scale.name} the PDF takes ${n} sheets, with 1/2" to overlap`;
+    }, 160);
   }
-  const paperwork = (st = S) => ({layers: layersOn(st), mine: st === S ? mineNow().dims : [], paper: S.paper, portrait: S.portrait, scale: S.scale, title: st === S ? S.title : '', by: kept.by || '', date: new Date().toLocaleDateString('en-CA'), url: link(), model: {id: model.id, title: model.title}});
+  const paperwork = (st = S) => ({layers: layersOn(st), mine: st === S ? mineNow().dims : [], paper: S.paper, portrait: S.portrait, scale: S.scale, title: st === S ? S.title : '', by: kept.by || '', date: new Date().toLocaleDateString('en-CA'), url: link(), model});
   async function save(kind) {
     if (!drawing) return;
     try {
-      const full = drawnFor === JSON.stringify(S.view) ? drawing : drawer.drawNow(S.view, {}), p = paperwork();
+      const full = drawnFor === wanted() ? drawing : drawer.drawNow(S.view, {layers: layersOn(S)}), p = paperwork();
       let body, type, name = kind === 'set' ? fileName(full, model, 'pdf').replace(/\.pdf$/, '-set.pdf') : fileName(full, model, kind);
       if (kind === 'svg') { body = exportSVG(full, p); type = 'image/svg+xml'; }
       else if (kind === 'dxf') { body = exportDXF(full, p); type = 'image/vnd.dxf'; }
@@ -743,7 +755,7 @@ export function mountDiagrams(o) {
     else {
       const k = e.key.toLowerCase();
       if (k === 'p') setKind('plan'); else if (k === 'c') setKind('ceiling'); else if (k === 'x') setKind('section'); else if (k === 'l') nextWall(e.shiftKey ? -1 : 1);
-      else if (k === 'o') { if (S.view.kind === 'side') { const l = model.sides, i = l.findIndex(x => x.id === S.view.side), n = l[(i + 1) % l.length]; go({...S.view, side: n.id}); tell(n.name, {quiet: true}); } else outside(); }
+      else if (k === 'o') nextSide();
       else if (k === 'f') flip(); else if (k === 'd') startTool(); else if (k === '+' || k === '=') zoomBy(1.5); else if (k === '-' || k === '_') zoomBy(1 / 1.5); else if (k === '0') fitAll(); else if (k === '?') help(true); else done = false;
     }
     if (done) e.preventDefault();
@@ -774,15 +786,15 @@ export function mountDiagrams(o) {
   // ---------------------------------------------------------------- start
   function openText(text, {undoable = false} = {}) {
     const st = decodeState(text, model), {lost} = st; st.view = completeView(model, st.view);
-    if (!/(^|[#&])p=/.test(text || '')) { if (PAPERS[kept.paper]) st.paper = kept.paper; if (kept.portrait) st.portrait = true; }
+    if (!/(^|[#&])p=/.test(text || '')) { if (PAPERS[kept.paper]) st.paper = kept.paper; }
     endTool(); chosen = null;
     if (undoable && S) { past.push(S); future.length = 0; }
     settle(st);
     if (lost.length) tell(`Part of this link could not be used: ${lost.slice(0, 3).join(', ')}${lost.length > 3 ? ` and ${lost.length - 3} more` : ''}`);
   }
   function openAt([x, y, z = null]) {
-    const up3 = [...model.storeys].sort((a, b) => a.z - b.z), st = z == null ? model.storeys.find(q => q.id === homeStorey(model)) : up3.filter(q => q.z <= z + 12).pop() || up3[0], hit = pick(model, st.id, [x, y], S.view.era);
-    if (hit?.outside) return go({...base(), kind: 'plan', storey: st.id, rooms: []});
+    const up3 = [...model.storeys].sort((a, b) => a.z - b.z), ground = model.storeys.find(q => q.id === homeStorey(model)), st = z == null ? ground : up3.filter(q => q.z <= z + 12).pop() || up3[0], hit = pick(model, st.id, [x, y], S.view.era);
+    if (hit?.outside) return go({...base(), kind: 'plan', storey: ground.id, rooms: []});
     go({...base(), kind: 'plan', at: undefined, storey: st.id, rooms: hit?.room ? [hit.room] : []});
   }
   async function start() {
@@ -798,7 +810,7 @@ export function mountDiagrams(o) {
       drawer = createDrawer(json); model = drawer.model;
       if (!o.title) top.querySelector('.dg-name').textContent = model.title;
       const here = hash ? location.hash.slice(1) : '';
-      openText(here || o.state || ''); if (o.at && !here && !o.state) { openAt(o.at); past.length = 0; panels(); }
+      openText(here || o.state || (o.era ? `t=${o.era}` : '')); if (o.at && !here && !o.state) { openAt(o.at); past.length = 0; panels(); }
       if (hash) { listen(window, 'hashchange', () => openText(location.hash.slice(1), {undoable: true})); if (document.activeElement === document.body) stage.focus({preventScroll: true}); }
       return true;
     } catch (e) { blank(e.message, o.data ? '' : btn('Try again', () => start(), {class: 'dg-primary'})); host.setAttribute('aria-label', e.message); return false; }
@@ -812,6 +824,6 @@ export function mountDiagrams(o) {
     set(p) { if (!model) return void ready.then(ok => ok && this.set(p)); if (typeof p === 'string') return openText(p, {undoable: true}); const {view, lost, ...rest} = p; endTool(); chosen = null; commit({...rest, ...(view ? {view: completeView(model, tidyView({...S.view, ...view}, model))} : {})}); },
     openAt(p) { model ? openAt(p) : ready.then(ok => ok && openAt(p)); }, view: () => S && structuredClone(S.view), drawing: () => drawing,
     focus: () => stage.focus({preventScroll: true}),
-    destroy() { gone = true; off.forEach(f => f()); for (const t of [writeT, busyT, restT, stillT, toastT]) clearTimeout(t); drawer?.destroy(); root.remove(); },
+    destroy() { gone = true; off.forEach(f => f()); for (const t of [writeT, busyT, restT, stillT, toastT, noteT]) clearTimeout(t); drawer?.destroy(); root.remove(); },
   };
 }

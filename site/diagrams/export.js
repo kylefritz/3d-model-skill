@@ -8,7 +8,7 @@
 // is kept: the PDF runs to several sheets that overlap by half an inch, the SVG and PNG get a bigger page.
 // Every sheet has the scale, a bar to check the print with, what is measured and what is estimated,
 // and the DISCLAIMER. The PDF tells the reader not to shrink it to fit.
-import {DISCLAIMER, LAYERS, PAPERS, SCALES, defaultLayers, isEstimate} from './contract.js';
+import {DISCLAIMER, FLAT, LAYERS, PAPERS, SCALES, defaultLayers, isEstimate} from './contract.js';
 import {TYPE, dimLines, feet, layoutDims, layoutText, levelMarks, textWidth, visible} from './dims.js';
 import {COLORS, FONT, MARGIN, STRIP, joinLines, leftOut, legend, paint, pickScale, pxPerInAt, sheetSize, svgMarks} from './svg.js';
 
@@ -43,7 +43,7 @@ function wrap(text, size, max, rows) {
 // Compass bearing of "up the page", or null. The model's up_bearing is for +y; page.up says which way the page runs.
 function north(drawing, model) {
   const b = model.up_bearing ?? model.json?.frame?.up_bearing ?? model.frame?.up_bearing;
-  if (!Number.isFinite(b) || !['plan', 'ceiling'].includes(drawing.view?.kind)) return null;
+  if (!Number.isFinite(b) || !FLAT.includes(drawing.view?.kind)) return null;
   const [x, y] = drawing.page?.up || [0, 1];
   return b + Math.atan2(x, y) * 180 / Math.PI;
 }

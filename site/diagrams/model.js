@@ -359,6 +359,7 @@ export function capabilities(m, {storey, rooms = [], era = m.era} = {}) {
     section: walls || m.rooms.some(here) || solid.length || line('section') ? OK : no('A section needs walls or rooms in the data'),
     wall: wall ? OK : no(m.rooms.length ? 'Pick one room to see its walls' : 'Rooms are not in the data'),
     side: (walls && (solid.some(i => i.layer === 'roof' && i.shapes.length) || m.walls.some(w => w.top && here(w)))) || line('side') ? OK : no('Sides need roof and wall solids'),
+    above: solid.some(i => i.layer === 'roof' && i.shapes.length) || line('above') ? OK : no('A roof plan needs roof solids'),
   };
 }
 

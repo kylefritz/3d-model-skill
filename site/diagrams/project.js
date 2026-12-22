@@ -2,9 +2,9 @@
 //
 //   completeView(model, view) -> View                      fills what is missing, drops what doesn't exist; never throws
 //   drawView(model, view, {quick, layers}) -> Drawing      quick: what the cut goes through and the levels, for dragging
-//       layers: the Set of layers that are on. Give it and only those are drawn, and only those hide what is
-//       behind them. Leave it out and every layer is in the Drawing, ready to be switched on; what the
-//       view shows at first (defaultLayers) is what hides, so a sofa that is off leaves no gap in the skirting.
+//       layers: the Set of layers that are on. Every layer is in the Drawing either way, ready to be switched
+//       on, but only what is on hides what is behind it: a sofa that is off leaves no gap in the skirting, and
+//       with 'estimated' off nor does a guess. Left out, it is what the view shows at first (defaultLayers).
 //   moveCut(model, view, [x, y]) -> View                   the same direction, through this point, kept inside the house
 //   turnCut(model, view, degrees) -> View                  about its middle; catches on the walls' directions within 4 degrees
 //
@@ -53,13 +53,13 @@ export function completeView(m, view) {
   const q = view && typeof view === 'object' ? view : {}, era = q.era === 'both' && m.eras.length > 1 ? 'both' : m.eras.some(e => e.id === q.era) ? q.era : m.era;
   let kind = KINDS.includes(q.kind) ? q.kind : 'plan', rooms = [...new Set(Array.isArray(q.rooms) ? q.rooms : [])].map(id => m.by.rooms.get(id)).filter(Boolean);
   const home = m.storeys.reduce((a, b) => Math.abs(b.z) < Math.abs(a.z) ? b : a), asked = m.by.storeys.get(q.storey);
-  if (kind === 'side') rooms = [];
+  if (kind === 'side' || kind === 'above') rooms = [];
   if (asked && rooms.some(r => r.storey === asked.id)) rooms = rooms.filter(r => r.storey === asked.id);
   else if (asked && kind !== 'wall') rooms = [];
   else if (rooms.length) rooms = rooms.filter(r => r.storey === rooms[0].storey);
   if (kind === 'wall') { if (!rooms.length) rooms = [m.rooms.find(r => r.storey === (asked || home).id) || m.rooms[0]].filter(Boolean); rooms = rooms.slice(0, 1); if (!rooms.length) kind = 'plan'; }
   const storey = (rooms.length ? m.by.storeys.get(rooms[0].storey) : asked) || home;
-  const v = {kind, detail: kind === 'side' ? 'outside' : rooms.length ? 'room' : kind === 'section' ? 'house' : 'floor'};
+  const v = {kind, detail: kind === 'side' || kind === 'above' ? 'outside' : rooms.length ? 'room' : kind === 'section' ? 'house' : 'floor'};
   if (kind === 'plan' || kind === 'ceiling' || rooms.length) v.storey = storey.id;
   v.rooms = rooms.map(r => r.id);
   if (kind === 'plan') v.at = Number.isFinite(q.at) && q.at > 0 ? q.at : storey.cut;
@@ -134,7 +134,7 @@ function holeEdges(S, F) {
 
 // Everything solid in a view. keep(thing): is it in this view at all. clip: the page box. caps come back too, for whoever needs to know what was cut.
 function scene(S, F, {keep = () => true, clip, far, solidCaps}) {
-  const {m, show, on, quick, all} = S, {T, things} = solids(m), both = S.v.era === 'both', last = both ? m.eras.at(-1).id : S.v.era, first = m.eras[0]?.id;
+  const {m, show, on, quick} = S, shown = t => on.has(t.layer) && (on.has('estimated') || !isEstimate(t.basis)), {T, things} = solids(m), both = S.v.era === 'both', last = both ? m.eras.at(-1).id : S.v.era, first = m.eras[0]?.id;
   const fills = [], lines = [], drawn = new Set(), wallCaps = [], edge = holeEdges(S, F), dot = (a, x, y, z) => a[0] * x + a[1] * y + a[2] * z;
   const inView = t => {   // by its box: not in front of the cut, not off the page
     const b = t.box; let w1 = -Infinity, w0 = Infinity, u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
@@ -197,10 +197,10 @@ function scene(S, F, {keep = () => true, clip, far, solidCaps}) {
     return regions(parts, (a, b) => a && b).map(l => l.pts);
   };
   const live = (t, era) => !t.only || era == null || t.only.includes(era);
-  const now = things.filter(t => { const s = show(t.ref); return s && s !== 'gone' && live(t, last) && keep(t) && (!all || on.has(t.layer)) && inView(t); });
-  const main = now.filter(t => on.has(t.layer)); run(main, () => true);
-  if (!quick && main.length < now.length) run(now, t => !on.has(t.layer));
-  if (both && !quick) { const then = things.filter(t => { const s = show(t.ref); return s && s !== 'new' && live(t, first) && keep(t) && (!all || on.has(t.layer)) && inView(t); }); run(then, t => show(t.ref) === 'gone', 'gone'); }
+  const now = things.filter(t => { const s = show(t.ref); return s && s !== 'gone' && live(t, last) && keep(t) && inView(t); });
+  const main = now.filter(shown); run(main, () => true);
+  if (!quick && main.length < now.length) run(now, t => !shown(t));
+  if (both && !quick) { const then = things.filter(t => { const s = show(t.ref); return s && s !== 'new' && live(t, first) && keep(t) && inView(t); }); run(then, t => show(t.ref) === 'gone', 'gone'); }
   const order = ['ground', 'thing', 'glass', 'poche']; fills.sort((a, b) => order.indexOf(a.fill) - order.indexOf(b.fill));
   return {prims: [...fills, ...lines], drawn, wallCaps};
 }
@@ -467,7 +467,8 @@ function outsideChains(loops) {
       if (l && r && Math.abs(l.y - r.y) < 3 && Math.abs(Math.atan(l.g) - Math.atan(r.g)) < 0.09) return;
       if (l || r) steps.push([x, l && r ? side < 0 ? Math.min(l.y, r.y) : Math.max(l.y, r.y) : (l || r).y]);
     });
-    const stops = steps.filter(([x], i) => i === 0 || i === steps.length - 1 || (x - steps[0][0] > 3 && steps.at(-1)[0] - x > 3)), key = stops.map(s => r3(s[0])).join();
+    // of corners closer than 3" (a skewed wall's own thickness, a jog) one is enough
+    let last = -Infinity; const stops = steps.filter(([x], i) => { const ok = i === 0 || i === steps.length - 1 || (x - last > 3 && steps.at(-1)[0] - x > 3); if (ok) last = x; return ok; }), key = stops.map(s => r3(s[0])).join();
     if (stops.length > 2 && !seen.includes(key)) { seen.push(key); out.push({layer: 'dims-overall', dir, out: o, tier: 1, stops: stops.map(([x, y]) => stop(pt(x, y), sure(k, x)))}); }
     if (o[1] === -1 || o[0] === 1) { const y = side < 0 ? b[j] : b[j + 2]; out.push({layer: 'dims-overall', dir, out: o, tier: 2, stops: [stop(pt(b[k], y), sure(k, b[k])), stop(pt(b[k + 2], y), sure(k, b[k + 2]))]}); }
   }
@@ -669,8 +670,34 @@ function drawSide(S) {
   return finish(S, F, base);
 }
 
+// ---------------------------------------------------------------- the outside from overhead: roofs, decks and the site, nothing cut
+function drawAbove(S) {
+  const {m, show, quick} = S, F = planFrame(m, m.z[1] + 12, false), page = ([x, y]) => [x * F.r[0] + y * F.r[1], x * F.u[0] + y * F.u[1]], live = t => show(t) && show(t) !== 'gone';
+  const flat = (t, loops) => ({t, loops: loops.map(l => l.map(page)).map(l => signedArea(l) < 0 ? l.reverse() : l)}), items = m.items.filter(i => live(i) && i.shapes.length);
+  const parts = [...m.walls.filter(live).map(w => flat(w, [footprintOf(w)])), ...items.filter(i => i.layer === 'roof' || i.layer === 'exterior').map(i => flat(i, i.shapes.map(shadow)))];
+  const house = regions(parts.map(p => ({loops: p.loops, tag: p.t}))), yard = items.filter(i => i.layer === 'site' && i.type !== 'ground').map(i => flat(i, i.shapes.map(shadow)));
+  const h = house.length ? boxOf(house.flatMap(l => l.pts)) : [0, 0, 120, 120], far = Math.max(h[2] - h[0], h[3] - h[1]);
+  // as much of the site as is about as big again as the house: a lawn that runs to the horizon isn't the subject,
+  // and a street says where the house is, not how big the picture has to be
+  const reach = grow(h, far), y = grow(join(h, ...yard.filter(p => p.t.type !== 'paving').map(p => boxOf(p.loops.flat()))), 36), bounds = [0, 1, 2, 3].map(i => i < 2 ? Math.max(y[i], reach[i]) : Math.min(y[i], reach[i]));
+  const prims = [], chains = [], own = matching(S, () => true);
+  if (own) prims.push(...readable(own));
+  else {
+    const whole = house.filter(l => signedArea(l.pts) > 0); if (whole.length) prims.push({t: 'fill', layer: 'roof', id: null, basis: 'measured', loops: whole.map(l => l.pts.map(P2)), fill: 'room'});
+    for (const r of m.rooms.filter(r => r.outdoor && live(r))) prims.push({t: 'fill', layer: 'exterior', id: r.id, basis: r.basis, loops: [r.poly.map(p => P2(page(p)))], fill: 'room', ...changed(S, r)});   // so its name stays on it
+    prims.push(...scene(S, F, {clip: bounds, keep: t => !(t.room && !m.by.rooms.get(t.room)?.outdoor) && t.type !== 'ground'}).prims);
+  }
+  const base = {title: 'Roof and site plan', subtitle: 'From overhead, nothing cut', bounds: own?.bounds || bounds, prims, chains};
+  if (quick) return finish(S, F, base);
+  for (const r of m.rooms.filter(r => r.outdoor && live(r))) { const p = r.poly.map(page), c = roomy(p, [], [], 60, 14); prims.push(text('names', r, c, r.label, 'name', {room: r.id, fit: r3(spanAt(p, c)), ...changed(S, r)})); }
+  for (const {t, loops} of [...yard, ...parts.filter(p => p.t.kind !== 'wall' && p.t.layer === 'roof')]) { const a = boxOf(loops.flat()), b = a.map((x, i) => i < 2 ? Math.max(x, bounds[i]) : Math.min(x, bounds[i])); if (b[2] - b[0] > 6 && b[3] - b[1] > 6) prims.push(text('labels', t, [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], t.label || t.name, 'note', {fit: r3(b[2] - b[0]), ...changed(S, t)})); }
+  // how big the house is, to its porch; a few steps are drawn, not dimensioned
+  chains.push(...outsideChains(regions(parts.filter(p => p.t.type !== 'step').map(p => ({loops: p.loops, tag: p.t})))));
+  return finish(S, F, base);
+}
+
 // ----------------------------------------------------------------
 export function drawView(m, view, {quick = false, layers} = {}) {
-  const v = completeView(m, view), S = {m, v, quick, show: shownIn(m, v.era), on: layers || defaultLayers(v.kind, v.detail), all: !!layers};
-  return v.kind === 'section' ? drawSection(S) : v.kind === 'wall' ? drawWall(S) : v.kind === 'side' ? drawSide(S) : drawPlan(S);
+  const v = completeView(m, view), S = {m, v, quick, show: shownIn(m, v.era), on: layers || defaultLayers(v.kind, v.detail)};
+  return v.kind === 'section' ? drawSection(S) : v.kind === 'wall' ? drawWall(S) : v.kind === 'side' ? drawSide(S) : v.kind === 'above' ? drawAbove(S) : drawPlan(S);
 }

@@ -87,7 +87,7 @@ test('what is missing is drawn without and said', () => {
   assert.ok(nb.prims.every(p => isEstimate(p.basis))); assert.ok(nb.prims.filter(p => p.layer === 'areas').every(p => p.text.startsWith('±')));
   const ne = without(j => { delete j.eras; delete j.era; for (const t of [...j.openings, ...j.items, ...j.stairs]) delete t.eras; }, {kind: 'plan', era: 'both'}).d; assert.equal(ne.view.era, undefined);
   const bare = loadModel({format: 'diagram', version: 1, id: 'x', title: 'x', units: 'in', storeys: [{id: 'a', name: 'A', z: 0}]});
-  for (const kind of ['plan', 'ceiling', 'section', 'wall', 'side']) assert.doesNotThrow(() => drawView(bare, {kind}));
+  for (const kind of ['plan', 'ceiling', 'section', 'wall', 'side', 'above']) assert.doesNotThrow(() => drawView(bare, {kind}));
   assert.ok(Object.values(capabilities(bare)).every(c => !c.ok && c.why));
 });
 test('rooms, walls and picking', () => {
@@ -172,7 +172,26 @@ test('eras: one, the other, and both', () => {
 test('a layer that is off hides nothing', () => {
   const cut = [[-12, 100], [204, 100]], len = (d, id) => d.prims.filter(p => p.t === 'line' && p.id === id).reduce((s, p) => s + Math.hypot(p.pts[1][0] - p.pts[0][0], p.pts[1][1] - p.pts[0][1]), 0), v = {kind: 'section', cut, look: 'left'};
   const plain = drawView(M, v), on = new Set(LAYERS.map(l => l.id)), full = drawView(M, v, {layers: on}); on.delete('furniture'); const off = drawView(M, v, {layers: on});
-  assert.ok(plain.prims.some(p => p.layer === 'furniture') && !off.prims.some(p => p.layer === 'furniture' && p.t !== 'text')); assert.ok(len(off, 'rear-main-win-7') > len(full, 'rear-main-win-7') + 1 && Math.abs(len(plain, 'rear-main-win-7') - len(off, 'rear-main-win-7')) < 1, 'the dresser in front of the window');
+  for (const d of [plain, full, off]) assert.ok(d.prims.some(p => p.layer === 'furniture'), 'it is still there to switch on'); assert.ok(len(off, 'rear-main-win-7') > len(full, 'rear-main-win-7') + 1 && Math.abs(len(plain, 'rear-main-win-7') - len(off, 'rear-main-win-7')) < 1, 'the dresser in front of the window');
+});
+
+test('the outside from overhead: nothing cut, the roof whole, its size and the yard', () => {
+  const d = draw(M, {kind: 'above', rooms: ['kitchen']}); assert.deepEqual([d.view.detail, d.view.rooms, d.key], ['outside', [], 'above']);
+  assert.ok(!d.prims.some(p => p.t === 'fill' && p.fill === 'poche') && d.prims.some(p => p.layer === 'roof' && p.t === 'line') && d.prims.some(p => p.layer === 'site' && p.t === 'line'));
+  assert.ok(!d.prims.some(p => p.layer === 'furniture' || p.id === 'refrigerator'), 'nothing indoors');
+  const wide = d.chains.find(c => c.tier === 2 && Math.abs(c.dir[0]) > 0.9).stops.map(s => s.p[0]), xs = M.walls.flatMap(w => w.line.map(p => p[0])); assert.ok(Math.abs(wide[1] - wide[0] - 192) < 0.1, 'the lot is 16 feet and so is the house'); assert.ok(wide[1] >= Math.max(...xs));
+  assert.equal(capabilities(loadModel({...copy(json), items: []})).above.why, 'A roof plan needs roof solids');
+});
+test('the street does not decide how big the roof plan is, and steps are not dimensioned', () => {
+  const d = draw(M, {kind: 'above'}), street = M.items.find(i => i.type === 'paving'); assert.ok(street.box[3] - street.box[0] > 900 && d.bounds[2] - d.bounds[0] < 300);
+  for (const p of d.prims) for (const [u, v] of p.t === 'text' ? [p.at] : p.pts || p.loops.flat()) assert.ok(u >= d.bounds[0] - 0.01 && u <= d.bounds[2] + 0.01 && v >= d.bounds[1] - 0.01 && v <= d.bounds[3] + 0.01, `${p.id} is off the page`);
+  assert.deepEqual(d.chains.find(c => c.tier === 1 && c.dir[0]).stops.map(s => s.p[0]), [0, 60, 192]);
+});
+test('corners a hair apart on a skewed wall do not make a chain of slivers', () => {
+  // a jog in the front whose wall leans 9/16": two corners of the outline that far apart
+  const j = copy(json); j.walls = [[[0, 0], [200, 0]], [[200, 0], [200.5625, -60]], [[200.5625, -60], [400, -60]], [[400, -60], [400, 300]], [[400, 300], [0, 300]], [[0, 300], [0, 0]]].map((line, i) => ({id: `w${i}`, type: 'exterior', line, t: 6, z: [0, 100], basis: 'measured', source: 'made up'})); j.openings = []; j.rooms = []; j.items = []; j.stairs = [];
+  const c = draw(loadModel(j), {kind: 'plan'}).chains.filter(c => c.layer === 'dims-overall'); assert.ok(c.length >= 2);
+  for (const {stops, dir} of c) stops.slice(1).forEach((s, i) => { const n = (s.p[0] - stops[i].p[0]) * dir[0] + (s.p[1] - stops[i].p[1]) * dir[1]; assert.ok(n > 3, `a ${n.toFixed(2)}" dimension`); });
 });
 
 // ---------------------------------------------------------------- 7. what the example hasn't got

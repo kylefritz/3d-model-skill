@@ -63,12 +63,13 @@ export function defaultLayers(kind, detail) {
   const on = new Set(LAYERS.filter(l => l.on.includes(LETTER[detail] || 'f')).map(l => l.id));
   if (kind === 'ceiling') { on.add('services'); for (const l of ['furniture', 'fixtures', 'swings', 'overhead', 'dims-items']) on.delete(l); }
   if (kind === 'wall') { on.add('trim'); on.add('dims-heights'); }
+  if (kind === 'above') on.add('names');
   return on;
 }
 
 // ---------------------------------------------------------------- views
 // View: what to draw. Every field but `kind` has a default (project.js fills them in and returns the full view).
-//   kind    'plan' | 'ceiling' | 'section' | 'wall' | 'side'
+//   kind    'plan' | 'ceiling' | 'section' | 'wall' | 'side' | 'above'     above = the outside from overhead: roof and site
 //   detail  'floor' | 'room' | 'house' | 'outside'     house = a section through every storey
 //   storey  storey id (plan, ceiling, wall; a section with rooms picked)
 //   rooms   [room id, ...]     picked rooms; [] = the whole floor
@@ -78,11 +79,13 @@ export function defaultLayers(kind, detail) {
 //   wall    index into roomWalls(model, rooms[0])      wall
 //   side    id from model.sides                        side
 //   era     era id, or 'both'  (both: what goes is drawn as going, what comes as new)
-export const KINDS = ['plan', 'ceiling', 'section', 'wall', 'side'];
+export const KINDS = ['plan', 'ceiling', 'section', 'wall', 'side', 'above'];
+export const FLAT = ['plan', 'ceiling', 'above'];      // looked at from overhead: they have a north, not heights
 
 // Which of the person's own dimensions belong to a view. Moving a cut sideways keeps them; turning it doesn't.
 export function viewKey(v) {
   if (v.kind === 'side') return `side/${v.side}`;
+  if (v.kind === 'above') return 'above';
   if (v.kind === 'wall') return `wall/${v.rooms[0]}/${v.wall}`;
   if (v.kind === 'section') {
     const [[x0, y0], [x1, y1]] = v.cut, a = Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI + (v.look === 'right' ? 180 : 0);

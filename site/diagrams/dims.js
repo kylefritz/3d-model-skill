@@ -12,7 +12,7 @@
 //      if there is no room for that either, the whole row is left out and its dimensions counted in `dropped`;
 //   3. a chain without `out` stays inside its room and slides along it to the clearest spot;
 //   4. room names take the clearest spot left near the middle of their room.
-import {BASIS, defaultLayers, isEstimate, worst} from './contract.js';
+import {BASIS, FLAT, defaultLayers, isEstimate, worst} from './contract.js';
 
 export const TYPE = {dim: 11, name: 13, area: 11, note: 10, tag: 10, level: 10};   // text heights in px: 11 px is 8 1/4 pt on paper
 const TICK = 4, GAP = 4, FIRST = 12, LINE = 14;       // px: half a tick, stop to extension line, building to first row, one line of dimension text
@@ -69,7 +69,7 @@ const layerSet = (drawing, layers) => layers ? (layers instanceof Set ? layers :
 export const shown = (layers, basis) => layers.has('estimated') || !isEstimate(basis);
 export function visible(drawing, layers) { const on = layerSet(drawing, layers); return drawing.prims.filter(p => on.has(p.layer) && shown(on, p.basis)); }
 
-const upright = d => !['plan', 'ceiling'].includes(d.view?.kind);
+const upright = d => !FLAT.includes(d.view?.kind);
 const inside = (loops, [x, y]) => {     // even-odd is enough here: which side of an outline a point is on
   let odd = false;
   for (const l of loops) for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
@@ -529,6 +529,8 @@ export function fitDims(drawing, {layers, mine, den, width, height, pad = 12}) {
   }
   if (size(got.bounds) < k * 0.999) k = lo || size(got.bounds) * 0.95;
   got = layoutDims(drawing, {layers, mine, den, pxPerIn: k});
+  // On a small stage a smaller scale can stack the rows higher, so go down until it really is all on the page.
+  for (let i = 0; i < 12 && size(got.bounds) < k * 0.999; i++) { k = Math.min(k * 0.94, Math.max(size(got.bounds), k * 0.8)); got = layoutDims(drawing, {layers, mine, den, pxPerIn: k}); }
   const b = got.bounds, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
   return {pxPerIn: k, view: [cx - width / 2 / k, cy - height / 2 / k, cx + width / 2 / k, cy + height / 2 / k], ...got};
 }

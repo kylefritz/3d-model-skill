@@ -82,7 +82,7 @@ function clash(d, layers, k, mine) {
 }
 for (const [name, d] of Object.entries(FIX)) test(`${name}: no text on another or on a wall, on a phone, a desktop and paper`, () => {
   for (const layers of [START(d), ALL]) {
-    for (const [width, height] of [[390, 560], [740, 700]]) {
+    for (const [width, height] of [[390, 560], [740, 700], [390, 210], [320, 180]]) {     // the last two: a phone with the sheet open
       const f = fitDims(d, {layers, width, height});
       assert.ok(f.bounds[2] - f.bounds[0] <= width / f.pxPerIn + 0.01 && f.bounds[3] - f.bounds[1] <= height / f.pxPerIn + 0.01, 'it all fits the window');
       assert.deepEqual(clash(d, layers, f.pxPerIn), []);

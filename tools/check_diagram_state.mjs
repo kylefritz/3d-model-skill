@@ -26,7 +26,7 @@ test('nothing set is an empty link, and an empty link is the plan of the floor n
 const VIEWS = {
   floor: {kind: 'plan', storey: 'up'}, rooms: {kind: 'plan', rooms: ['kitchen', 'hall.1'], at: 60}, ceiling: {kind: 'ceiling', rooms: ['bed']},
   section: {kind: 'section', cut: [[126, -132.0625], [126.5, 648]], look: 'right'}, 'room section': {kind: 'section', rooms: ['kitchen'], cut: [[0, 50], [100, 50]]},
-  wall: {kind: 'wall', rooms: ['bed'], wall: 2}, side: {kind: 'side', side: 'back', era: 'both'},
+  wall: {kind: 'wall', rooms: ['bed'], wall: 2}, side: {kind: 'side', side: 'back', era: 'both'}, above: {kind: 'above'},
 };
 for (const [name, view] of Object.entries(VIEWS)) {
   test(`${name}: decode(encode(state)) is the same state`, () => {
@@ -38,6 +38,11 @@ for (const [name, view] of Object.entries(VIEWS)) {
     assert.equal(encodeState(round(st), model), encodeState(st, model), 'and the link is stable');
   });
 }
+
+test('which way round: nobody said, or somebody did', () => {
+  assert.equal(state({kind: 'plan'}).portrait, null); assert.equal(encodeState(state({kind: 'plan'}), model), '');
+  for (const portrait of [null, true, false]) assert.equal(round(state({kind: 'plan'}, {portrait, scale: '1-4'})).portrait, portrait);
+});
 
 test('every layer can be turned on and off by its code', () => {
   for (const l of LAYERS) for (const yes of [true, false]) {

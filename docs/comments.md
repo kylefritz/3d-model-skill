@@ -109,7 +109,7 @@ database id, it prints nothing.
    place the ink in the picture by that box. Test it by shifting the ink box 60 px with
    injected CSS and drawing: the ink must land under the pointer.
 9. **Never block the middle.** The comment panel is a sidebar on the right on a desktop
-   and a bottom sheet of at most 40% of the height on a phone, foldable to its header. A
+   and a bottom sheet of at most 40% of the height on a phone. A
    centred panel covers the thing being commented on.
 10. **The pin can name the wrong thing.** A pin on "the wings over the roof" named the tree
    in front; the fault was a wall. Look at the picture and raycast the view; don't trust

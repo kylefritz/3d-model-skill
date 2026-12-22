@@ -16,7 +16,7 @@ data leaves the machine) and returns the list model/build.py writes into control
 What is never served, whatever a refs file says:
   - an entry marked `people: true` (a photo that shows people is not a reference photo);
   - an id on any file's `never:` list;
-  - a photo from a file marked `private: true`, unless the build was asked for them
+  - a photo marked `private: true`, on its own entry or for its whole file, unless the build was asked for them
     (--private-photos, or build.py --private-photos). Private photos belong only on a site
     that is served behind sign-in; the default build is the one a public host gets.
 
@@ -63,11 +63,12 @@ def entries(refs: Path = REFS, root: Path = ROOT, private=False):
         files.append((f, rows, bool(meta.get("private"))))
 
     seen, out = {}, []
-    for f, rows, is_private in files:
+    for f, rows, file_private in files:
         for r in rows:
             if not isinstance(r, dict) or not r.get("id") or not r.get("file"):
                 notes.append(f"{f.name}: an entry without id or file; skipped")
                 continue
+            is_private = file_private or bool(r.get("private"))
             pid, src = str(r["id"]), (root / str(r["file"])).resolve()
             key = slug(pid)
             if r.get("people"):

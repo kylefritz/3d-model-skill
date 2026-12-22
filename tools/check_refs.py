@@ -120,7 +120,7 @@ with tempfile.TemporaryDirectory() as tmp:
     exif = Image.Exif()
     exif[0x010F] = "PhoneMaker"                        # Make
     exif[0x8825] = {1: "N", 2: (40.0, 0.0, 0.0)}       # a GPS block
-    for name in ("yard", "party", "never-me", "attic", "wide"):
+    for name in ("yard", "party", "never-me", "attic", "wide", "bath"):
         Image.new("RGB", (2400, 1800) if name != "wide" else (2000, 1000), (120, 140, 160)).save(root / "shots" / f"{name}.jpg", exif=exif)
     base = {"at": [1, 2, 1.5], "heading": 10, "focal35": 26, "width": 2400}
     (root / "model/refs/a.yaml").write_text(yaml.safe_dump({
@@ -129,6 +129,7 @@ with tempfile.TemporaryDirectory() as tmp:
             {"id": "yard", "file": "shots/yard.jpg", "title": "Yard", "fit_px": 4, **base},
             {"id": "party", "file": "shots/party.jpg", "people": True, **base},
             {"id": "never-me", "file": "shots/never-me.jpg", **base},
+            {"id": "bath", "file": "shots/bath.jpg", "private": True, **base},
             {"id": "gone", "file": "shots/gone.jpg", **base},
             {"id": "no-camera", "file": "shots/yard.jpg"},
             {"id": "wide", "file": "shots/wide.jpg", "at": [0, 0, 1], "heading": 0, "fpx": 1000, "width": 2000, "weak": True, "note": "width read off this photo"},
@@ -153,7 +154,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check(abs(wide["vfov"] - 2 * math.degrees(math.atan(0.5))) < 0.01 and wide["weak"] and wide["note"], "fpx on its own width gives the angle; weak and its note reach the viewer")
     check(yard["img"] == "refs/yard.jpg" and yard["thumb"] == "refs/yard_t.jpg" and yard["part"] == "a", "paths are relative to the site, and the part is the refs file")
     got, notes = refs.photos(private=True, **kw)
-    check([p["id"] for p in got] == ["yard", "wide", "attic"] and got[2].get("private") is True, "asked for, private photos are listed and marked private")
+    check([p["id"] for p in got] == ["yard", "bath", "wide", "attic"], "asked for, private photos are listed")
+    check([p["id"] for p in got if p.get("private")] == ["bath", "attic"], "and marked private, whether the photo or its whole file says so")
     check(got[0]["fit_px"] == 4 and any("in both" in n for n in notes), "a photo solved in two files keeps the tighter fit")
     check(any("PRIVATE" in n and "sign-in" in n for n in notes), "a build with private photos says to serve it only behind sign-in")
     got, _ = refs.photos(**kw)

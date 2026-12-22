@@ -1,4 +1,4 @@
-.PHONY: build drawings kit check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build drawings scan-sheets kit check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
@@ -6,7 +6,10 @@ build:            ## model/*.yaml -> site/model, site/options, site/controls.jso
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
 
-kit: drawings     ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
+scan-sheets: build ## site/scan/sheets: the scan beside the model, linked from the viewer
+	uv run tools/scan_sheets.py --out site/scan/sheets
+
+kit: drawings scan-sheets   ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
 	python3 tools/agent_kit.py handoff.json
 
 check: kit        ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff
@@ -20,7 +23,7 @@ check: kit        ## spec sanity, door fit, option files, size budget, drawn = c
 check-drawings:   ## with `make serve` running: readable labels, then PDFs
 	uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf
 
-serve: drawings   ## http://localhost:8000
+serve: drawings scan-sheets   ## http://localhost:8000
 	python3 -m http.server 8000 --directory site
 
 shots:            ## README images from a running `make serve`
@@ -64,7 +67,7 @@ deploy-cloudflare: check   ## migrations first, so the comments table exists bef
 	npx wrangler@4 d1 migrations apply 3d-model-comments --remote
 	npx wrangler@4 deploy
 
-dev: drawings     ## the site plus the comments API and a local D1 on http://localhost:8787 (PORT=… to move it; `make serve` has no /api)
+dev: drawings scan-sheets   ## the site plus the comments API and a local D1 on http://localhost:8787 (PORT=… to move it; `make serve` has no /api)
 	npx wrangler@4 d1 migrations apply 3d-model-comments --local
 	npx wrangler@4 dev --port $(or $(PORT),8787)
 

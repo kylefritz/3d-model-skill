@@ -77,9 +77,9 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3. No other installs.
 
 ```
 $ make check
-wrote 73 GLBs, 6.90 MB, 139248 faces
+wrote 73 GLBs, 11.83 MB, 139248 faces
 wrote 15 drawing sets to site/drawings/
-ok: 73 GLBs, first load 0.41 MB, all 6.90 MB
+ok: 73 GLBs, first load 0.70 MB, all 11.83 MB
 $ make serve            # http://localhost:8000
 $ make test-viewer      # drives it on an emulated iPhone
 $ make test-photos      # stands in each reference photo, desktop and phone; checks the north indicator

@@ -889,7 +889,7 @@ def minimap_contract(spec, p):
 def demo_scan(parts, n=90_000, seed=7):
     """A stand-in for a registered phone scan: points sampled off the model's surfaces with
     ~1 cm of noise, skipping roofs (a phone on the ground doesn't see them). A real scan
-    goes through tools/register_scan.py and tools/scan_to_points.py instead."""
+    goes through tools/register_scan.py instead."""
     meshes = []
     for part in parts:
         for mat, ms in part.meshes.items():

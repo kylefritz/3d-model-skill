@@ -12,11 +12,16 @@ with a scaled viewport onto it.
 
 from __future__ import annotations
 
+import calendar
 import html
 import math
+import os
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
-from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfbase.pdfmetrics import registerFont, stringWidth
+from reportlab.pdfbase.ttfonts import TTFont
 from shapely.geometry import LineString, MultiPolygon, Polygon
 from shapely.ops import unary_union
 
@@ -66,6 +71,8 @@ STYLES = {
     "poche": Style("A-WALL-PATT", 0.0, INK, fill="#9da2a4", key="existing, cut"),
     "poche-new": Style("A-WALL-NEWW", 0.0, INK, fill="#1a1a1a", key="new, cut"),
     "poche-light": Style("A-FLOR-PATT", 0.0, INK, fill="#dcdedd"),
+    "poche-est": Style("X-ESTIMATE-PATT", 0.0, EST, fill="#cbdaea", key="estimated, cut"),
+    "new-face": Style("A-ELEV-NEWW", 0.0, INK, fill="#f6e3a1", key="new work, seen"),
     "earth": Style("C-TOPO-PATT", 0.05, GREY),
     "new-edge": Style("A-WALL-NEWW-OTLN", 0.50),
     # state: one look, one meaning
@@ -84,7 +91,7 @@ STYLES = {
     "leader": Style("A-ANNO-NOTE", 0.13),
     "tag": Style("A-ANNO-SYMB", 0.18, fill="#ffffff"),
     "tag-solid": Style("A-ANNO-SYMB", 0.18, fill=INK),
-    "level": Style("A-ANNO-LEVL", 0.09, GREY, (10, 2, 2, 2), key="level line"),
+    "level": Style("A-ANNO-LEVL", 0.09, GREY, (10, 2, 2, 2), key="height carried across to the building"),
     "section-mark": Style("A-ANNO-SECT", 0.35, INK, (14, 3, 3, 3), key="where a section is cut; the arrow looks"),
     "lot": Style("C-PROP-ESTM", 0.35, EST, (16, 3, 3, 3, 3, 3), key="lot line, estimated: not a survey"),
     "lot-survey": Style("C-PROP", 0.35, INK, (16, 3, 3, 3, 3, 3), key="lot line, from the survey named on the sheet"),
@@ -94,7 +101,11 @@ STYLES = {
     "rule-light": Style("G-ANNO-TTLB", 0.05, SOFT),
 }
 
-FONTS = {(False, False): "Helvetica", (True, False): "Helvetica-Bold", (False, True): "Helvetica-Oblique", (True, True): "Helvetica-BoldOblique"}
+# Liberation Sans is as wide as Helvetica and Arial, letter by letter, so the SVG in a browser and the PDF match; and
+# its licence lets the PDF carry it, so bold and italic print the same on a machine that has none of the three.
+FONTS = {(False, False): "Regular", (True, False): "Bold", (False, True): "Italic", (True, True): "BoldItalic"}
+for _face in FONTS.values():
+    registerFont(TTFont(_face, str(Path(__file__).resolve().parent / f"fonts/LiberationSans-{_face}.ttf")))
 
 
 def width(s: str, size: float, bold=False, italic=False) -> float:
@@ -322,11 +333,20 @@ def _on(c, r, a):
 
 # ---------------------------------------------------------------- PDF
 
-def pdf(sheets: list[Sheet], path, title, subject=""):
-    """Every sheet on a page of its real size, one point to one point, so it prints to scale at 100 %."""
+def pdf(sheets: list[Sheet], path, title, subject="", built=None):
+    """Every sheet on a page of its real size, one point to one point, so it prints to scale at 100 %. `built`:
+    the date on the sheets, YYYY-MM-DD, which is also the file's: the same day and sources give the same file."""
     from reportlab.lib.colors import HexColor
     from reportlab.pdfgen import canvas
-    c = canvas.Canvas(str(path), pagesize=(sheets[0].w, sheets[0].h), invariant=1)
+    was = os.environ.get("SOURCE_DATE_EPOCH")
+    if built:
+        os.environ["SOURCE_DATE_EPOCH"] = str(calendar.timegm(time.strptime(built, "%Y-%m-%d")) + 12 * 3600)      # noon UTC: the same day from Hawaii to Tokyo
+    try:
+        c = canvas.Canvas(str(path), pagesize=(sheets[0].w, sheets[0].h), invariant=1)
+    finally:
+        os.environ.pop("SOURCE_DATE_EPOCH", None)
+        if was is not None:
+            os.environ["SOURCE_DATE_EPOCH"] = was
     c.setTitle(title)
     c.setSubject(subject)
     c.setCreator("tools/drawing_set.py")
@@ -394,6 +414,9 @@ def dxf(sheet: Sheet, path, note=""):
     doc.header["$INSUNITS"] = 1        # inches
     doc.header["$MEASUREMENT"] = 0
     doc.header["$LTSCALE"] = 1.0
+    # A dash is as long on the paper as in the PDF. Each line carries its drawing's scale (`ltscale`), so the paper
+    # layout must not scale it again: with $PSLTSCALE 1 every dash is 48 times too long and reads as a solid line.
+    doc.header["$PSLTSCALE"] = 0
     doc.styles.new("SHEET", dxfattribs={"font": "arial.ttf"})
     rgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
     for name in sorted(sheet.used | {"tag-mask"}):
@@ -407,9 +430,11 @@ def dxf(sheet: Sheet, path, note=""):
             layer = doc.layers.add(s.layer, linetype=lt, lineweight=min(LINEWEIGHTS, key=lambda w: abs(w - s.weight * 100)))
             layer.rgb = rgb(s.color if not s.fill or s.weight else s.fill)
             layer.description = s.key or name
+    doc.set_wipeout_variables(frame=0)
     msp = doc.modelspace()
     layout = doc.layouts.new(sheet.number)
     layout.page_setup(size=(sheet.w / PT, sheet.h / PT), margins=(0, 0, 0, 0), units="inch")
+    layout.dxf.layout_flags = layout.dxf.get("layout_flags", 1) & ~1      # the same switch, kept per layout: bit 1 is PSLTSCALE
     for vp in list(layout.viewports()):
         layout.delete_entity(vp)
 
@@ -443,12 +468,16 @@ def dxf(sheet: Sheet, path, note=""):
             t.rgb = rgb(q["color"])
             t.set_placement(at(q["at"]), align={"start": TextEntityAlignment.LEFT, "middle": TextEntityAlignment.CENTER, "end": TextEntityAlignment.RIGHT}[q["anchor"]])
         elif it.kind == "circle":
+            if it.style == "tag":
+                space.add_wipeout([at(_on(q["c"], q["r"], a)) for a in range(0, 360, 15)], dxfattribs={"layer": s.layer})
             space.add_circle(at(q["c"]), q["r"] * size, dxfattribs=attr)
         elif it.kind == "arc":
             space.add_arc(at(q["c"]), q["r"] * size, q["a0"], q["a1"], dxfattribs=attr)
         else:
             rings = [(q["pts"], q["close"]), *((h, True) for h in q["holes"])]
-            if s.fill and q["close"] and it.style not in ("tag", "tag-mask", "context"):
+            if q["close"] and it.style in ("tag", "tag-mask"):       # white paper under words and tags: CAD's own mask
+                space.add_wipeout([at(p) for p in q["pts"]], dxfattribs={"layer": s.layer})
+            elif s.fill and q["close"] and it.style != "context":
                 h = space.add_hatch(dxfattribs={"layer": s.layer})
                 h.rgb = rgb(s.fill)
                 for ring, _ in rings:

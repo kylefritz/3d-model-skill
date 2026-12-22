@@ -64,8 +64,9 @@ site, `D-101` demolition, `A-1xx` plans, `A-2xx` elevations, `A-3xx` sections, `
 ## Prepared for permit review, never permit-ready
 
 The set says **"Prepared for permit review. Not a survey, not engineered, not sealed, not approved"**
-on every sheet, and the check fails without it. It also fails on "permit-ready", "approved",
-"certified", "sealed" and "code compliant", because a model can't make any of those true. The cover
+on every sheet, and the check fails without it. It also fails on "permit-ready", "permit set", "approved",
+"certified", "sealed", "engineered", "issued for construction" and "meets the code", and on "per survey" when no
+survey is named, because a model can't make any of those true. The cover
 lists what only someone else can supply:
 
 | Who | What the set does not have |
@@ -91,8 +92,12 @@ labelled "estimated: not a survey", and so are the setbacks.
   solids inside the item's shapes), or its material is under `materials.estimated`. A piece that is not
   a closed solid is never marked this way, because it may be the side of a measured wall: use the material.
 - One look, one meaning: the red dash is only ever "to be removed", the blue one only ever "estimated",
-  solid black is new, grey is existing. Each sheet prints a key for what it uses.
+  black is new where it is cut and yellow where it is seen, grey is existing. Each sheet prints a key for what it uses.
 - A dimension from a measured thing to an estimated one is an estimate.
+- `basis_of` in `diagram.json` marks one field of a thing whose source is otherwise good. A ceiling worked out from a
+  measured floor less a floor thickness nobody measured is an estimate; so is a hole in the brick that is the maker's
+  rough opening plus an allowance.
+- An estimated part that a section cuts through is filled blue, not grey.
 - `sure:` and `open:` on each sheet say the rest in words. The cover's table of sources is made from the data.
 
 ## Dates and fingerprints
@@ -115,6 +120,8 @@ The example's is [`model/sheets.yaml`](../model/sheets.yaml). The parts:
 | `project` | `slug`, `title`, `subtitle`, `about`; `address` only if it may be printed |
 | `states` | Each design state: `name`, its `era` in `diagram.json`, and the `glbs` that show it. Oldest first |
 | `materials` | What each GLB material is: `wall floor glass ground roof site context`, `estimated`, `plan_omit`. Patterns allowed |
+| `finishes` | What things are made of: `{of: [roof.metal], text: ...}`. Numbered on the drawings, named in the title strip. Say so where nobody knows |
+| `stays` | Items near the work that don't change, for the cover's scope: a landing, porch posts |
 | `patterns` | Courses to draw on a material, by their real step: `{cladding.brick: 8}` |
 | `frame` | `gltf-m` (default: metres, Y up) or `z-up-in` for a mesh already in the model's inches |
 | `grade`, `levels` | Heights by reference: `wall:front.top`, `item:sidewalk.top`, `room:porch.floor`, `storey:second` |
@@ -125,9 +132,16 @@ The example's is [`model/sheets.yaml`](../model/sheets.yaml). The parts:
 | `sheets` | `number`, `title`, `kind`, `brief`, `sure`, `notes`, `open`, `state`, `scale`, and `rows` of drawings |
 
 A drawing is `{kind: plan, storey: first}`, `{kind: elevation, side: front}`, `{kind: section, cut: A}`,
-`{kind: roof}`, `{kind: site}` or `{kind: corner}`. `compare: existing` fills what's new in black;
-`compare: proposed, demolition: true` hatches what goes, worked out as the difference between the two
-models, so nothing is left off by hand. When a label lands badly, `move: {room: [dx, dy]}` in points
+`{kind: roof}`, `{kind: site}` or `{kind: corner}`. A list inside a row is a column of drawings. `compare: existing`
+shows what's new; `compare: proposed, demolition: true` on a plan, an elevation or a section hatches what goes, worked
+out as the difference between the two models, so nothing is left off by hand: a lintel that takes the place of brick
+counts, and so does a porch roof. `crop: {of: "room:porch", pad: [24, 30, 48]}` draws one part of a section. A label or
+note can stand on a thing instead of a coordinate: `at: {of: "item:landing", at: [0.5, 0.35]}`.
+
+Call a side front, rear, left or right, as seen from the street. "West" is only right if the side faces west: the
+elevations print the bearing, and the check compares the two. 
+
+When a label lands badly, `move: {room: [dx, dy]}` in points
 moves it. A set that doesn't fit its sheet stops with how many inches it is over: drop a scale or take
 a bigger sheet, and never let the tool shrink it.
 
@@ -141,17 +155,25 @@ a bigger sheet, and never let the tool shrink it.
 - **Readable:** no words over words, no line through words, nothing off the sheet, nothing under 8
   points (about 1/9 in; a half-size print still reads).
 - **True:** each figure equals the distance it spans, that distance measured on the paper at the printed
-  scale gives the same number, and both ends are on an edge of the model cut again.
+  scale gives the same number, and both ends are on an edge of the model cut again. A row of dimensions adds up.
+- **The right way round:** each tag stands on its own opening, each opening in sight has its outline where the data
+  has it, and the building's edge is drawn where the model ends. A mirrored drawing fails all three.
+- **Schedules:** every size, sill, ceiling, area and status is read back and compared with the data. So are the lot, the
+  footprint and the roof's fall.
 - **Solid:** every wall in `diagram.json` that a plan or section goes through is filled in on the sheet, and
-  what a demolition elevation hatches is the openings in the data. The data never saw the mesh, so a cut
-  that went wrong can't agree with itself.
+  what a demolition elevation hatches is where the two models differ, point by point. Everything the data says goes
+  is hatched on some sheet, and everything new is marked as new on another.
 - **To scale:** the words, the bar and the lines agree; the PDF page is the named size; the DXF is full size.
-- **Honest:** estimates say ±, the lot says it isn't a survey, no claims, no contact details.
+- **It opens elsewhere:** the PDF carries its own lettering (Liberation Sans, `tools/drawset/fonts/`) and the day it
+  was built; the DXF's dashes are as long on the sheet as in the PDF.
+- **Honest:** estimates say ±, the lot says it isn't a survey, floors that no stair joins are mentioned, no claims, no
+  contact details.
 
-`tools/test_drawing_set.py` breaks a copy of the set some thirty ways, one at a time, and sees that the
+`tools/test_drawing_set.py` breaks a copy of the set some fifty ways, one at a time, and sees that the
 right rule says so. The rules can't see a bad drawing, so **look at every sheet**, whole and at phone width,
 twice: once to fix, once to see that the fix didn't break the next thing. The Solid rule exists because a
-fix emptied this house's party walls and every other rule still passed. When looking finds a fault, add the
+fix emptied this house's party walls and every other rule still passed. The rules on mirrors, schedules and lintels
+exist because a reviewer flipped an elevation, typed over a schedule and read the demolition sheet, and nothing said no. When looking finds a fault, add the
 rule that would have found it.
 
 ## In another repository

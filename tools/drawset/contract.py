@@ -37,7 +37,8 @@ class Opening:
     n: tuple                # out of the building (or to the wall's left, for a partition)
     t: float
     z: tuple
-    basis: str
+    basis: str              # of its width and where it is along the wall
+    basis_z: str            # of its sill and head
     outside: bool
     raw: dict
 
@@ -58,6 +59,7 @@ class Building:
     """diagram.json as it is in one era."""
 
     def __init__(self, path: Path, era: str | None = None):
+        self.path = path
         self.raw = json.loads(Path(path).read_text())
         if self.raw.get("format") != "diagram" or self.raw.get("version") != 1 or self.raw.get("units") != "in":
             raise SystemExit(f"{path}: not diagram.json version 1 in inches")
@@ -84,8 +86,10 @@ class Building:
         storey = self.storey_at(o["z"][0])
         ins = [self.indoors((c[0] + s * left[0] * (t / 2 + 4), c[1] + s * left[1] * (t / 2 + 4)), storey) for s in (1, -1)]
         out = left if ins[1] and not ins[0] else (-left[0], -left[1]) if ins[0] and not ins[1] else left
+        by, of = o.get("basis", "unknown"), o.get("basis_of", {})
+        known = worst(by, of.get("u", "measured")), worst(by, of.get("sill", "measured"), of.get("head", "measured"))
         return Opening(o["id"], o.get("tag") or o["id"], o["type"], o.get("works"), a, b, out, t, tuple(o["z"]),
-                       worst(o.get("basis", "unknown"), o.get("basis_of", {}).get("u", "measured")), ins[0] != ins[1], {**o, "dir": d})
+                       *known, ins[0] != ins[1], {**o, "dir": d})
 
     def storey_at(self, z):
         below = [s for s in self.storeys.values() if s["z"] <= z + 6]
@@ -93,6 +97,15 @@ class Building:
 
     def indoors(self, p, storey):
         return any(Polygon(r["poly"]).buffer(1).contains(Point(p)) for r in self.rooms if r["storey"] == storey and not r.get("outdoor"))
+
+    def faces(self, wall, look):
+        """Is this wall's outside toward a reader who looks along `look`? A party wall's never is, nor a partition's."""
+        (x0, y0), (x1, y1) = wall["line"]
+        if abs((x1 - x0) * look[0] + (y1 - y0) * look[1]) > 1:
+            return False
+        off = wall["t"] / 2 + 4
+        near, far = (((x0 + x1) / 2 + s * look[0] * off, (y0 + y1) / 2 + s * look[1] * off) for s in (-1, 1))
+        return wall.get("type") not in ("party", "partition") and any(self.indoors(far, s) for s in self.storeys) and not any(self.indoors(near, s) for s in self.storeys)
 
     def on(self, storey, z):
         """The openings the plan cut at height z goes through."""
@@ -112,20 +125,75 @@ class Building:
         b = t.get("basis", "unknown")
         if kind == "room":
             f = t.get("floor", self.storeys[t["storey"]]["z"])
-            return (f if edge == "floor" else f + t["ceiling"]), b
+            c, cb = self.ceiling(t)
+            return (f, b) if edge == "floor" else (f + c, cb)
         zs = list(t["z"]) if "z" in t and kind != "item" else [z for s in t["shapes"] for z in heights(s)]
         return (max(zs) if edge == "top" else min(zs)), b
 
+    def box_of(self, name, look=None):
+        """(u0, v0, u1, v1) round an opening, a room or an item, `opening:rear-door`: in a plan's x and y, or, with the
+        direction an upright drawing looks along, in its page coordinates."""
+        kind, _, id_ = name.partition(":")
+        if kind == "opening":
+            o = next((o for o in self.openings if o.id == id_), None)
+            pts, zs = (o and [o.a, o.b]), (o and o.z)
+            if o is None:      # an opening of the other state: a demolition note points at what is coming
+                other = Building(self.path, None)
+                o = next(o for o in other.openings if o.id == id_)
+                pts, zs = [o.a, o.b], o.z
+        else:
+            t = next((t for t in {"room": self.rooms, "item": self.items}[kind] if t["id"] in (id_, f"{id_}-existing")), None)
+            if t is None:
+                raise SystemExit(f"sheets: nothing called {name} in diagram.json ({self.era})")
+            if kind == "room":
+                pts, f = t["poly"], t.get("floor", self.storeys[t["storey"]]["z"])
+                zs = (f, f + (self.ceiling(t)[0] or 0))
+            else:
+                pts = [q for f in footprints(t) for q in f.exterior.coords]
+                zs = [z for q in t["shapes"] for z in heights(q)]
+        if look is None:
+            return min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
+        us = [p[0] * look[1] - p[1] * look[0] for p in pts]
+        return min(us), min(zs), max(us), max(zs)
+
     def guesses(self):
-        """Boxes round every shape of everything that is estimated: ((x0, y0, z0), (x1, y1, z1))."""
+        """Boxes round every shape of everything that is estimated."""
+        return self.boxes(lambda t: estimated(t.get("basis", "unknown")))
+
+    def changing(self):
+        """Boxes round every shape of everything this era has and another doesn't."""
+        return self.boxes(lambda t: t.get("eras") and len(t["eras"]) < len(self.eras))
+
+    def boxes(self, which):
+        """((x0, y0, z0), (x1, y1, z1)) round the shapes of the items, stairs and openings that `which` picks."""
         out = []
-        for t in [*self.items, *self.stairs]:
-            if estimated(t.get("basis", "unknown")):
+        for t in [*self.items, *self.stairs, *(o.raw for o in self.openings)]:
+            if which(t):
                 for s in t.get("shapes", []):
                     xy = s["poly"] if "poly" in s else list(zip(s["v"][0::3], s["v"][1::3]))
                     z = heights(s)
                     out.append(((min(p[0] for p in xy), min(p[1] for p in xy), min(z)), (max(p[0] for p in xy), max(p[1] for p in xy), max(z))))
         return out
+
+    def ceiling(self, room):
+        """(height over the room's floor, basis), or (None, ...) when nobody recorded one."""
+        st = self.storeys[room["storey"]]
+        mine = room.get("ceiling") is not None
+        t = room if mine else st
+        return t.get("ceiling"), worst(t.get("basis", "unknown"), t.get("basis_of", {}).get("ceiling", "measured"))
+
+    def climbs(self):
+        """Do stairs join every storey that has rooms to the next one? The pairs that nothing joins."""
+        lived = [s for s in self.storeys if any(r["storey"] == s and not r.get("outdoor") for r in self.rooms)]
+        joined = {frozenset((t.get("from"), t.get("to"))) for t in self.stairs}
+        return [(a, b) for a, b in zip(lived, lived[1:]) if frozenset((a, b)) not in joined]
+
+    def compass(self, look):
+        """(degrees from north, SSW) that a side faces when you look at it along `look`; None without a north."""
+        if self.bearing is None:
+            return None
+        t = (self.bearing + math.degrees(math.atan2(-look[0], -look[1]))) % 360
+        return t, "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split()[round(t / 22.5) % 16]
 
     def changes(self):
         """What goes and what comes, by name, from the eras."""

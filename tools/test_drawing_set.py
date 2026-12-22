@@ -23,7 +23,7 @@ import drawing_set  # noqa: E402
 from drawset import linework as lw  # noqa: E402
 from drawset import paper  # noqa: E402
 from drawset.check import parse_len, run  # noqa: E402
-from drawset.compose import Project, feet, inches, size  # noqa: E402
+from drawset.compose import Project, adding_up, feet, inches, size  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SHEETS = ROOT / "model/sheets.yaml"
@@ -57,6 +57,23 @@ class Broken(unittest.TestCase):
             rows[i] = change(rows[i])
         self.svg(number).write_text("\n".join(rows))
         return rows[hits[nth]]
+
+    def mirror(self, number, vid):
+        """Flip one drawing left for right inside its own outline, tags with it: what a wrong axis in the generator does."""
+        rows = self.svg(number).read_text().split("\n")
+        mine = [i for i, r in enumerate(rows) if f'data-v="{vid}"' in r and 'data-role="dim' not in r]
+        xs = [float(x) for i in mine if rows[i].startswith("<path") and "data-role" not in rows[i] for x in re.findall(r"[ML]([\d.]+) ", rows[i])]
+        c = min(xs) + max(xs)
+        for i in mine:
+            if rows[i].startswith("<path"):
+                rows[i] = re.sub(r"([ML])([\d.]+) ", lambda m: f"{m[1]}{c - float(m[2]):.3f} ", rows[i])
+            elif "opening-tag" in rows[i]:
+                rows[i] = re.sub(r' x="([\d.]+)"', lambda m: f' x="{c - float(m[1]):.3f}"', rows[i])
+        self.svg(number).write_text("\n".join(rows))
+
+    def cell(self, row, col, to):
+        """Type over a cell of the schedule."""
+        self.edit("A-601", f'data-row="{row}" data-col="{col}"', lambda r: re.sub(r">[^<]*<", f">{to}<", r))
 
     def says(self, words, only=None, P=None, source=None, files=False):
         found, _ = run(P or self.P, self.out, source or self.source, only, files)
@@ -168,6 +185,81 @@ class Broken(unittest.TestCase):
         self.edit("A-101", 'data-role="room-size" data-room="study"', lambda r: re.sub(r">[^<]+<", ">9&#x27;-0&quot; x 12&#x27;-0&quot;<", r))
         self.says("Study is printed", "A-101")
 
+    def test_a_row_that_does_not_add_up(self):
+        """Two piers of 28 7/8 and a door, each rounded on its own, came to an eighth more than the wall."""
+        self.assertEqual(sum(adding_up([28.875, 74.25, 28.875], 2)), 132)
+        self.assertEqual(adding_up([10, 20.25], 16), [10, 20.25])
+        line = self.edit("A-102", 'data-role="dim".*data-chain=', lambda r: r)
+        at = re.search(r'data-value="([\d.]+)"', line)[1]
+        self.edit("A-102", f'data-role="dim-text" data-value="{at}"', lambda r: re.sub(r">[^<]+<", ">" + size(float(at) + 0.9, "estimated" if "±" in r else "measured").replace("'", "&#x27;").replace('"', "&quot;") + "<", r))
+        self.says("a row of dimensions adds up to", "A-102")
+
+    # ---- the right way round, all there
+    def test_a_mirrored_drawing(self):
+        for number, vid in (("A-201", "A-201-1"), ("A-201", "A-201-2"), ("A-202", "A-202-1"), ("A-202", "A-202-2"), ("A-301", "A-301-1"), ("A-301", "A-301-2"), ("A-102", "A-102-1")):
+            with self.subTest(vid):
+                kept = self.svg(number).read_text()
+                self.mirror(number, vid)
+                self.says(f"{vid}: ", number)
+                self.svg(number).write_text(kept)
+
+    def test_tags_on_each_others_openings(self):
+        swap = lambda a, b: lambda r: r.replace(f">{a}<", ">@<").replace(f">{b}<", f">{a}<").replace(">@<", f">{b}<")
+        self.edit("A-201", ">W[67]<", swap("W6", "W7"), every=True)
+        self.says("A-201-2: the tag W[67] stands on opening W", "A-201")
+        self.edit("A-101", ">W[89]<", swap("W8", "W9"), every=True)
+        self.says("the tag W[89] stands at opening W", "A-101")
+
+    def test_the_building_left_out(self):
+        self.edit("A-201", 'class="(object|profile|fine)".*data-v="A-201-2"', lambda r: "", every=True)
+        self.says("A-201-2: only .* of the building's outline is drawn", "A-201")
+
+    def test_a_window_left_out(self):
+        P = self.P
+        w = next(o for o in P.building("proposed").openings if o.tag == "W3")
+        v = re.search(r'data-view="A-201-1".*?data-origin="([^"]+)"', self.svg("A-201").read_text())[1]
+        u0, z0, x0, y0 = map(float, v.split())
+        h = paper.SIZES["ARCH C"][1] * 72
+        us = sorted(q[0] for q in (w.a, w.b))
+        a, b = (x0 + (us[0] - 2 - u0) * 1.5, h - (y0 + (w.z[1] + 2 - z0) * 1.5)), (x0 + (us[1] + 2 - u0) * 1.5, h - (y0 + (w.z[0] - 2 - z0) * 1.5))
+        inside = lambda r: r.startswith("<path") and 'data-v="A-201-1"' in r and all(a[0] <= float(x) <= b[0] and a[1] <= float(y) <= b[1] for x, y in re.findall(r"([\d.]+) ([\d.]+)", re.search(r' d="([^"]+)"', r)[1]))
+        rows = self.svg("A-201").read_text().split("\n")
+        self.svg("A-201").write_text("\n".join(r for r in rows if not inside(r)))
+        self.says("A-201-1: opening W3 has no line at its", "A-201")
+
+    def test_a_side_named_for_a_wind_it_does_not_face(self):
+        P = Project(SHEETS)
+        for st in P.states:
+            next(q for q in P.building(st).raw["sides"] if q["id"] == "west")["name"] = "West side"
+        self.says("'West side' faces SSW", "none", P)
+
+    # ---- the schedule, the areas, the falls
+    def test_the_schedule_typed_over(self):
+        self.cell("opening:wing-west-win-8", "OPENING W", "3&#x27;-8&quot;") if "wing-west-win-8" in self.svg("A-601").read_text() else self.cell("opening:front-win-1", "OPENING W", "3&#x27;-8&quot;")
+        self.says("the schedule gives .* opening w 3'-8\"", "A-601")
+        self.cell("opening:wing-rear-window", "STATUS", "existing, stays")
+        self.says("the schedule says W0 is 'existing, stays', the data says 'remove'", "A-601")
+        self.cell("opening:rear-door", "OPENING H", "6&#x27;-0&quot;")
+        self.says("rear-door opening h 6'-0\"", "A-601")
+        self.cell("room:kitchen", "AREA", "999 SF")
+        self.says("the schedule gives Kitchen 999 SF", "A-601")
+        self.cell("room:study", "CEILING", "7&#x27;-0&quot;")
+        self.says("study ceiling 7'-0\"", "A-601")
+
+    def test_a_ceiling_nobody_measured(self):
+        self.edit("A-301", 'data-role="ceiling" data-room="living"', lambda r: r.replace("±", "").replace("estimated", "measured"))
+        self.says("in living is an estimate and doesn't say so", "A-301")
+        self.edit("A-301", 'data-role="ceiling" data-room="dining"', lambda r: re.sub(r">[^<]+<", ">CLG ±8&#x27;-2&quot;<", r))
+        self.says("in dining: the data has 110 in", "A-301")
+
+    def test_areas_and_falls_typed_over(self):
+        self.edit("C-101", 'data-role="lot-area"', lambda r: r.replace("1,392", "2,392"))
+        self.says("the lot is printed", "C-101")
+        self.edit("C-101", 'data-role="footprint"', lambda r: re.sub(r">[\d,]+ SF", ">999 SF", r))
+        self.says("the footprint is printed 999 SF", "C-101")
+        self.edit("A-103", 'data-role="slope"', lambda r: r.replace("±2 IN", "±4 IN"))
+        self.says("no face of the roof falls like that", "A-103")
+
     # ---- scale
     def test_the_wrong_scale_in_words(self):
         self.edit("A-201", 'data-role="scale"', lambda r: r.replace("1/4", "1/8"))
@@ -192,6 +284,24 @@ class Broken(unittest.TestCase):
         doc.saveas(f)
         self.says("A-101: its DXF has no dimension line", files=True)
 
+    def test_a_dxf_whose_dashes_read_as_solid(self):
+        import ezdxf
+        f = self.out / f"{next(l['file'] for l in self.man['sheets'] if l['number'] == 'A-201')}.dxf"
+        doc = ezdxf.readfile(f)
+        doc.header["$PSLTSCALE"] = 1
+        doc.saveas(f)
+        self.says("A-201: its DXF scales dashes twice", files=True)
+
+    def test_a_pdf_without_its_lettering(self):
+        from reportlab.pdfgen import canvas
+        c = canvas.Canvas(str(self.out / self.man["pdf"]), pagesize=(24 * 72, 18 * 72))
+        for _ in self.man["sheets"]:
+            c.setFont("Helvetica-Bold", 12)
+            c.drawString(50, 50, "x")
+            c.showPage()
+        c.save()
+        self.says("doesn't carry its lettering", files=True)
+
     # ---- how sure
     def test_a_wall_left_hollow(self):
         for number in ("A-102", "A-301"):      # white where the cut goes through brick
@@ -206,6 +316,26 @@ class Broken(unittest.TestCase):
             return re.sub(r' d="[^"]+"', f' d="M{d}Z"', r)
         self.edit("D-101", r'class="gone"(?=.*data-v="D-101-2")', shorter)
         self.says("what is hatched to come out", only="D-101")
+
+    def test_demolition_that_leaves_the_old_lintel(self):
+        """The first set hatched the holes in the data and nothing else. The lintel over the old window comes out too."""
+        P, old = self.P, next(o for o in self.P.building("existing").openings if o.tag == "W0")
+        rows = self.svg("D-101").read_text()
+        u0, z0, x0, y0 = map(float, re.search(r'data-view="D-101-2".*?data-origin="([^"]+)"', rows)[1].split())
+        new = next(o for o in P.building("proposed").openings if o.tag == "D2")
+        h = paper.SIZES["ARCH C"][1] * 72
+        def rect(o):
+            us = sorted(-q[0] for q in (o.a, o.b))
+            return "M" + "L".join(f"{x0 + (u - u0) * 1.5:.2f} {h - (y0 + (z - z0) * 1.5):.2f}" for u, z in ((us[0], o.z[0]), (us[1], o.z[0]), (us[1], o.z[1]), (us[0], o.z[1]))) + "Z"
+        self.edit("D-101", r'class="gone"(?=.*data-v="D-101-2")', lambda r: "\n".join(re.sub(r' d="[^"]+"', f' d="{rect(o)}"', r) for o in (old, new)))
+        self.says("what is hatched to come out of wing-rear is wrong", only="D-101")
+
+    def test_work_that_no_drawing_shows(self):
+        for l in self.man["sheets"]:
+            f = self.svg(l["number"])
+            f.write_text(re.sub(r'class="(gone|new-face)"', 'class="rule"', f.read_text()))
+        found = self.says("Porch roof comes out, and no demolition drawing hatches it")
+        self.assertTrue(any("Porch roof is new, and no drawing marks it" in q for q in found), found)
 
     def test_an_estimate_printed_plain(self):
         self.edit("A-101", 'data-role="dim-text".*data-basis="estimated"', lambda r: r.replace(">±", ">"))
@@ -234,9 +364,19 @@ class Broken(unittest.TestCase):
 
     # ---- claims
     def test_claims_it_cannot_make(self):
-        for claim in ("Permit-ready", "Approved for construction", "Sealed by the engineer", "Code compliant"):
+        for claim in ("Permit-ready", "Approved for construction", "Sealed by the engineer", "Code compliant", "Meets the building code", "Issued for construction",
+                      "Permit set", "Engineered beam", "Complies with all applicable codes"):
             self.edit("G-001", 'data-key="SHEET"', lambda r, c=claim: re.sub(r">[^<]+<", f">{c}<", r))
             self.says("claims", "G-001")
+
+    def test_a_survey_nobody_made(self):
+        for claim in ("Boundary per survey", "Surveyed lot line"):
+            self.edit("C-101", 'data-key="SHEET"', lambda r, c=claim: re.sub(r">[^<]+<", f">{c}<", r))
+            self.says("no survey is named", "C-101")
+
+    def test_no_stair_and_no_word_of_it(self):
+        self.edit("G-001", "No stair is recorded", lambda r: r.replace("No stair is recorded", "Two floors"))
+        self.says("no stair joins the floors in the data", "none")
 
     def test_no_contact_details(self):
         for who in ("someone@example.com", "555 010 0199"):

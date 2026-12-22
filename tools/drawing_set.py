@@ -31,7 +31,7 @@ from drawset.compose import Project, build  # noqa: E402
 
 def sources(P: Project) -> list[Path]:
     """Every file a sheet depends on: the sheets file, the data, the GLBs, the project's own sources, this tool."""
-    files = {P.path, P.data, Path(__file__).resolve(), *Path(paper.__file__).resolve().parent.glob("*.py")}
+    files = {P.path, P.data, Path(__file__).resolve(), *Path(paper.__file__).resolve().parent.glob("*.py"), *Path(paper.__file__).resolve().parent.glob("fonts/*.ttf")}
     files -= {f for f in files if f.name == "check.py"}      # a checker isn't an input
     for st in P.states.values():
         files |= {(P.root / g).resolve() for g in st["glbs"]}
@@ -83,13 +83,13 @@ def make(path):
     for s, c in zip(sheets, P.cfg["sheets"]):
         base = f"{s.number}-{slug(s.title)}"
         (out / f"{base}.svg").write_text(paper.svg(s))
-        paper.pdf([s], out / f"{base}.pdf", f"{title} {s.number} {s.title}", f"source {meta['source']}")
+        paper.pdf([s], out / f"{base}.pdf", f"{title} {s.number} {s.title}", f"source {meta['source']}", meta["built"])
         paper.dxf(s, out / f"{base}.dxf", f"{s.number} built {meta['built']} from source {meta['source']}")
         listing.append({"number": s.number, "title": s.title, "kind": c["kind"], "state": s.facts["state"], "size": s.size_name, "file": base, "brief": c.get("brief", ""),
                         "dims": sorted({round(float(it.meta["value"]), 3) for it in s.items if it.meta.get("role") == "dim"}),
                         "views": [{"id": v.id, "title": v.title, "kind": v.kind, "scale": v.scale, "k": v.k,  "box": [round(b, 2) for b in v.box], **v.facts} for v in s.views.values()],
                         "sha256": {e: hashlib.sha256((out / f"{base}.{e}").read_bytes()).hexdigest() for e in ("svg", "pdf", "dxf")}})
-    paper.pdf(sheets, out / f"{name}-drawings.pdf", f"{title}: drawing set", f"source {meta['source']}")
+    paper.pdf(sheets, out / f"{name}-drawings.pdf", f"{title}: drawing set", f"source {meta['source']}", meta["built"])
     (out / "sheets.json").write_text(json.dumps({"title": title, "slug": name, "profile": P.cfg.get("profile", "existing-record"), "built": meta["built"], "source_sha256": meta["source"],
                                                  "pdf": f"{name}-drawings.pdf", "pdf_sha256": hashlib.sha256((out / f"{name}-drawings.pdf").read_bytes()).hexdigest(), "sheets": listing}, indent=1) + "\n")
     (out / "index.html").write_text(index_page(P, listing, meta, name))

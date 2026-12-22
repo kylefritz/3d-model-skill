@@ -40,6 +40,12 @@ def known(source, **more):
     return {**BASIS[source], "source": source, **more}
 
 
+def guessed(source, *fields, why):
+    """A thing whose YAML source is good, but for these fields: build.py worked them out from an allowance or a rule
+    of thumb that is not in the YAML, so they are estimates and are drawn as such."""
+    return known(source, basis_of={f: "estimated" for f in fields}, note=why)
+
+
 def n(v):
     """A tidy number: thousandths of an inch, and no 3.0."""
     r = round(float(v), 3)
@@ -120,11 +126,11 @@ def walls_and_openings(spec, p, doors, door_id, has):
     walls = [
         wall_of("front", "Front wall", front, T, main),
         wall_of("rear-main", "Rear wall, main block", rear_main, T, main),
-        wall_of("wing-west", "Wing, west wall", wing_west, T, wing),
+        wall_of("wing-west", "Wing, left wall", wing_west, T, wing),
         wall_of("wing-rear", "Wing, rear wall", rear, T, wing),
-        box_wall("party-west", "West party wall", 0, T, T, D - T, p["soil"], p["roof"], main, type="party", material="brick"),
-        box_wall("party-east", "East party wall", W - T, W, T, D, p["soil"], p["roof"], main, type="party", material="brick"),
-        box_wall("party-wing", "East party wall, wing", W - T, W, D, p["wy1"] - T, p["soil"], p["wing_roof"], wing, type="party", material="brick"),
+        box_wall("party-west", "Left party wall", 0, T, T, D - T, p["soil"], p["roof"], main, type="party", material="brick"),
+        box_wall("party-east", "Right party wall", W - T, W, T, D, p["soil"], p["roof"], main, type="party", material="brick"),
+        box_wall("party-wing", "Right party wall, wing", W - T, W, D, p["wy1"] - T, p["soil"], p["wing_roof"], wing, type="party", material="brick"),
         box_wall("back-pier", "Pier between dining room and kitchen", p["wx0"], p["wx0"] + T, D - T, D, p["soil"], p["f1"], main, type="partition", material="brick"),
         box_wall("back-wall", "Wall between back bedroom and study", p["wx0"], W - T, D - T, D, p["f1"], p["roof"], main, type="partition", material="brick"),
     ]
@@ -143,13 +149,16 @@ def walls_and_openings(spec, p, doors, door_id, has):
                              ("wing-west", wing_west, wing_west.openings, spec["rear"]["source"]), ("wing-rear", rear, rear.openings[1:], spec["rear"]["source"])):
         for o in sorted(ops, key=lambda o: (o[2], o[0])):
             k += 1
+            if wid == "wing-rear":     # build.rear_wall puts this one in by eye; house.yaml has no line for it
+                src = "estimate"
             openings.append(window_of(f"{wid}-win-{k}", f"W{k}", wid, w, o, src))
     way = spec["wing"]["study_doorway"]
     openings.append({"id": "study-doorway", "tag": "O1", "name": "Doorway to the study", "type": "opening", "wall": "back-wall",
                      "u": [n(way["x"] - p["wx0"]), n(way["x"] + way["width"] - p["wx0"])], "z": [n(p["f1"]), n(p["f1"] + way["height"])], **known("estimate")})
     # the back of the wing: the window that is there, and the door that replaces it
     old = B.rear_opening(spec, p, doors["none"])["mo"]
-    openings.append(window_of("wing-rear-window", "W0", "wing-rear", B.rear_wall(spec, p, old), old, spec["rear"]["source"], name="Window the door replaces", eras=["existing"]))
+    openings.append(window_of("wing-rear-window", "W0", "wing-rear", B.rear_wall(spec, p, old), old, spec["rear"]["source"], name="Window the door replaces", eras=["existing"],
+                              basis_of={"u": "estimated"}, note="Its size is read off the scan; that it is in the middle of the wall is not recorded."))
     door = doors[door_id]
     r = B.rear_opening(spec, p, door)
     wall = B.rear_wall(spec, p, r["mo"])
@@ -158,7 +167,8 @@ def walls_and_openings(spec, p, doors, door_id, has):
     openings.append({"id": "rear-door", "tag": "D2", "name": f"{door['label']} sliding door", "type": "door", "works": "slide", "wall": "wing-rear",
                      "u": [n(u[0]), n(u[1])], "z": [n(u[2]), n(u[3])], "unit": [n(door["unit"]["width"]), n(door["unit"]["height"])],
                      "rough": [n(door["rough_opening"]["width"]), n(door["rough_opening"]["height"])], "url": door["url"],
-                     "shapes": [shape_of(m) for m in pieces(part, "frame", "panel", "glass", "handle")], **known(door["source"]), "eras": ["proposed"]})
+                     "shapes": [shape_of(m) for m in pieces(part, "frame", "panel", "glass", "handle")],
+                     **guessed(door["source"], "u", "head", why="The hole in the brick: the maker's rough opening plus an estimated buck, centred in the wall by choice."), "eras": ["proposed"]})
     return walls, openings
 
 
@@ -173,9 +183,9 @@ def shell_items(spec, p):
     out = [
         item("floor-first", "First floor", "slab", [m for m in slabs if low(m) < 0], main),
         item("floor-second", "Second floor", "slab", [m for m in slabs if 0 <= low(m) < p["f1"]], main),
-        item("ceiling-upper", "Upstairs ceiling", "ceiling", [m for m in slabs if low(m) > p["f1"] + 12], main),
+        item("ceiling-upper", "Upstairs ceiling", "ceiling", [m for m in slabs if low(m) > p["f1"] + 12], "estimate"),   # an inch thick because build.shell says so
         item("roof", "Roof", "roof", pieces(s, "roof"), main),
-        item("coping", "Parapet coping", "roof", pieces(s, "coping"), main),
+        item("coping", "Parapet coping", "roof", pieces(s, "coping"), "estimate"),     # and two inches of coping
         item("cornice", "Cornice", "cornice", pieces(s, "cornice", "bracket"), spec["front"]["source"]),
         item("study-doorway-casing", "Doorway casing", "trim", pieces(s, "doorway-casing"), "estimate"),
         item("landing", "Rear landing and steps", "step", pieces(s, "landing", "landing-step"), site),
@@ -262,12 +272,16 @@ def rooms_of(spec, p, walls):
         for r in spec["rooms"][storey]:
             (x0, x1), (y0, y1) = r["x"], r["y"]
             poly = [xy((x0, y0)), xy((x1, y0)), xy((x1, y1)), xy((x0, y1))]
-            top = ceil[storey] if storey == "first" or r["id"] != "study" else p["wing_roof"] - 1
+            wing = r["y"][1] > p["D"]       # behind the main block: its walls are the wing's, read off the scan
+            top = ceil[storey] if storey == "first" or not wing else p["wing_roof"] - 1
+            src = spec["wing" if wing else "main"]["source"]
+            words = "Between the inside faces of the walls. Edges with no wall are where the furniture divides the space."
             openings = [i for i in range(4) if not has_wall(poly[i], poly[(i + 1) % 4], z[storey] + 48)]
             out.append({"id": r["id"], "name": r["name"], **({"label": r["label"]} if r.get("label") else {}), "storey": storey, "poly": poly,
                         "ceiling": n(top - z[storey]), **({"open": openings} if openings else {}),
                         # the walls are taped or scanned; where one room stops and the next starts is a choice
-                        **known(spec["main"]["source"], note="Between the inside faces of the walls. Edges with no wall are where the furniture divides the space.")})
+                        # and no ceiling was measured: each is a floor or a roof that was, less a thickness that wasn't
+                        **guessed(src, "ceiling", why=words)})
     d, W = spec["porch"]["depth"], p["W"]
     out.append({"id": "porch", "name": "Front porch", "label": "Porch", "storey": "first", "outdoor": True, "floor": n(-spec["porch"]["floor_below_threshold"]),
                 "ceiling": n(spec["porch"]["ceiling"]), "poly": [xy((0, -d)), xy((W, -d)), xy((W, 0)), xy((0, 0))], "open": [0, 1, 3], **known(spec["porch"]["source"])})
@@ -285,8 +299,10 @@ def diagram():
     (old, old_stair), (new, new_stair) = porch_items(spec, p, now, None), porch_items(spec, p, chosen, None)
     fd, T, W = spec["main"]["floor_depth"], p["T"], p["W"]
     storeys = [
-        {"id": "first", "name": "First floor", "short": "1st", "z": 0, "ceiling": n(p["f1"] - fd), "cut": 48, **known(spec["main"]["source"])},
-        {"id": "second", "name": "Second floor", "short": "2nd", "z": n(p["f1"]), "ceiling": n(p["f2"] - 1), "cut": 48, **known(spec["main"]["source"])},
+        {"id": "first", "name": "First floor", "short": "1st", "z": 0, "ceiling": n(p["f1"] - fd), "cut": 48,
+         **guessed(spec["main"]["source"], "ceiling", why="Floor to floor was measured; the floor's own thickness is a stand-in, so the ceiling under it is too.")},
+        {"id": "second", "name": "Second floor", "short": "2nd", "z": n(p["f1"]), "ceiling": n(p["f2"] - 1), "cut": 48,
+         **guessed(spec["main"]["source"], "ceiling", why="The ceiling is drawn an inch below the roof deck, which was measured; the inch was not.")},
     ]
     mid = (p["wx0"] + p["wx1"]) / 2
     return {
@@ -294,7 +310,7 @@ def diagram():
         "about": "A made-up two-storey brick rowhouse. Not a real address.",
         "units": "in",
         "generated": {"by": "model/diagram.py", "source_sha256": fingerprint()},
-        "frame": {"x": "along the front, west to east", "y": "from the front wall toward the yard", "z": "up; first-floor finished floor is 0", "up_bearing": spec["site"]["y_bearing"], "turn": 0},
+        "frame": {"x": "along the front, left to right as seen from the street", "y": "from the front wall toward the yard", "z": "up; first-floor finished floor is 0", "up_bearing": spec["site"]["y_bearing"], "turn": 0},
         "eras": [{"id": "existing", "name": "Existing"}, {"id": "proposed", "name": "Proposed"}], "era": "proposed",
         "storeys": storeys,
         "rooms": rooms_of(spec, p, walls),
@@ -303,7 +319,7 @@ def diagram():
         "stairs": by_era([old_stair], [new_stair]),
         "items": [*shell_items(spec, p), *by_era(old, new), *furniture(spec, {s["id"]: s["z"] for s in storeys})],
         "sides": [{"id": "front", "name": "Front", "look": [0, 1]}, {"id": "rear", "name": "Rear", "look": [0, -1]},
-                  {"id": "west", "name": "West side", "look": [1, 0]}, {"id": "east", "name": "East side", "look": [-1, 0]}],
+                  {"id": "west", "name": "Left side", "look": [1, 0]}, {"id": "east", "name": "Right side", "look": [-1, 0]}],   # as seen from the street: the front faces 120 degrees, so no side faces west or east
         "cuts": [{"id": "A", "name": "Front to back", "line": [[n(mid), -132], [n(mid), n(p["wy1"] + 96)]], "look": "left"},
                  {"id": "B", "name": "Across the living room", "line": [[-12, 100], [n(W + 12), 100]], "look": "left"}],
         "notes": ["Furniture and fixtures are made up to show the diagrams; the 3D model doesn't draw them yet.",

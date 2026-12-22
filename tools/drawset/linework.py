@@ -38,11 +38,17 @@ PROFILE, STEP = 24.0, 1.0   # inches of drop behind an edge
 
 
 GUESS = "~est"         # put after a material's name on the pieces the data calls estimated
+ONLY = "~only"         # and on the pieces that are in this state of the model and not in the one it is compared with
+
+
+def base(name):
+    """The material itself, without what is known about the piece: `concrete~est~only` is `concrete`."""
+    return name.partition("~")[0]
 
 
 def match(name, patterns):
-    """Does a material match? A piece marked as estimated is still its material: `concrete~est` is `concrete`."""
-    return any(fnmatch.fnmatchcase(n, p) for n in {name, name.removesuffix(GUESS)} for p in patterns or ())
+    """Does a material match? A piece marked as estimated or changed is still its material."""
+    return any(fnmatch.fnmatchcase(n, p) for n in {name, name.removesuffix(ONLY), base(name)} for p in patterns or ())
 
 
 @dataclass
@@ -91,9 +97,8 @@ class Model:
         out[rows[n % 2 == 1, 0]] = False
         return out
 
-    def guessed(self, boxes, tol=0.6):
-        """The same model with every piece that lies inside one of these boxes marked as an estimate, so a
-        concrete landing nobody measured isn't drawn like the concrete wall somebody did."""
+    def within(self, boxes, tol=0.6):
+        """Per piece: does it lie inside one of these boxes?"""
         n = self.part.max() + 1
         lo, hi = np.full((n, 3), np.inf), np.full((n, 3), -np.inf)
         np.minimum.at(lo, self.part, self.tri.min(1))
@@ -103,8 +108,33 @@ class Model:
         for a, b in boxes:
             a, b = np.array(a), np.array(b)
             hit |= (lo >= a - tol).all(1) & (hi <= b + tol).all(1) & solid
-        mark = hit[self.part]
+        return hit
+
+    def guessed(self, boxes, tol=0.6):
+        """The same model with every piece that lies inside one of these boxes marked as an estimate, so a
+        concrete landing nobody measured isn't drawn like the concrete wall somebody did."""
+        mark = self.within(boxes, tol)[self.part]
         return Model(self.tri, np.where(mark, self.mat + len(self.names), self.mat), self.part, [*self.names, *(q + GUESS for q in self.names)])
+
+    def twins(self, other):
+        """Per piece: does the other model have the same solid, in the same material and place?"""
+        def shapes(m):
+            v = np.round(m.tri.reshape(len(m.tri), -1), 1) + 0.0
+            order = np.lexsort([*v.T, m.part])
+            cuts = np.where(np.diff(m.part[order]))[0] + 1
+            return {int(m.part[k[0]]): (base(m.names[m.mat[k[0]]]), v[k].tobytes()) for k in np.split(order, cuts) if len(k)}
+        there = set(shapes(other).values())
+        out = np.zeros(self.part.max() + 1, bool)
+        for part, key in shapes(self).items():
+            out[part] = key in there
+        return out
+
+    def against(self, other, skip=(), changed=()):
+        """The same model with every piece the other one doesn't have marked. `skip`: materials left alone,
+        because a wall is cut into other pieces round a new opening and most of it is the same wall. `changed`: boxes
+        round what the data says changes, so a fascia goes with its roof though the next roof has one just like it."""
+        same = ~self.within(changed)[self.part] & self.twins(other)[self.part] | np.array([match(n, skip) for n in self.names])[self.mat]
+        return Model(self.tri, np.where(same, self.mat, self.mat + len(self.names)), self.part, [*self.names, *(q + ONLY for q in self.names)])
 
     def only(self, show=None, hide=None):
         ok = np.array([(not show or match(n, show)) and not match(n, hide) for n in self.names])

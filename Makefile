@@ -15,7 +15,7 @@ diagram-data: build ## site/data/diagram.json: the house as data, rooms, walls, 
 sheets: drawings diagram-data ## site/drawings/set: the drawing set, cover to schedules, SVG, PDF and DXF (docs/drawings.md)
 	uv run tools/drawing_set.py model/sheets.yaml
 
-test-sheets: sheets ## the drawing set's check, then the check checked: break a copy thirty ways
+test-sheets: sheets ## the drawing set's check, then the check checked: break a copy fifty ways
 	uv run tools/drawing_set.py model/sheets.yaml --check
 	uv run tools/test_drawing_set.py
 

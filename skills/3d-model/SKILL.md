@@ -444,9 +444,10 @@ The lessons behind the controls, for when you change them:
 - **Walk starts where you are.** Keep the camera and its look, and level only the roll.
   Leaving Walk keeps your position and look, orbiting a point 3 m ahead; it never flies
   back to the view before walking.
-- **One view per room, and a front-door start.** Every room gets an eye-level inside view
+- **One view per room, and an overview start.** Every room gets an eye-level inside view
   computed from its polygon (with a per-room override; render each, since the default
-  fails in small rooms), and an empty link opens on foot at the main entrance. Details in
+  fails in small rooms), and an empty link opens on an outside overview, never on
+  foot; pressing Walk from there starts at the main entrance. Details in
   `docs/viewer.md`, "Floors and inside views".
 - **Look** is a YXZ Euler, pitch clamped to ±1.5. Track `clientX/Y` yourself, because iOS
   leaves `movementX` at 0 for touches. Look follows only the pointer that started it.

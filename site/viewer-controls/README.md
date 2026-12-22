@@ -64,7 +64,7 @@ const controls = mountControls({
 controls.update(dt);
 // going to a view: controls.flyTo(eye, target); controls.fov.apply();
 // the link: Object.assign(params, controls.fov.params()); on load: controls.fov.read(query)
-// a first visit: if (firstVisit) controls.walk.start({eye, target, floor})
+// a first visit opens on a view, never on foot; hooks.startAt says where Walk goes from there
 panel.append(controls.fov.element);      // the lens control, where the site likes
 ```
 

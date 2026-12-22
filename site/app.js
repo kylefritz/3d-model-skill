@@ -10,7 +10,8 @@ import {mountMinimap} from './minimap/minimap.js';
 import {mountPhotos} from './photos/photos.js';
 
 const $ = id => document.getElementById(id);
-const firstVisit = emptyLink();   // read before anything writes the link: a first visit starts at the entrance
+const firstVisit = emptyLink();   // read before anything writes the link: a first visit opens on the first view, never on foot
+let opening = null;               // where the camera stood on a first visit: Walk from there starts at the entrance
 let controls = null;              // the shared keys, walk, view angle and zoom guard (viewer-controls/)
 let refs = null;                  // reference photos over the model (photos/)
 
@@ -773,6 +774,8 @@ controls = mountControls({
     baseFov: () => refs?.standing() ? {fov: refs.fov(), fitted: true} : {fov: views[selected]?.fov, inside: views[selected]?.inside},
     blocked: () => noting || !!touring,   // commenting or touring: keys and taps belong to them
     reset: () => showView(selected),
+    // Walk from the opening view starts at the entrance (the contract says where, and on which floor)
+    startAt: () => (opening && camera.position.distanceTo(opening) < 0.05 ? contract.entrance : null),
     nextState: () => setState(state === 'existing' ? 'proposed' : 'existing'),
     // This example's sun clock is solar hour and month: a day is coarser than its month slider,
     // so , and . step a month here. A site with a real date steps days.
@@ -1158,8 +1161,7 @@ renderer.setAnimationLoop(time => {
   root.add(shell);
   await applySlots();
   viewFromQuery(q);
-  // A first visit starts on foot at the entrance, walking in (the contract says where, and on which floor).
-  if (firstVisit && contract.entrance) controls.walk.start(contract.entrance);
+  if (firstVisit) opening = camera.position.clone();
   mountMap();
   await photoFromQuery(q);
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)

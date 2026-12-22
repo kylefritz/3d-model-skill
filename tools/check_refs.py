@@ -138,6 +138,10 @@ with tempfile.TemporaryDirectory() as tmp:
         "private": True,
         "photos": [{"id": "attic", "file": "shots/attic.jpg", **base},
                    {"id": "yard", "file": "shots/yard.jpg", "fit_px": 9, **base}]}))
+    # the private photo solved again elsewhere, unmarked: a tighter fit, and another id
+    (root / "model/refs/c.yaml").write_text(yaml.safe_dump([
+        {"id": "bath", "file": "shots/bath.jpg", "fit_px": 1, **base},
+        {"id": "upstairs", "file": "shots/bath.jpg", **base}]))
     kw = dict(refs=root / "model/refs", root=root, out_dir=root / "site/refs")
     got, notes = refs.photos(**kw)
     ids = [p["id"] for p in got]
@@ -154,8 +158,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check(abs(wide["vfov"] - 2 * math.degrees(math.atan(0.5))) < 0.01 and wide["weak"] and wide["note"], "fpx on its own width gives the angle; weak and its note reach the viewer")
     check(yard["img"] == "refs/yard.jpg" and yard["thumb"] == "refs/yard_t.jpg" and yard["part"] == "a", "paths are relative to the site, and the part is the refs file")
     got, notes = refs.photos(private=True, **kw)
-    check([p["id"] for p in got] == ["yard", "bath", "wide", "attic"], "asked for, private photos are listed")
-    check([p["id"] for p in got if p.get("private")] == ["bath", "attic"], "and marked private, whether the photo or its whole file says so")
+    check([p["id"] for p in got] == ["yard", "bath", "wide", "attic", "upstairs"], "asked for, private photos are listed")
+    check([p["id"] for p in got if p.get("private")] == ["bath", "attic", "upstairs"], "and marked private, whether the photo or its whole file says so, in every file that lists it")
     check(got[0]["fit_px"] == 4 and any("in both" in n for n in notes), "a photo solved in two files keeps the tighter fit")
     check(any("PRIVATE" in n and "sign-in" in n for n in notes), "a build with private photos says to serve it only behind sign-in")
     got, _ = refs.photos(**kw)

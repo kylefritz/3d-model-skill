@@ -137,7 +137,7 @@ export function mountDiagrams(o) {
     live.textContent = ''; live.textContent = text;
     if (quiet) return;
     if (say) return say(text);
-    const a = root.getBoundingClientRect(), b = stage.getBoundingClientRect(); toast.style.bottom = `${Math.max(8, a.bottom - b.bottom + (wide && !toolbar.hidden ? 64 : 10))}px`;   // the foot of the drawing: clear of its title and of the buttons
+    const a = root.getBoundingClientRect(), b = stage.getBoundingClientRect(); toast.style.left = `${b.left - a.left + b.width / 2}px`; toast.style.bottom = `${Math.max(8, a.bottom - b.bottom + (wide && !toolbar.hidden ? 64 : 10))}px`;   // the foot of the drawing: clear of its title and of the buttons
     toast.textContent = text; toast.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { toast.hidden = true; }, 3200);
   }
   function blank(text, ...actions) { note.replaceChildren(h('p', {}, text), ...actions); note.hidden = false; }

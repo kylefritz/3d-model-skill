@@ -78,7 +78,7 @@ function titleBlock(drawing, o, plan, W, sheet) {
     out.push(words(x + 26, yy, clip(l.text, 8.5, cw - 28), 8.5));
   });
   // what is missing, and what this is not
-  const hid = leftOut(drawing, o.layers), notes = [plan.dropped ? `${plan.dropped} ${plan.dropped === 1 ? 'dimension has' : 'dimensions have'} no room at this scale.` : '', hid ? `${hid} estimated ${hid === 1 ? 'part is' : 'parts are'} hidden.` : '', ...(drawing.notes || [])].filter(Boolean).join(' ');
+  const hid = leftOut(drawing, o.layers), notes = [plan.dropped ? `${plan.dropped} ${plan.dropped === 1 ? 'dimension has' : 'dimensions have'} no room at this scale.` : '', hid ? `${hid} estimated ${hid === 1 ? 'part is' : 'parts are'} hidden.` : '', ...(drawing.notes || [])].filter(Boolean).map(t => /[.!?]$/.test(t) ? t : `${t}.`).join(' ');
   if (notes) wrap(notes, 8, wide, 2).forEach((l, i) => out.push(words(M, Y - 69 - i * 10, l, 8, {color: 'est'})));
   out.push(words(M, M, DISCLAIMER, 8));
   const url = /^https?:\/\//i.test(o.url || '') ? o.url : null, left = wide - textWidth(DISCLAIMER, 8) - 16;

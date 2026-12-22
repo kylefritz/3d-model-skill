@@ -103,6 +103,8 @@ thing is off the photo, and where it is off the points.
 `from_pose()` and `colmap_pose()` in `tools/solve_camera.py` do these, and `check_refs.py` puts
 200 random poses through both and through a hand-worked camera: the same pixel every time. ARKit's
 matrices are stored by column, so one read by row comes out transposed; `from_pose()` refuses it.
+One it can't catch: a transposed pose with the camera at the world's origin, usually a scan's first
+frame, is still a valid rotation. Test on a later frame.
 The image is in the sensor's orientation (landscape). Turn a portrait picture upright and you must
 turn its intrinsics and its pose with it. Nerfstudio's own world is Z up and some exporters turn it
 for you, so find which way is down in the points before you apply the first row.
@@ -129,10 +131,10 @@ Still measure `fit_px`, against a few known corners in each picture: the pose dr
 and the viewer's camera has the lens dead center while `cx`, `cy` are some pixels off. Pick one
 sharp keyframe per wall, not all 300, and leave out any with people in it.
 
-**COLMAP with known poses still has to triangulate.** The poses go in as a model with an empty
+**With known poses, have COLMAP triangulate first.** The poses go in as a model with an empty
 `points3D.txt`, with image ids that match the database; then features, matches and
-`point_triangulator`, and only then dense stereo, which uses those points to choose neighbors and
-depth ranges ([COLMAP's FAQ](https://colmap.github.io/faq.html)). It gives you more points, not a
+`point_triangulator`, and then dense stereo, which uses those points to choose neighbors and
+depth ranges. You can skip the points, but then you set each image's neighbors and depth range by hand ([COLMAP's FAQ](https://colmap.github.io/faq.html)). It gives you more points, not a
 new scale: the scale is the phone's.
 
 **Without LiDAR**, a phone still tracks its own motion in meters, but nothing checks that scale.

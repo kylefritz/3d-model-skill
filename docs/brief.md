@@ -42,7 +42,7 @@ deliverables:
   - kit/example-house-agent-kit.zip: the data and the model for someone else's agent
 frame:
   origin: outside face of the front wall, west party line, first-floor finished floor. Never moves.
-  axes: x east along the front, y from the front wall to the yard, z up
+  axes: x project east along the front, y from the front wall to the yard, z up
   north: +y has a compass bearing of 300 degrees
 units: feet and inches in the YAML, inches in the generator, meters in the GLB. Two conversions.
 evidence:      # best first; the newer of two equals wins

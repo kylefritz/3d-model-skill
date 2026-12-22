@@ -77,9 +77,10 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3. No other installs.
 
 ```
 $ make check
-wrote 73 GLBs, 11.83 MB, 139248 faces
+wrote 73 GLBs, 12.40 MB, 143724 faces
 wrote 15 drawing sets to site/drawings/
-ok: 73 GLBs, first load 0.70 MB, all 11.83 MB
+ok: 73 GLBs, first load 0.68 MB, all 12.40 MB
+ok   31983 solids in 23 scenes, 476 motion poses: 0 failing
 $ make serve            # http://localhost:8000
 $ make look ROUND=1     # every side, floor, room and photo, tiled into sheets to read and record
 $ make test-viewer      # drives it on an emulated iPhone
@@ -107,7 +108,8 @@ Start with a page that says what the model is for and how close it has to be:
    one origin. Also covers apps that log camera poses, and what's new: Gaussian splats, VGGT,
    MASt3R, scan-to-floor-plan.
 2. **[Model](docs/model.md):** numbers in `model/house.yaml` with sources, generators in
-   `model/build.py`, checks in `model/check.py`. Then
+   `model/build.py`, checks in `model/check.py`, and
+   **[a geometry check](docs/geometry-check.md)** that no part overlaps, floats or hits another. Then
    **[look](docs/look.md)**: two rounds at least of reading the same standard set of pictures,
    with every defect written down and closed. Checks don't see everything.
 3. **[Parameters](docs/parameters.md):** the trick. One contract (`controls.json`) that the

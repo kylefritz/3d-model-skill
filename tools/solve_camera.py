@@ -78,7 +78,8 @@ def from_pose(c2w, to_model=Y_UP_TO_Z_UP):
 
     c2w: 4x4 camera to world, OpenGL camera (an ARKit pose, or a frame's transform_matrix).
     to_model: 4x4 from the capture's world to the model's frame: Y_UP_TO_Z_UP @ the transform
-    tools/register_scan.py wrote, which goes from the raw scan to the GLB, both Y up. Rigid only: a scale would hide a scale error."""
+    tools/register_scan.py wrote, which goes from the raw scan to the GLB, both Y up. Rigid only: a scale would hide a scale error.
+    A transposed pose is refused by its translation, so one taken at the world's origin gets through: test a later frame."""
     m = np.asarray(to_model, float) @ np.asarray(c2w, float).reshape(4, 4)
     if not np.allclose(m[3], [0, 0, 0, 1]) or not np.allclose(m[:3, :3].T @ m[:3, :3], np.eye(3), atol=1e-3) or np.linalg.det(m[:3, :3]) < 0:
         raise ValueError("not a rigid, right-handed pose: check for a transposed matrix or a scale")

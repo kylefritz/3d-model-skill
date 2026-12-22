@@ -12,15 +12,17 @@ four claddings, eight paints, porch colors and sliders, three real sliding doors
 construction drawings for each, and two animated tours.
 
 ```
-capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
+brief -> capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
   -> model/build.py -> site/ (house.glb, options/*.glb, controls.json)
   -> model/drawings.py -> site/drawings/ (sheets, cut list, buy list, PDFs)
-  -> model/check.py -> publish (GitHub Pages or Cloudflare)
+  -> make check (numbers, drawings, and make geometry: do the parts fit)
+  -> make look, read, fix, look again -> publish (GitHub Pages or Cloudflare)
 ```
 
 Read the doc for the step you're on: `docs/capture.md`, `docs/model.md`, `docs/viewer.md`,
 `docs/parameters.md`, `docs/geometry-check.md`, `docs/look.md`, `docs/drawings.md`,
 `docs/publish.md`, `docs/comments.md`, `docs/minimap.md`, `docs/photos.md`, `docs/handoff.md`.
+`docs/brief.md` comes before any of them.
 
 ## Before you start: the brief
 
@@ -59,7 +61,7 @@ axes (ARKit and Nerfstudio are OpenGL cameras in a Y-up world, COLMAP isn't) and
 (`from_pose()` in `tools/solve_camera.py`) are in `docs/capture.md`, "An app that logs its poses".
 
 Without LiDAR: photos plus COLMAP or VGGT get shape but not trustworthy scale. Tape one length of
-3 m or more that the capture sees end to end. Known poses still need COLMAP to triangulate.
+3 m or more that the capture sees end to end. With known poses, triangulate before dense stereo.
 
 ## 2. Register
 
@@ -160,14 +162,14 @@ fixed or goes in the ledger with a reason: `intended` (a lintel set into brick) 
 first record lists sixteen defects, made with every check passing. Details in `docs/look.md`.
 
 1. `make serve`, `make look ROUND=1`: four corners, front, back, top, a cut per floor, dusk, every room,
-   every reference photo's camera, a phone. Tiled in `out/look/round-1/`. It fails by itself on
-   a cropped subject or a black frame; everything else is yours to see.
+   every reference photo's camera, a phone. Tiled in `out/look/round-1/`. It fails by itself on a
+   cropped or black subject, a blocked room view, or a file that didn't load; the rest is yours to see.
 2. **Read every sheet** against the list of common misses: cropped subject, floating part, missing
    support, faceted curve, black interior, z-fighting stripes, inside-out face, part through a wall or
    ceiling, door that can't open, roof past the ceiling, unlit night view, mirrored or buried
    lettering, stand-in that reads cheap. Zoom in on what a tile can't settle.
 3. Record each defect in `model/looks/<date>-<slug>.yaml`: name, where, round, and the fix, or
-   `estimate, not fixed` and why. Fix, rebuild, `make look ROUND=2`, read it all again. A round that finds
+   `estimate, not fixed` and why, or `handed on` with the issue or pull request. Fix, rebuild, `make look ROUND=2`, read it all again. A round that finds
    nothing says what was looked at. `make check` fails while anything is open.
 4. Put the sheets in the pull request. Never one with a private photo in it.
 
@@ -469,47 +471,9 @@ is that plus the camera's turn from +Y, and the needle is rotated by minus the b
   from a map and check it against a dated photo's shadows. Only a model drawn with +Y to
   true north has `y_bearing: 0`.
 
-The lessons behind the controls, for when you change them:
-
-- **Orbit** with `rotateSpeed` 0.45 and `dampingFactor` 0.1, so a swipe doesn't spin the
-  house. Double-tap flies to the spot at half the distance (clamped 3 to 12 m) over 0.6 s.
-- **Walk starts where you are.** Keep the camera and its look, and level only the roll.
-  Leaving Walk keeps your position and look, orbiting a point 3 m ahead; it never flies
-  back to the view before walking.
-- **One view per room, and a front-door start.** Every room gets an eye-level inside view
-  computed from its polygon (with a per-room override; render each, since the default
-  fails in small rooms), and an empty link opens on foot at the main entrance. Details in
-  `docs/viewer.md`, "Floors and inside views".
-- **Look** is a YXZ Euler, pitch clamped to ±1.5. Track `clientX/Y` yourself, because iOS
-  leaves `movementX` at 0 for touches. Look follows only the pointer that started it.
-- **Stay level:** flatten the facing vector, and divide by `max(1, hypot(x, y))` so
-  diagonals aren't faster.
-- **Joystick** only on `(pointer: coarse)`: a 128 px disc and 48 px rim, analogue, with pointer capture.
-- **Hold to speed up:** 1.5 m/s for 1.2 s, then a smoothstep to 3x over 2.5 s.
-- **Double-tap** is your own detector (iOS sends no `dblclick`): 350 ms, 30 px, one finger.
-  Skip glass. In Walk, a floor stands you on it at 1.6 m and a wall stops you 0.6 m short.
-- **Touch hygiene:** `touch-action: none` while walking. Clear keys on `blur`.
-- **Walk collisions:** test walls against front faces only, and ignore anything the walker
-  starts inside (the first hit is a back face), or a start inside a chair can't move. Find
-  the floor with a down ray from knee height, throttled to about every 90 ms, and climb
-  steps up to about 0.35 m. Leave doors out of the wall test so doorways are open, and
-  ignore roofs and trees. Big ground meshes go on a grid lookup, not a raycast.
-- **Zoom acts on the model, never the page:** cancel Ctrl-wheel everywhere and hand it to
-  the canvas, cancel Safari's `gesture*` events, make Ctrl/⌘ ± dolly the camera, and set
-  `user-scalable=no` and `touch-action: pan-x pan-y` on the page (`docs/viewer.md`).
-- **Trees never block the model.** Draw them in leaf; fade or cut whole any tree between
-  the camera and the orbit target or near the camera (per-tree base attribute, decided in
-  the vertex shader). Hide them in the colour pass only, never the shadow pass
-  (`customDepthMaterial` without the cut), so sun studies stay right.
-- **Nothing over the middle:** the comment panel docks right on a desktop and is a short
-  bottom sheet on a phone. Interior doors can be left out or drawn semi-transparent when
-  they only block the view; exterior doors stay solid. Floor views clip under that floor's
-  ceiling, never through the windows (`docs/viewer.md`, "Floors and inside views").
-- Portrait phones need a wider vertical FOV (72 vs 50; 95 in a view marked `inside`, so it
-  widens instead of backing out through a wall). Lenses are full-frame focal lengths matched
-  across the screen's diagonal. On a desktop, `setViewOffset` centers the picture beside the panel.
-- Test in a browser, not by reading code. Headless renders under 20 fps, so test that speed
-  rises over a hold rather than the absolute speed.
+Before you change how the viewer moves (orbit, Walk, the joystick, double-tap, zoom, trees in the
+way), read `docs/viewer.md`, "The lessons behind the controls". Each one is a thing that went wrong
+on a real phone.
 
 ## Gotchas
 

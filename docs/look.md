@@ -29,14 +29,24 @@ ones:
 | phone | the page itself on a phone, panels and all |
 
 Sheets are at most 1568 px, six tiles each, every tile labelled with its name. The tool exits 1 on
-what a script can see: the subject less than 8% from an edge of the frame (it aims for 10%,
-measured by projecting the model's own vertices), a frame that's nearly black or all one color, an
-error on the page, and it names reference photos it couldn't shoot. Green means the pictures are
-worth reading, no more.
+what a script can see:
+
+- the subject less than 8% from an edge of the frame (it aims for 10%, measured by projecting the
+  model's own vertices)
+- a subject that's nearly black, counted on its own pixels, so a bright sky can't hide it; a frame
+  that's all one color
+- a room shot with something right in front of the camera
+- a file the page couldn't load, or an error in its console. The viewer carries on without a porch
+  that didn't download, and the picture looks fine to anyone who doesn't know there's a porch
+- a reference photo it couldn't shoot, or an `ONLY` name that isn't a shot
+
+Green means the pictures are worth reading, no more.
 
 The subject is everything except ground, streets, fences and neighbors. A material worn by both,
 like concrete, counts within 2.5 m of the house. `--context`, `--mixed` and `--hide` change the
-lists. Another viewer needs `window.viewer` with `THREE, scene, camera, renderer, root, contract`,
+lists. **They decide what "cropped" means**: a part listed as scenery can be cut off and nothing
+fails. The tool prints the scenery each round cuts near the house; if a name there is part of the
+house, take it off the list. Another viewer needs `window.viewer` with `THREE, scene, camera, renderer, root, contract`,
 and `display`, `applyLight`, `setState` for dusk and for the photos' era.
 
 **The sheets go in the pull request.** Sheets with private photos never do: those are only shot
@@ -87,18 +97,22 @@ defects:
 ```
 
 - **At least two rounds.** The first and the last cover the whole set; one in between may re-shoot
-  only what changed.
+  only what changed. The round that shows a fix has to have shot that view.
 - **A round that finds nothing says what was looked at.** "Fine" isn't an answer.
 - **Three rounds on one surface, then stop** and call it an estimate, with the reason. Tuning a
   measured wall until it looks right is the failure to avoid.
-- **Nothing stays open.** Fix it, hand it to someone by name, or say why it stays.
+- **Nothing stays open.** Fix it, hand it on with `to:` and the issue or pull request that has it
+  (`"#12"` or a link; "later" is refused), or say why it stays.
+- **No defects is an answer you give**: `defects: []`. A record without the key fails.
 - **Write down the ones you missed, too.** If round 2 finds what round 1 should have, say so.
 
 `make check` reads the records: rounds, coverage (the newest one against the model as built, so a
-new room is a room nobody has looked at), and every defect closed or explained. It says when the
+new room is a room nobody has looked at), and every defect closed or explained. It refuses a
+round whose words are the last round's, and it says when the
 model has changed since the last round. It can't tell whether anyone looked. A filled form proves
 nothing; the sheets in the pull request are what a reviewer goes by.
 
 The example's own record is
 [2026-12-22-example-house.yaml](../model/looks/2026-12-22-example-house.yaml). Every check was
-green when it was made, and it lists sixteen defects.
+green when it was started, and it lists sixteen defects. Rounds 1 to 3 found them; round 4 shows
+the last ten fixed.

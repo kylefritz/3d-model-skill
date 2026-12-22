@@ -170,6 +170,50 @@ only behind sign-in) are in [photos.md](photos.md).
 - **Proposed models load on first use.** Existing / Proposed fetches the proposed GLBs only
   the first time someone presses Proposed.
 
+## The lessons behind the controls
+
+For when you change them:
+
+- **Orbit** with `rotateSpeed` 0.45 and `dampingFactor` 0.1, so a swipe doesn't spin the
+  house. Double-tap flies to the spot at half the distance (clamped 3 to 12 m) over 0.6 s.
+- **Walk starts where you are.** Keep the camera and its look, and level only the roll.
+  Leaving Walk keeps your position and look, orbiting a point 3 m ahead; it never flies
+  back to the view before walking.
+- **One view per room, and a front-door start.** Every room gets an eye-level inside view
+  computed from its polygon (with a per-room override; render each, since the default
+  fails in small rooms), and an empty link opens on foot at the main entrance. See "Floors and
+  inside views" above.
+- **Look** is a YXZ Euler, pitch clamped to ±1.5. Track `clientX/Y` yourself, because iOS
+  leaves `movementX` at 0 for touches. Look follows only the pointer that started it.
+- **Stay level:** flatten the facing vector, and divide by `max(1, hypot(x, y))` so
+  diagonals aren't faster.
+- **Joystick** only on `(pointer: coarse)`: a 128 px disc and 48 px rim, analogue, with pointer capture.
+- **Hold to speed up:** 1.5 m/s for 1.2 s, then a smoothstep to 3x over 2.5 s.
+- **Double-tap** is your own detector (iOS sends no `dblclick`): 350 ms, 30 px, one finger.
+  Skip glass. In Walk, a floor stands you on it at 1.6 m and a wall stops you 0.6 m short.
+- **Touch hygiene:** `touch-action: none` while walking. Clear keys on `blur`.
+- **Walk collisions:** test walls against front faces only, and ignore anything the walker
+  starts inside (the first hit is a back face), or a start inside a chair can't move. Find
+  the floor with a down ray from knee height, throttled to about every 90 ms, and climb
+  steps up to about 0.35 m. Leave doors out of the wall test so doorways are open, and
+  ignore roofs and trees. Big ground meshes go on a grid lookup, not a raycast.
+- **Zoom acts on the model, never the page:** cancel Ctrl-wheel everywhere and hand it to
+  the canvas, cancel Safari's `gesture*` events, make Ctrl/⌘ ± dolly the camera, and set
+  `user-scalable=no` and `touch-action: pan-x pan-y` on the page.
+- **Trees never block the model.** Draw them in leaf; fade or cut whole any tree between
+  the camera and the orbit target or near the camera (per-tree base attribute, decided in
+  the vertex shader). Hide them in the colour pass only, never the shadow pass
+  (`customDepthMaterial` without the cut), so sun studies stay right.
+- **Nothing over the middle:** the comment panel docks right on a desktop and is a short
+  bottom sheet on a phone. Interior doors can be left out or drawn semi-transparent when
+  they only block the view; exterior doors stay solid. Floor views clip under that floor's
+  ceiling, never through the windows.
+- Portrait phones need a wider vertical FOV (72 vs 50; 95 in a view marked `inside`, so it
+  widens instead of backing out through a wall). Lenses are full-frame focal lengths matched
+  across the screen's diagonal. On a desktop, `setViewOffset` centers the picture beside the panel.
+- Test in a browser, not by reading code. Headless renders under 20 fps, so test that speed
+  rises over a hold rather than the absolute speed.
+
 ## Gotchas we hit
 
 - **No normals, no shadows.** Without normals in the GLB, three flat-shades the faces

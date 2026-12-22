@@ -4,15 +4,17 @@
 # ///
 """Use the diagrams page (site/diagrams) the way a person would, with a thumb and with a keyboard.
 
-    uv run tools/check_diagrams.py http://localhost:8000/ [--shots DIR] [--only phone|desktop|panel]
+    uv run tools/check_diagrams.py http://localhost:8000/ [--shots DIR] [--only phone|desktop|panel|viewer]
 
 Phone (emulated iPhone 13, real touch events): tap a room, look at a wall, drag a cut, flip, layers,
 the whole floor, the outside, put a dimension on with a thumb, move it, remove it, open the link in a
 fresh browser. Desktop: the same by mouse, then with keys only; four downloads; a broken link and a
 missing file. Panel: mounted inside another page, opened on the room somebody stands in.
+Viewer: the 2D diagrams button in the 3D viewer, on a desktop and a phone.
 Sizes are compared with site/data/diagram.json, never with numbers typed in here.
 """
 
+import html
 import json
 import re
 import sys
@@ -24,10 +26,19 @@ from playwright.sync_api import sync_playwright
 failures = []
 
 
+class Stop(Exception):
+    pass
+
+
+stop_at_first = False     # tools/test_check_diagrams.py: one failure is what a broken page has to give
+
+
 def check(ok, msg):
     print(("ok   " if ok else "FAIL ") + msg, flush=True)
     if not ok:
         failures.append(msg)
+        if stop_at_first:
+            raise Stop(msg)
     return ok
 
 
@@ -130,6 +141,16 @@ def readable(pg, what):
     pg.ok(not small, f"{what}: every text is readable and whole {small[:3]}")
 
 
+def marked(pg):
+    """An estimate looks different twice over, on the drawing and in the legend: dashed, and a ± on its number."""
+    d = pg.p.evaluate("""() => { const d = diagrams.drawing(), e = b => b === 'estimated' || b === 'unknown', sizes = d.chains.filter(c => c.layer === 'dims-rooms');
+      return {some: sizes.some(c => c.stops.some(s => e(s.basis))), sure: sizes.some(c => c.stops.every(s => !e(s.basis))), legend: document.querySelector('.dg-legend').textContent,
+        dashed: !!document.querySelector('.dg-host svg [stroke-dasharray]'), texts: [...document.querySelectorAll('.dg-host svg text')].map(t => t.textContent).filter(t => /\\d'-/.test(t))}; }""")
+    pg.ok(d["some"] and d["sure"], "this plan has both kinds of number to show")
+    pg.ok(any(t.startswith("±") for t in d["texts"]) and any(not t.startswith("±") for t in d["texts"]) and d["dashed"] and "Estimated" in d["legend"] and "Measured" in d["legend"],
+          f"measured and estimated look different and the legend says so {d['texts'][:4]}")
+
+
 def drag_cut(pg, dx, dy):
     """Drag the cut on the little plan from beside its middle."""
     k = pg.p.locator(".dg-knob").bounding_box()
@@ -186,6 +207,7 @@ def phone(p, browser, base, data, shots):
     pg.shot("floor")
     readable(pg, "floor plan")
     sideways(pg)
+    marked(pg)
 
     pg.p.touchscreen.tap(*pg.at((x0 + x1) / 2, (y0 + y1) / 2 + 30))
     pg.settle()
@@ -264,6 +286,10 @@ def phone(p, browser, base, data, shots):
     pg.ok(pg.view()["kind"] == "side", f"Outside is a side of the house ({pg.title()})")
     readable(pg, "side")
     pg.shot("outside")
+    pg.press("Bird's eye")
+    pg.ok(pg.view()["kind"] == "above" and "v=above" in pg.p.url, f"Outside from overhead ({pg.title()})")
+    readable(pg, "roof and site")
+    pg.shot("above")
 
     # a dimension with a thumb: tap a corner, tap the other, drag the line, done
     pg.p.goto("about:blank")
@@ -339,7 +365,7 @@ def desktop(p, browser, base, data, shots):
 
     # keys only
     page.locator(".dg-stage").focus()
-    keys = [("2", lambda v: v["storey"] == data["storeys"][1]["id"]), ("1", lambda v: v["storey"] == data["storeys"][0]["id"]), ("x", lambda v: v["kind"] == "section"), ("o", lambda v: v["kind"] == "side"), ("p", lambda v: v["kind"] == "plan")]
+    keys = [("2", lambda v: v["storey"] == data["storeys"][1]["id"]), ("1", lambda v: v["storey"] == data["storeys"][0]["id"]), ("x", lambda v: v["kind"] == "section"), ("o", lambda v: v["kind"] == "side"), *[("o", lambda v: v["kind"] == "side")] * (len(data["sides"]) - 1), ("o", lambda v: v["kind"] == "above"), ("p", lambda v: v["kind"] == "plan")]
     for k, want in keys:
         page.keyboard.press(k)
         pg.settle()
@@ -367,6 +393,16 @@ def desktop(p, browser, base, data, shots):
         pg.settle()
         pg.ok(pg.p.evaluate("diagrams.drawing().prims.length") > 3, f"side: {pg.title()}")
     pg.shot("side")
+
+    # what is off hides nothing: the drawing is made again, not just painted without it
+    page.evaluate("diagrams.set('v=section&c=-12,100,204,100&on=fu')")
+    pg.settle()
+    behind = "() => diagrams.drawing().prims.filter(p => p.layer === 'openings' && p.t === 'line').reduce((s, p) => s + p.pts.slice(1).reduce((q, b, i) => q + Math.hypot(b[0] - p.pts[i][0], b[1] - p.pts[i][1]), 0), 0)"
+    some = page.evaluate(behind)
+    page.click("input[data-layer=furniture]")
+    pg.settle()
+    page.wait_for_timeout(400)
+    pg.ok(page.evaluate(behind) > some + 1, f"with the furniture off, the window behind it is whole ({some:.0f} to {page.evaluate(behind):.0f} inches of line)")
 
     page.evaluate("diagrams.set('r=kitchen')")
     pg.settle()
@@ -403,6 +439,8 @@ def desktop(p, browser, base, data, shots):
         body = Path(path).read_bytes()
         good = {"pdf": body.startswith(b"%PDF"), "png": body.startswith(b"\x89PNG"), "svg": b"<svg" in body[:400], "dxf": b"SECTION" in body[:200]}[kind]
         pg.ok(good and len(body) > 3000, f"{dl.value.suggested_filename}: {len(body) // 1024} kB")
+        if kind in ("svg", "dxf"):
+            pg.ok(size in html.unescape(body.decode("utf-8", "replace")), f"and {size} is written in the {kind.upper()}")
         if shots:
             (shots / dl.value.suggested_filename).write_bytes(body)
     with page.expect_download(timeout=20000) as dl:
@@ -474,6 +512,49 @@ def panel(p, browser, base, data, shots):
     ctx.close()
 
 
+def viewer(p, browser, base, data, shots):
+    """The button in the 3D viewer: walk to the kitchen, open the drawings on it, close them, and the view is where it was."""
+    kitchen = next(r for r in data["rooms"] if r["id"] == "kitchen")
+    x0, y0, x1, y1 = bbox(kitchen["poly"])
+    for name, opts in (("viewer", {"viewport": {"width": 1280, "height": 800}}), ("viewer-phone", p.devices["iPhone 13"])):
+        ctx = browser.new_context(**opts)
+        pg = Page(ctx.new_page(), name, shots)
+        page = pg.p
+        page.goto(base)
+        page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=60000)
+        pg.ok(page.evaluate("new URL(document.querySelector('#plans')?.href || 'about:blank').pathname").endswith("/diagrams/"), "the button is a link to the full page too")
+        seen = page.evaluate("() => { const b = document.querySelector('#plans').getBoundingClientRect(); return b.width > 30 && b.left >= 0 && b.right <= innerWidth && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#plans') !== null; }")
+        pg.ok(seen, "it is on screen and nothing covers it")
+        m = 0.0254
+        x, y, z = (x0 + x1) / 2 * m, (y0 + y1) / 2 * m, kitchen.get("floor", 0) * m
+        page.evaluate("([x, y, z]) => viewer.controls.walk.start({eye: [x, z + 1.6, -y], target: [x, z + 1.6, -y - 1], floor: z})", [x, y, z])
+        page.wait_for_timeout(300)
+        page.locator("#plans").tap() if name == "viewer-phone" else page.click("#plans")
+        page.wait_for_function("viewer.plans.diagrams?.drawing()", timeout=20000)
+        page.evaluate("window.diagrams = viewer.plans.diagrams")
+        pg.settle()
+        pg.ok(pg.view()["rooms"] == ["kitchen"], f"on foot it opens on the room you stand in ({pg.title()})")
+        pg.shot("kitchen")
+        eye = page.evaluate("viewer.camera.position.toArray()")
+        page.locator(".dg-stage").focus()
+        for k in ("w", "x", "ArrowUp"):
+            page.keyboard.press(k)
+        pg.settle()
+        pg.ok(pg.view()["kind"] == "section" and page.evaluate("viewer.camera.position.toArray()") == eye, "its keys are its own: the viewer stays put")
+        pg.press("Close")
+        pg.ok(page.evaluate("!viewer.plans.isOpen && !document.querySelector('.dg')"), "Close goes back to the model")
+        page.locator("#plans").tap() if name == "viewer-phone" else page.click("#plans")
+        page.wait_for_function("viewer.plans.diagrams?.drawing()", timeout=20000)
+        page.evaluate("window.diagrams = viewer.plans.diagrams")
+        pg.settle()
+        pg.ok(pg.view()["kind"] == "section" and pg.view()["rooms"] == ["kitchen"], "opened again from the same spot it is as you left it")
+        page.keyboard.press("Escape")
+        pg.ok(page.evaluate("!viewer.plans.isOpen"), "Escape closes it")
+        pg.errors = [e for e in pg.errors if "404" not in e]      # no comments server under `make serve`
+        pg.clean()
+        ctx.close()
+
+
 def main():
     args, shots, only = sys.argv[1:], None, None
     if "--shots" in args:
@@ -489,7 +570,7 @@ def main():
     data = json.load(urllib.request.urlopen(base + "data/diagram.json"))
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for name, run in (("phone", phone), ("desktop", desktop), ("panel", panel)):
+        for name, run in (("phone", phone), ("desktop", desktop), ("panel", panel), ("viewer", viewer)):
             if only in (None, name):
                 run(p, browser, base, data, shots)
         browser.close()

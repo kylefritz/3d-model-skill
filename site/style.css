@@ -59,7 +59,9 @@ fieldset a.drawings { display: inline-block; font-size: 12px; color: var(--accen
 #dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom));
   display: flex; gap: 4px; align-items: center; background: var(--surface); padding: 5px; border-radius: 999px;
   box-shadow: 0 2px 14px rgba(0,0,0,.12); }
-#dock button, #dock select { height: 36px; padding: 0 12px; border-radius: 999px; }
+#dock button, #dock select, #dock #plans { height: 36px; padding: 0 12px; border-radius: 999px; }
+#dock #plans { display: inline-flex; align-items: center; background: #e8e9e4; color: var(--ink); font-weight: 600; text-decoration: none; white-space: pre; }
+@media (max-width: 720px) { #dock #plans span { display: none; } }
 #dock select { border: 0; background: #e8e9e4; -webkit-appearance: none; appearance: none; padding: 0 14px; font-weight: 600; }
 #dock #walk, #dock #share { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 #dock #share { background: #e8e9e4; color: var(--ink); }

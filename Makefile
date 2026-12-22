@@ -1,4 +1,4 @@
-.PHONY: build geometry drawings diagram-data test-diagrams scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build geometry drawings diagram-data test-diagrams break-diagrams scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
@@ -25,6 +25,8 @@ check: kit        ## spec sanity, door fit, option files, size budget, drawn = c
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
 	node --test tools/check_diagram_*.mjs
+	python3 -B tools/test_diagrams_sync.py
+	python3 -B tools/diagrams_sync.py site/diagrams --check --data site/data/diagram.json --page site/index.html
 	uv run tools/check_refs.py
 	uv run tools/test_look.py
 	uv run tools/look.py --check
@@ -58,6 +60,9 @@ test-photos:      ## reference photos on a running `make serve`: stand in one, t
 test-diagrams:    ## the diagrams: the math in node, then on a running `make serve` as a person uses them (desktop and phone)
 	node --test tools/check_diagram_*.mjs
 	uv run tools/check_diagrams.py http://localhost:8000/
+
+break-diagrams:   ## does that check fail when it should? breaks the page eight ways, one at a time, on its own server
+	uv run tools/test_check_diagrams.py
 
 refs:             ## list the reference photos in model/refs/*.yaml and what is refused (writes nothing)
 	uv run tools/refs.py --check

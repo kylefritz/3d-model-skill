@@ -44,8 +44,8 @@ SHA-256. The whole source is in the repository above.
 {{files}}
 
 Where to look: a dimension and where it came from, `data/house.yaml`; what a parameter changes,
-`data/options.yaml` then `controls.json` `sections` and `slots`; rooms and their floors,
-`controls.json` `minimap`; lumber quantities, `drawings/takeoff.json`.
+`data/options.yaml` then `controls.json` `sections` and `slots`; rooms, walls and
+openings as plain rectangles in inches, `data/diagram.json`; rooms and their floors, `controls.json` `minimap`; lumber quantities, `drawings/takeoff.json`.
 
 ## Measured and estimated
 
@@ -55,6 +55,19 @@ LiDAR scan, good to about 1 in), **drawing**, **spec** (a manufacturer's sheet) 
 into a fact. If a plan depends on a clearance, say which tape measurement confirms it and do not
 call the plan buildable until it is taken. Paint colours are the makers' published RGB: a screen
 is not a paint chip.
+
+## Making a drawing
+
+{{url}}/diagrams/ draws any room, floor, section or side with its dimensions, and the address holds the whole
+drawing, so you can hand your person a link instead of a picture. Coordinates are inches in the model frame.
+
+- `{{url}}/diagrams/#r=kitchen`: the kitchen, from overhead. `r=living,dining` for two rooms, `s=second` for a floor.
+- `#v=section&c=96,-60,96,560`: a section along that line. `f=1` looks the other way. `v=wall&r=kitchen&w=1`: one wall.
+  `v=side&e=front`: a side. `v=above`: the roof and the yard.
+- `&d=plan/first:72,540,180,540,18,h`: a dimension of your own between two points, 18 in off, horizontal.
+
+Ids are in `data/diagram.json`. The rest is in `docs/diagrams.md`, "URL state". It is not a survey and not a permit
+drawing: an estimated size is dashed and starts with ±, so say so when you quote one.
 
 ## Comments
 

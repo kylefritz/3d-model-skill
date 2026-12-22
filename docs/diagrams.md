@@ -17,6 +17,12 @@ reads one, like the print sheet sets in `docs/drawings.md`). Part 2 is for whoev
 Checked by `site/diagrams/diagram.schema.json` (JSON Schema 2020-12, usable from Python and JS).
 The example's is written by `model/diagram.py`, `make diagram-data`, into `site/data/diagram.json`.
 
+**Writing one.** `site/diagrams/diagram_data.py` does the parts every exporter needs, from the numbers a generator
+already has: walls from a centre line, a face line or an outline; openings from two points on a wall; `known()` to turn your
+own source words into a `basis`; `shapes_of()` to turn a closed mesh into prisms where it is one; `ground()` for terrain.
+`write()` checks the whole file and refuses a wrong one. `python3 diagram_data.py file.json` checks one by hand (with
+`jsonschema` and node installed it checks everything; without, it says what it skipped).
+
 ## Rules
 
 - **Inches.** Every length, everywhere, in the model's own frame: right-handed, `z` up, x right and
@@ -243,6 +249,8 @@ its `u` when a cut moves sideways.
   is drawn, the table in the middle isn't. Only the room's things and what is in that wall, which
   can be more than one wall in the data (an old wall and the wing's, end to end).
 - **A side** isn't cut. Neighbours don't hide it while their layer is off.
+- **From overhead** (`above`): the outside again, looking straight down, nothing cut: the roof, the porch, the
+  yard. It needs roof solids. The street and paving are drawn but don't set how big the picture is.
 
 What a plan shows: cut at `storey.z + cut`, looking down to 12" below the floor. What is above
 the cut and below the ceiling (wall cabinets, a pendant) is `overhead`, dashed.
@@ -257,43 +265,28 @@ the cut and below the ceiling (wall cabinets, a pendant) is `overhead`, dashed.
 
 The table is `LAYERS` in `contract.js`; `defaultLayers(kind, detail)` reads it.
 
-## Files and who owns them
+## Files
 
-```
-site/diagrams/
-  contract.js            names, layers, papers, scales, the Drawing typedefs   (frozen: designer)
-  diagram.schema.json    the data contract                                     (frozen: designer)
-  hlr.js                 hidden lines; working, timed                          A
-  model.js  project.js  worker.js                                              A
-  dims.js   svg.js  export.js                                                  B
-  diagrams.js  state.js  diagrams.css  index.html                              C
-model/diagram.py  model/furniture.yaml                                         designer
-tools/fixtures/diagrams/*.json     sample Drawings                             designer, then A
-tools/check_diagram_hlr.mjs        the kernel, the names, the fixtures         designer
-tools/check_diagram_model.mjs                                                  A
-tools/check_diagram_output.mjs                                                 B
-tools/check_diagrams.py, tools/check_diagram_state.mjs                         C
-```
+What each file is for is in the module's own README, `site/diagrams/README.md`, with how to add it to a site.
+`contract.js` holds the names everything shares and imports nothing. `model.js`, `project.js` and `hlr.js`
+make a Drawing; `dims.js`, `svg.js` and `export.js` turn one into pictures and files; none of the six touches the
+page, so all of them run in node. `diagrams.js`, `state.js` and `panel.js` are the interface.
 
-One owner a file. A, B and C import `contract.js` and each other's modules by the signatures
-below, and nothing else. A has the data and the prototype; B and C start on the fixtures
-(`plan-first`, `room-kitchen`, `section-A`, `wall-kitchen`, `side-front`), which are real Drawings
-of the example, so nobody waits. They came from a prototype: right geometry, thin on dimensions and
-labels. When A's `drawView` works, A rewrites them with `node tools/check_diagram_model.mjs --write`
-and B and C run their tests again. The Makefile, CI, `handoff.json` and this page are the designer's.
+The fixtures, `tools/fixtures/diagrams/*.json`, are Drawings of the example, one per kind of view. After a change to
+what is drawn, look at it, then `node tools/check_diagram_model.mjs --write`.
 
-## A: model and projection (no DOM)
+## Model and projection (no DOM)
 
 ```js
 // model.js
 loadModel(json) -> Model            // throws Error with a plain sentence on wrong format, version or units.
                                     // Fills defaults, indexes ids, works out storey and room of items,
                                     // turns walls (minus openings, per era) and shapes into solids once, lazily.
-                                    // Model: {json, id, title, storeys, rooms, walls, openings, stairs, items, sides, cuts, eras, era, notes, bounds}
+                                    // Model: {json, id, title, storeys, rooms, walls, openings, stairs, items, sides, cuts, eras, era, notes, bounds, z}   (z: lowest and highest)
 checkModel(json) -> [{level: 'error'|'warning', at: 'rooms/kitchen', text}]
                                     // beyond the schema: dangling ids, an opening past its wall's end, a clockwise
                                     // room, a mesh that isn't closed, furniture outside its room, over the triangle budget
-capabilities(model, {storey, rooms, era}) -> {plan, ceiling, section, wall, side}    // each {ok: true} or {ok: false, why}
+capabilities(model, {storey, rooms, era}) -> {plan, ceiling, section, wall, side, above}    // each {ok: true} or {ok: false, why}
 layersPresent(model) -> Set         // layer ids with something in them; the panel hides the rest
 pick(model, storeyId, [x, y], era) -> {room: id} | {outside: true} | {inside: true}  // inside: in the house, in no room
 roomWalls(model, roomId) -> [{i, a: [x, y], b: [x, y], length, name, look: [dx, dy], open: boolean, basis}]
@@ -303,7 +296,9 @@ floorArea(model, storeyId) -> {area, basis}                 // indoor rooms only
 
 // project.js
 completeView(model, view) -> View                 // fills defaults, drops ids that don't exist; never throws
-drawView(model, view, {quick = false} = {}) -> Drawing      // quick: caps, outline, levels only
+drawView(model, view, {quick = false, layers} = {}) -> Drawing      // quick: caps, outline, levels only
+                                    // layers: the Set that is on. Everything stays in the Drawing; only what is on hides what
+                                    // is behind it, so turning the furniture off gives the window back. Missing = all of them
 moveCut(model, view, [x, y]) -> View              // the same direction, through this point, kept inside the house's bounds
 turnCut(model, view, degrees) -> View             // about its middle; snaps to the walls' directions within 4 degrees
 
@@ -312,7 +307,7 @@ createDrawer(json) -> {draw(view, opts) -> Promise<Drawing>, drawNow(view, opts)
                                     // draw: only the newest request resolves with a Drawing; older ones resolve null
 ```
 
-## B: dimensions and output
+## Dimensions and output
 
 ```js
 // dims.js (no DOM)
@@ -322,7 +317,7 @@ areaText(sqft) -> string                                  // 142 sq ft
 layoutDims(drawing, {layers, pxPerIn, mine = [], den}) -> {dims: Dim[], bounds: [u0, v0, u1, v1], dropped: number}
                                     // chains -> Dim rows stacked by tier, equal stops merged, a text that doesn't fit moved
                                     // outside its ticks or the row dropped (counted); bounds include them. Sizes are paper sizes: they need pxPerIn
-snapPoints(drawing) -> Snap[]       // {p: [u, v], kind: 'corner'|'end'|'mid'|'centre'|'cross', basis, id}
+snapPoints(drawing, layers) -> Snap[]       // {p: [u, v], kind: 'corner'|'end'|'mid'|'centre'|'cross', basis, id}
 snapTo(snaps, drawing, [u, v], radius) -> {p, kind: ...|'edge'|'free', basis, id} // corner beats mid beats edge; 'free' is estimated
 makeDim(a, b, {axis = 'auto', off}) -> MyDim              // a, b: snaps or points. auto: h or v when within 3 degrees or when the two ends' facing edges say so
 moveDim(myDim, [u, v]) -> MyDim                           // drag the line: changes off; past the ends of a free dim switches to h or v
@@ -333,6 +328,7 @@ dimLines(dim, pxPerIn) -> {lines: [P, P][], ticks: [P, P][], text: {at: P, angle
 toSVG(drawing, {layers: Set, pxPerIn, dims: Dim[], theme = 'screen'|'print', selected = [], view: [u0, v0, u1, v1], ids = true}) -> string
                                     // one <svg>; v flipped once on the root group; a <g data-layer> per layer; data-id on prims
                                     // so the UI can hit-test; text drawn upright at paper size; colours are --dg-* properties on screen, literal in print
+fitDims(drawing, {layers, mine, width, height}) -> {pxPerIn, bounds, dims, dropped}   // in dims.js: the largest size at which it all fits a window
 legend(drawing, {layers}) -> [{swatch: 'poche'|'measured'|'estimated'|'overhead'|'new'|'gone', text, count}]   // only what is on the page
 pickScale(bounds, paper, {portrait}) -> {scale: SCALES[i], fits: boolean}     // largest that fits with the title block
 
@@ -348,7 +344,7 @@ fileName(drawing, model, ext) -> string   // example-house-kitchen-plan.pdf
 The title block is one strip: model and view name, scale and a bar, north arrow on plans, date,
 the legend, the link, and `DISCLAIMER`. An estimated number prints as `±12'-4"`, never plain.
 
-## C: the interface
+## The interface
 
 ```js
 // diagrams.js
@@ -364,7 +360,16 @@ State: {view: View, layers: {[id]: boolean} /* only changes from defaultLayers *
 ```
 
 `site/diagrams/index.html` is the page: it mounts one full screen from `?data=` (default
-`../data/diagram.json`, same origin only) with a link back to the viewer. The viewer links to it.
+`../data/diagram.json`, same origin only) with a link back to the viewer (`?home=`, default `../`).
+
+```js
+// panel.js: the same, over a viewer. Nothing is fetched until it is opened
+diagramsPanel({url, page, where?() -> {at?: [x, y, z] in inches, era?}, title?, onToggle?(open), parent?})
+  -> {open(), close(), isOpen, diagrams, destroy()}
+```
+
+`where()` is asked each time it opens: on foot, it opens on the room the person stands in, in the version on screen;
+from the same place it is as they left it. More options and methods are at the top of `diagrams.js`.
 
 ## URL state
 
@@ -372,7 +377,7 @@ In the hash, readable, stable. Only differences from the defaults are written.
 
 | Key | Example | |
 | --- | --- | --- |
-| `v` | `plan` `ceiling` `section` `wall` `side` | |
+| `v` | `plan` `ceiling` `section` `wall` `side` `above` | |
 | `s` | `first` | storey |
 | `r` | `kitchen,dining` | picked rooms; detail follows: rooms = room, none = floor |
 | `c` | `126,-132,126,648` | the cut line, inches |
@@ -382,8 +387,8 @@ In the hash, readable, stable. Only differences from the defaults are written.
 | `h` | `60` | plan cut height |
 | `t` | `existing` or `both` | era |
 | `on`, `off` | `fu,ta` | layers changed, by two-letter `code` |
-| `d` | `plan/first:60,384,180,384,18,h` | one of the person's dimensions; repeated. Ends, offset, axis |
-| `p` | `tabloid,1-4,portrait` | paper, scale, way round |
+| `d` | `plan/first:60,384,180,384,18,h` | the person's dimensions on one view: ends, offset, axis; `;` between them, and `d` again for another view |
+| `p` | `tabloid,1-4,portrait` | paper, scale, and way round if they chose one (else whichever prints bigger) |
 | `n` | `Kitchen for the plumber` | their title |
 | `z` | `120,460,200` | zoom: centre and width |
 
@@ -429,9 +434,9 @@ under them paper, scale and downloads. Shift-click adds a room. The cut line can
 dragged on the picker plan while the section is on screen.
 
 **Keys** (only with the module focused, never with a modifier, so they don't fight the viewer's):
-`1`-`9` storeys, `P` plan, `C` ceiling, `X` section, `L` next wall, `O` outside, `F` flip, arrow keys
+`1`-`9` storeys, `P` plan, `C` ceiling, `X` section, `L` next wall, `O` outside (each side, then overhead), `F` flip, arrow keys
 nudge the cut 1" (Shift 12"), `D` add a dimension, arrows then move the crosshair from snap to snap,
-Enter sets, Escape lets go, Delete removes, `+` `-` `0` zoom, `?` help. Each has a visible button. Every control has a name;
+Enter sets, Escape lets go, Delete removes, `+` `-` `0` zoom, `?` help. `Z` undoes and Shift+Z does it again. Each has a visible button. Every control has a name;
 the drawing is `role="img"` with a sentence ("Kitchen, plan. 12'-0" by 13'-0", 1 window, 1 door"); a live region says what a key did.
 
 **Look:** the module's own `--dg-*` custom properties with the site's colours as defaults (paper `#f6f4ef`,
@@ -442,7 +447,7 @@ All classes start `dg-`.
 
 ## Acceptance
 
-A, `node --test tools/check_diagram_model.mjs`:
+Model and projection, `node --test tools/check_diagram_model.mjs`:
 1. The example loads with no errors from `checkModel`; each missing-key case in the table above draws and says its sentence.
 2. Plan of `first`: the poché's area equals the walls' cut area minus openings, to 1 sq in. Cut raised to 100": the front windows close, the wall cabinets are cut.
 3. Section `A`: the slab, the rear door's head and the roof are at the model's heights to 1/16"; no line lies behind a cap.
@@ -452,7 +457,7 @@ A, `node --test tools/check_diagram_model.mjs`:
 7. A gable (`top`), a sloped roof, a rotated wall and a stair, on a small made-up model in the test file.
 8. `drawView` under 60 ms for the example, under 1 s for a generated 60,000-triangle model; quick under 10 ms and 40 ms.
 
-B, `node --test tools/check_diagram_output.mjs`, from the fixtures:
+Output, `node --test tools/check_diagram_output.mjs`, from the fixtures:
 1. `feet` and `parseFeet` round-trip every 1/16" from 0 to 100'. 11.97" prints 1'-0", never 0'-12".
 2. Every chain's parts add up to its overall. An estimated stop makes the dimension `±`.
 3. No two dimension texts overlap, none crosses a wall, at 390 px and 1280 px and on Letter at the chosen scale.
@@ -460,12 +465,17 @@ B, `node --test tools/check_diagram_output.mjs`, from the fixtures:
 5. SVG and PDF of one drawing have the same dimension texts. PNG is 200 dpi at the chosen paper.
 6. A name with `<`, `&`, quotes or an accent comes out right in all four.
 
-C, `node --test tools/check_diagram_state.mjs` and `uv run tools/check_diagrams.py http://localhost:PORT/`:
+The interface, `node --test tools/check_diagram_state.mjs` and `uv run tools/check_diagrams.py http://localhost:PORT/`:
 1. `decode(encode(state))` is the same state for every view kind; rubbish in the hash gives the default view and a message.
 2. iPhone 13 and 1280 x 800: tap Kitchen, plan appears with its sizes; Profile, wall, section; drag the cut and the drawing follows; flip; layers; whole floor; outside.
 3. Add a dimension by touch and by keyboard only, move it, remove it. Reload the link in a fresh browser: the same SVG.
 4. Four downloads arrive and aren't empty. No console errors. Nothing scrolls sideways. Controls are 44 px on the phone. Text on the drawing is at least 9 px.
-5. A frame while dragging the cut takes under 50 ms with the CPU slowed four times.
+5. A frame while dragging the cut takes the page under 50 ms of processor time, times four for a phone.
+6. The viewer's button, on foot, opens on that room; the viewer doesn't hear its keys; Close gives the viewer back.
+
+The checks themselves: `uv run tools/test_check_diagrams.py` breaks the page eight ways (a size a foot long, an
+estimate that looks measured, a link that forgets) and each has to be caught in words. `python3 tools/test_diagrams_sync.py`
+does the same to a copied module and to its data.
 
 Together: `make diagram-data test-diagrams` with `make serve` running, in about a minute; screenshots read by eye, phone and desktop.
 

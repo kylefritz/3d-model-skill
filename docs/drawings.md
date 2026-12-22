@@ -41,6 +41,10 @@ floor are drawn dashed (DN under UP). Each sheet fits its own extents: drop to t
 scale (1/4" to 3/16") when a floor doesn't fit, and say so in the title block, rather than
 let the drawing run under it.
 
+**Which one?** These sheets are designed one by one, for a job someone will do. For "how wide is the kitchen" or "a
+section through here", use the [diagrams](diagrams.md): anyone can pick a room, cut it, dimension it and print it, and
+nobody has to write a brief. Both read the same numbers.
+
 ## The register
 
 `model/drawings.yaml` is the register: one brief per sheet saying what was asked for,

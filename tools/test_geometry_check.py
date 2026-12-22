@@ -221,6 +221,24 @@ class Overlap(Base):
             self.assertGreater(deep, want * 0.99)
             self.assertLess(deep, want * 1.2)   # the ball is a little bigger in the corner of an L
 
+    def test_a_fin_that_thins_to_nothing(self):
+        """The ball started at a knife edge used to be left outside the solid: 0.2 read as hundreds."""
+        import manifold3d as m
+        for taper in ([(110, 0.02)], []):
+            foot = [(-0.2, 0), (110, 0), *taper, (0, 0.1), (0, 3), (-0.2, 3)]
+            for turn in (0, 30, 45):
+                body = m.CrossSection([foot]).extrude(3).rotate([0, 0, turn])
+                _, deep, _ = gc._measure(body)
+                self.assertAlmostEqual(deep, 0.2, delta=0.02, msg=f"{taper} turned {turn}")
+
+    def test_an_uneven_skim_passes(self):
+        import manifold3d as m
+        slab = m.CrossSection([[(-10, -5), (40, -5), (40, 0), (-10, 0)]]).extrude(60)
+        part = m.CrossSection([[(0, 0), (15, -0.0001), (30, -0.004), (30, 5), (0, 5)]]).extrude(60)
+        for turn in (0, 10, 30, 45):
+            self.passes(run(solid("slab", slab.rotate([0, 0, turn]), ground=True),
+                            solid("part", part.rotate([0, 0, turn]), ground=True)))
+
     def test_thin_parts(self):
         # 1/16" is a skim between two walls, and the whole of a pane
         wall = box("wall", (0, 0, 0), (120, 6, 96), material="w")

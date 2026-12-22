@@ -910,7 +910,7 @@ def contract_for(opts, doors, travel, spec, p):
         "views": [{"name": v["name"], "eye": web(v["eye"]), "target": web(v["target"]),
                    **({"section": round(inches(v["section"]) * IN, 3)} if "section" in v else {}),
                    **({"inside": True} if v.get("inside") else {})} for v in opts["views"]],
-        # where a first visit (a link with nothing in it) starts: on foot, walking in the door
+        # where Walk starts from the opening view: walking in the door
         **({"entrance": {"eye": web(opts["entrance"]["eye"]), "target": web(opts["entrance"]["target"]),
                          "floor": round(inches(opts["entrance"]["floor"]) * IN, 3)}} if opts.get("entrance") else {}),
         "existing": opts.get("existing", {}),

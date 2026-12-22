@@ -180,8 +180,7 @@ views:
   - {name: First floor plan, eye: [96, 270, 1100], target: [96, 272, 0], section: 48}
   - {name: Second floor plan, eye: [96, 270, 1100], target: [96, 272, 120], section: 168}
 
-# A first visit (a link with nothing in it) starts here on foot, walking in through the rear
-# door. `floor` is the floor the walk stands on, given outright: with a room above the door,
+# Pressing Walk from the opening view starts here, walking in through the rear door. `floor` is the floor the walk stands on, given outright: with a room above the door,
 # a ray down from the eye could land on the wrong floor.
 entrance: {eye: [126, 690, 64], target: [126, 552, 58], floor: 0}
 

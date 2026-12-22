@@ -6,7 +6,7 @@
 
     uv run tools/check_controls.py http://localhost:8000/ [--shots DIR]
 
-Desktop: a first visit starts walking at the entrance; W/A/D/Q/E move; Esc stops right
+Desktop: a first visit opens on a view, not on foot, and Walk starts at the entrance; W/A/D/Q/E move; Esc stops right
 there; the same keys work looking around; [ and ] change the view angle and the link; ?
 opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page;
 onChange fires once when a walk comes to rest.
@@ -56,7 +56,10 @@ def desktop(browser, base, shots):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(base)   # nothing in the link: a first visit
     page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
-    check(page.evaluate("viewer.controls.walk.on"), "a first visit starts walking at the entrance")
+    check(not page.evaluate("viewer.controls.walk.on"), "a first visit opens on a view, not on foot")
+    page.click("#walk")
+    page.wait_for_timeout(400)
+    check(page.evaluate("viewer.controls.walk.on"), "Walk from there starts at the entrance")
     check(page.is_visible(".vc-pad"), "the walk pad shows")
     page.wait_for_timeout(600)
     if shots:

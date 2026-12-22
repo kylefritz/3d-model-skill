@@ -109,8 +109,8 @@ and the work log".
 
 All of it is the shared module in `site/viewer-controls/` (its README has the API and the
 key table); `app.js` only tells it what's solid, what the views are and what P and the sun
-keys do. A first visit (nothing in the link) starts walking in the door the contract's
-`entrance` names, on the floor it gives.
+keys do. A first visit (nothing in the link) opens on the first view; Walk from there goes in
+the door the contract's `entrance` names, on the floor it gives.
 
 Orbit by default, at `rotateSpeed` 0.45 so a swipe doesn't spin the house. The same keys work
 in both modes: **W/S** forward and back (move in and out), **A/D** step or slide sideways and
@@ -156,8 +156,8 @@ only behind sign-in) are in [photos.md](photos.md).
   render every room and look. Mark these views `inside: true`.
 - **Inside views widen the lens** on a narrow phone instead of backing the camera out
   through the wall.
-- **A first visit starts at the front door.** An empty link opens on foot at the main
-  entrance, walking in. Test for the empty link before anything writes to the address
+- **A first visit opens on an overview, never on foot.** An empty link shows the first view;
+  pressing Walk from there starts at the main entrance. Test for the empty link before anything writes to the address
   (setting the opening view adds `view=`), and give the walk start an explicit floor
   height, or it lands on an upper floor that sits over the entrance.
 - **Interior doors** can be left out when they don't help anyone read the model, or drawn
@@ -179,10 +179,10 @@ For when you change them:
 - **Walk starts where you are.** Keep the camera and its look, and level only the roll.
   Leaving Walk keeps your position and look, orbiting a point 3 m ahead; it never flies
   back to the view before walking.
-- **One view per room, and a front-door start.** Every room gets an eye-level inside view
+- **One view per room, and an overview start.** Every room gets an eye-level inside view
   computed from its polygon (with a per-room override; render each, since the default
-  fails in small rooms), and an empty link opens on foot at the main entrance. See "Floors and
-  inside views" above.
+  fails in small rooms), and an empty link opens on an outside overview, never on
+  foot; Walk from there starts at the main entrance. See "Floors and inside views" above.
 - **Look** is a YXZ Euler, pitch clamped to ±1.5. Track `clientX/Y` yourself, because iOS
   leaves `movementX` at 0 for touches. Look follows only the pointer that started it.
 - **Stay level:** flatten the facing vector, and divide by `max(1, hypot(x, y))` so

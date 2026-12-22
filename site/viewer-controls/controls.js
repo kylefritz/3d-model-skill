@@ -705,5 +705,5 @@ export function engagement(canvas, {share = 0.4, within = ['.vc-pad', '.vc-help'
   };
 }
 
-// A link with nothing in it is a first visit: start at the entrance. Ask before anything writes the URL.
+// A link with nothing in it is a first visit: open on an overview, not on foot. Ask before anything writes the URL.
 export const emptyLink = (loc = location) => !loc.search.replace(/^\?/, '') && !loc.hash.replace(/^#/, '');

@@ -1,0 +1,158 @@
+/* diagrams.css: the page or panel from diagrams.js. Everything is under .dg and themed with the --dg-*
+   custom properties: set them on .dg (or a parent) to match a site. The drawing's own colours are the
+   same properties, read by svg.js. The layout follows the width of the box it is put in, not the screen:
+   data-size="wide" is three columns, "narrow" is the phone, data-short a phone on its side. */
+.dg {
+  --dg-paper: #f6f4ef; --dg-ink: #1f2a2e; --dg-muted: #56646a; --dg-accent: #2f5d62; --dg-warm: #c4561a;
+  --dg-line: #d9dcd6; --dg-surface: #fbfaf7; --dg-soft: #e8e9e4; --dg-on-accent: #fff; --dg-focus: #e0a43a;
+  --dg-room: #fffdf8; --dg-wall: #2b3538; --dg-radius: 12px; --dg-tap: 34px;
+  position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden;
+  background: var(--dg-paper); color: var(--dg-ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; color-scheme: light; box-sizing: border-box; text-align: left;
+}
+.dg *, .dg *::before { box-sizing: border-box; }
+.dg [hidden] { display: none !important; }
+.dg button, .dg select, .dg input { font: inherit; color: inherit; margin: 0; }
+.dg button { border: 0; background: var(--dg-soft); cursor: pointer; min-height: var(--dg-tap); padding: 0 12px; min-width: var(--dg-tap); border-radius: 999px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.dg button[aria-pressed="true"] { background: var(--dg-accent); color: var(--dg-on-accent); font-weight: 600; }
+.dg button[aria-disabled="true"] { color: var(--dg-muted); background: none; box-shadow: inset 0 0 0 1px var(--dg-line); }
+.dg button:disabled { opacity: .4; cursor: default; }
+.dg .dg-primary { background: var(--dg-accent); color: var(--dg-on-accent); font-weight: 600; }
+.dg .dg-warm { background: var(--dg-warm); color: #fff; font-weight: 600; }
+.dg .dg-quiet { background: none; }
+.dg :focus-visible { outline: 2px solid var(--dg-focus); outline-offset: 2px; }
+.dg:not([data-keys]) .dg-stage:focus-visible { outline: none; }   /* the drawing has the focus from the start; say so once keys are used */
+.dg p { margin: 0; }
+.dg-hint { font-size: 12px; color: var(--dg-muted); }
+.dg-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---- the top */
+.dg-top { flex: none; display: flex; align-items: center; gap: 4px; padding: 7px 10px; background: var(--dg-surface); border-bottom: 1px solid var(--dg-line); padding-top: max(7px, env(safe-area-inset-top)); }
+.dg-name { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg-home { flex: none; display: grid; place-items: center; width: var(--dg-tap); height: var(--dg-tap); font-size: 24px; line-height: 1; color: var(--dg-accent); text-decoration: none; border-radius: 50%; }
+
+/* ---- the drawing */
+.dg-main { flex: 1; min-height: 0; display: flex; position: relative; }
+.dg-left, .dg-right { flex: none; overflow-y: auto; overscroll-behavior: contain; background: var(--dg-surface); padding: 12px; }
+.dg-left { width: 280px; border-right: 1px solid var(--dg-line); display: flex; flex-direction: column; gap: 12px; }
+.dg-right { width: 260px; border-left: 1px solid var(--dg-line); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.dg-right .dg-pane-layers { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 12px; }
+.dg-right .dg-pane-save { flex: 0 1 auto; max-height: 60%; overflow-y: auto; padding: 10px 12px 12px; border-top: 1px solid var(--dg-line); } .dg-right .dg-pane-save fieldset { margin: 0; } .dg-right .dg-more:not([open]) + .dg-fine { display: none; }
+.dg-mid { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.dg-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px 4px; }
+.dg-titles { flex: 1; min-width: 0; }
+.dg-title { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 650; }
+.dg-sub { font-size: 12px; color: var(--dg-muted); }
+.dg-whole { flex: none; }
+.dg-north { flex: none; position: relative; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--dg-line); background: var(--dg-surface); }
+.dg-north i { position: absolute; inset: 0; }
+.dg-north i::before { content: ""; position: absolute; left: 50%; top: 1px; margin-left: -4px; border: 4px solid transparent; border-top: 0; border-bottom: 9px solid var(--dg-warm); }
+.dg-north b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; }
+.dg-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; cursor: grab; outline-offset: -3px !important; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.dg-measuring .dg-stage { cursor: crosshair; }
+.dg-host { position: absolute; transform-origin: center; pointer-events: none; }
+.dg-host svg { display: block; }
+.dg-busy .dg-host { opacity: .45; }
+.dg-ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.dg-empty { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--dg-muted); }
+.dg-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 4px; }
+.dg-zoom button { width: 40px; padding: 0; border-radius: 10px; background: var(--dg-surface); box-shadow: 0 1px 5px rgba(0, 0, 0, .16); min-height: 36px; }
+.dg-legend { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px 14px; padding: 6px 14px; font-size: 12px; color: var(--dg-muted); border-top: 1px solid var(--dg-line); max-height: 40%; overflow-y: auto; }
+.dg-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; flex: 1; min-width: 0; padding: 2px 0; }
+.dg-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dg-sw { width: 22px; height: 0; border-top: 2px solid var(--dg-ink); }
+.dg-sw-poche { height: 10px; border: 0; background: var(--dg-wall); }
+.dg-sw-estimated { border-top: 2px dashed var(--dg-muted); } .dg-sw-overhead { border-top: 1.5px dashed var(--dg-ink); }
+.dg-sw-new { border-color: var(--dg-warm); } .dg-sw-gone { border-top-style: dotted; }
+.dg-legend summary { cursor: pointer; padding: 2px 0; } .dg-legend details[open] { flex-basis: 100%; }
+.dg-legend ul { margin: 2px 0 4px; padding-left: 18px; }
+
+/* ---- over the drawing: the crosshair, the chosen dimension */
+.dg-chosen { stroke: var(--dg-warm); stroke-width: 7; stroke-opacity: .3; stroke-linecap: round; fill: none; }
+.dg-ghost path { stroke: var(--dg-warm); stroke-width: 1.5; fill: none; }
+.dg-ghost text { fill: var(--dg-warm); font: 600 13px system-ui, sans-serif; paint-order: stroke; stroke: var(--dg-paper); stroke-width: 4px; }
+.dg-end { fill: var(--dg-warm); stroke: #fff; stroke-width: 1.5; }
+.dg-cross { stroke: var(--dg-warm); stroke-width: 1.3; } .dg-ring { fill: none; stroke: var(--dg-warm); stroke-width: 2; } .dg-free { stroke-dasharray: 3 2.5; }
+.dg-snap rect { fill: var(--dg-ink); fill-opacity: .9; } .dg-snap text { fill: #fff; font: 12px system-ui, sans-serif; }
+.dg-loupe { position: absolute; width: 100px; height: 100px; border-radius: 50%; overflow: hidden; background: var(--dg-paper); box-shadow: 0 0 0 2px var(--dg-warm), 0 3px 14px rgba(0, 0, 0, .3); pointer-events: none; }
+.dg-loupe > div { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.dg-loupe i { position: absolute; inset: 0; background: linear-gradient(var(--dg-warm), var(--dg-warm)) center / 1px 34px no-repeat, linear-gradient(var(--dg-warm), var(--dg-warm)) center / 34px 1px no-repeat; }
+.dg-tool { position: absolute; left: 50%; transform: translateX(-50%); bottom: 54px; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 16px; border-radius: 999px; background: var(--dg-surface); box-shadow: 0 2px 14px rgba(0, 0, 0, .2); white-space: nowrap; }
+.dg-tool span { font-weight: 600; margin-right: 6px; } .dg-tool small { display: block; font-weight: 400; font-size: 12px; color: var(--dg-muted); }
+
+/* ---- what to draw */
+.dg-seg, .dg-chips, .dg-sub2 { display: flex; flex-wrap: wrap; gap: 5px; }
+.dg-seg button { flex: 1 1 auto; padding: 0 9px; }
+.dg-views, .dg-pane-pick { display: flex; flex-direction: column; gap: 9px; }
+.dg-left .dg-pane-pick { display: contents; }   /* floors, plan, rooms, then the view, then the rest */
+.dg-left .dg-floors { order: 1; } .dg-left .dg-pickrow { order: 2; } .dg-left .dg-views { order: 3; } .dg-left .dg-pane-pick > .dg-seg:not(.dg-floors) { order: 4; } .dg-left .dg-at { order: 5; } .dg-left .dg-hint { order: 6; }
+.dg-left > *, .dg-left .dg-pane-pick > * { flex: none; }
+.dg-why { font-size: 12px; color: var(--dg-muted); }
+.dg-mapbox { position: relative; height: 230px; border-radius: var(--dg-radius); overflow: hidden; background: #e4e8de; }
+.dg-pick { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
+.dg-pickrow { display: flex; flex-direction: column; gap: 9px; }
+.dg-room { fill: var(--dg-room); fill-rule: evenodd; stroke: #aab2ae; stroke-width: .6; } .dg-room.dg-out { fill: #dcd8cb; } .dg-room.dg-on { fill: var(--dg-accent); }
+@media (hover: hover) { .dg-room:hover { filter: brightness(.94); } }
+.dg-wall { fill: var(--dg-wall); } .dg-gap { fill: #fff; stroke: var(--dg-wall); stroke-width: .5; } .dg-wall, .dg-gap, .dg-lab { pointer-events: none; }
+.dg-lab { font: 11px system-ui, sans-serif; fill: var(--dg-ink); } .dg-lab.dg-on { fill: var(--dg-on-accent); font-weight: 600; }
+.dg-cut { stroke: var(--dg-warm); stroke-width: 2.4; } .dg-cutend { stroke: var(--dg-warm); stroke-width: 2; fill: none; } .dg-stem { stroke: var(--dg-warm); stroke-width: 1.2; }
+.dg-knob { fill: var(--dg-warm); stroke: #fff; stroke-width: 2; } .dg-grip { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; } .dg-cut, .dg-knob { cursor: move; }
+.dg-at { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; font-size: 13px; color: var(--dg-muted); } .dg-at output { color: var(--dg-ink); font-weight: 600; }
+.dg-at input { flex-basis: 100%; accent-color: var(--dg-accent); }
+
+/* ---- layers and saving */
+.dg fieldset { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+.dg legend { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0; font-weight: 650; font-size: 13px; }
+.dg .dg-all { background: none; color: var(--dg-accent); font-size: 12px; min-height: 28px; padding: 0 6px; }
+.dg-layer { display: flex; align-items: center; gap: 9px; min-height: 27px; cursor: pointer; }
+.dg-layer input { width: 17px; height: 17px; flex: none; accent-color: var(--dg-accent); } .dg-layer span:nth-of-type(1) { flex: 1; }
+.dg-n { color: var(--dg-muted); font-size: 12px; font-variant-numeric: tabular-nums; } .dg-none { color: var(--dg-muted); }
+.dg .dg-reset { width: 100%; margin-bottom: 14px; }
+.dg-pane-save fieldset { display: flex; flex-direction: column; gap: 8px; }
+.dg select, .dg input[type=text] { width: 100%; min-width: 0; min-height: var(--dg-tap); padding: 0 10px; border: 1px solid var(--dg-line); border-radius: 9px; background: #fff; }
+.dg-more summary { cursor: pointer; font-size: 13px; color: var(--dg-accent); font-weight: 600; min-height: 26px; } .dg[data-size="narrow"] .dg-more summary { min-height: 44px; padding-top: 11px; }
+.dg-more > *:not(summary) { margin-top: 7px; } .dg .dg-set { font-size: 13px; }
+.dg-two { display: flex; gap: 8px; } .dg-two > * { flex: 1; min-width: 0; }
+.dg-files { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .dg .dg-files button { padding: 0; background: var(--dg-accent); color: var(--dg-on-accent); font-weight: 600; }
+
+/* ---- messages, share, help */
+.dg-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 5; max-width: min(420px, calc(100% - 24px)); padding: 9px 16px; border-radius: 18px; background: rgba(31, 42, 46, .94); color: #fff; text-align: center; pointer-events: none; }
+.dg-pop { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 14px; background: rgba(31, 42, 46, .35); }
+.dg-card { width: min(430px, 100%); max-height: 100%; overflow-y: auto; background: var(--dg-surface); border-radius: var(--dg-radius); padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 40px rgba(0, 0, 0, .25); }
+.dg-cardtop { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
+.dg-keys-list { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; } .dg-keys-list dt { font-weight: 650; white-space: nowrap; } .dg-keys-list dd { margin: 0; }
+
+/* ---- the phone: the drawing on top, everything a thumb needs below it */
+.dg[data-size="narrow"] { --dg-tap: 44px; }
+.dg[data-size="narrow"] .dg-main { flex-direction: column; }
+.dg[data-size="narrow"] .dg-top { padding: 3px 6px; padding-top: max(3px, env(safe-area-inset-top)); }
+.dg[data-size="narrow"] .dg-redo { display: none; }
+.dg[data-size="narrow"] .dg-head { padding: 6px 12px 2px; }
+.dg[data-size="narrow"] .dg-title { font-size: 16px; } .dg[data-size="narrow"] .dg-title, .dg[data-size="narrow"] .dg-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg[data-size="narrow"] .dg-legend { padding: 0 12px; font-size: 11.5px; } .dg[data-size="narrow"] .dg-legend:not(:has([open])) { flex-wrap: nowrap; } .dg[data-size="narrow"] .dg-keys { gap: 0 12px; padding: 7px 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.dg-bar .dg-why { display: none; }   /* a greyed button says why when it is tapped */
+.dg[data-size="narrow"] .dg-legend summary { min-height: 30px; padding: 6px 0; }
+.dg[data-size="narrow"] .dg-zoom button { width: 44px; min-height: 44px; }
+.dg[data-size="narrow"] .dg-zoom button:not(:last-child), .dg[data-size="narrow"]:not([data-zoomed]) .dg-zoom { display: none; }   /* fingers pinch; Fit gets you back */
+.dg-bar, .dg-sheet { flex: none; background: var(--dg-surface); border-top: 1px solid var(--dg-line); padding: 8px 10px max(8px, env(safe-area-inset-bottom)); }
+.dg-bar .dg-views { gap: 7px; }
+.dg-bar .dg-seg { flex-wrap: nowrap; background: var(--dg-soft); border-radius: 999px; gap: 0; } .dg-bar .dg-seg button { flex: 1 1 0; padding: 0 4px; white-space: nowrap; }
+.dg-bar .dg-seg button:not([aria-pressed="true"]) { background: none; }
+.dg-bar .dg-sub2 { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; } .dg-bar .dg-sub2 button { flex: none; white-space: nowrap; }
+.dg-bar .dg-mapbox { height: 116px; } .dg-bar .dg-pick { cursor: move; }
+.dg-row { display: flex; gap: 8px; margin-top: 8px; } .dg-row button { flex: 1; }
+.dg-sheet { height: 50%; display: flex; flex-direction: column; padding-bottom: 0; }
+.dg-tabs { flex: none; display: flex; gap: 6px; } .dg-tabs [role=tab] { flex: 1; } .dg-tabs [aria-selected="true"] { background: var(--dg-accent); color: var(--dg-on-accent); font-weight: 600; } .dg .dg-done { background: none; color: var(--dg-accent); font-weight: 600; }
+.dg-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 2px max(12px, env(safe-area-inset-bottom)); }
+.dg-sheet .dg-pickrow { flex-direction: row; } .dg-sheet .dg-mapbox { flex: 1 1 46%; height: 232px; } .dg-sheet .dg-chips { flex: 1 1 54%; align-content: flex-start; max-height: 232px; overflow-y: auto; }
+.dg-sheet .dg-layer { min-height: 44px; } .dg-sheet .dg-layer input { width: 22px; height: 22px; } .dg[data-size="narrow"] .dg-all { min-height: 44px; min-width: 60px; }
+.dg-sheet .dg-at input { height: 44px; }
+.dg[data-size="narrow"] input[type=text], .dg[data-size="narrow"] select { font-size: 16px; }   /* smaller, and iOS zooms the page to it */
+.dg[data-size="narrow"] .dg-tool { left: 0; right: 0; bottom: 0; transform: none; border-radius: 0; box-shadow: none; border-top: 1px solid var(--dg-line); padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 14px; z-index: 2; }
+.dg[data-size="narrow"] .dg-tool span { flex: 1; white-space: normal; line-height: 1.2; }
+/* a phone on its side: the same, beside the drawing instead of under it */
+.dg[data-short] .dg-main { flex-direction: row; }
+.dg[data-short] .dg-bar, .dg[data-short] .dg-sheet { width: 330px; height: auto; overflow-y: auto; border-top: 0; border-left: 1px solid var(--dg-line); }
+.dg[data-short] .dg-bar .dg-mapbox { height: 110px; }
+.dg[data-short] .dg-tool { left: auto; width: 330px; min-height: 0 !important; }
+@media (prefers-reduced-motion: no-preference) { .dg-host { transition: opacity .15s; } }

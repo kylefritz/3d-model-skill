@@ -75,8 +75,8 @@ Add a brief before you add a sheet.
 Every piece comes from the same layout calls. Boards are packed longest-first into the
 stock length that wastes least, with a 1/8" kerf between cuts:
 
-For the 36" guard on the 8' porch, the 44 balusters are 2'-6" each, so three come out
-of every 8' 2x2: 15 boards. The caps and bottom rails pack two runs per 12' board.
+For the 36" guard on the 8' porch, the 48 balusters are 2'-6" each, so three come out
+of every 8' 2x2: 16 boards. The caps and bottom rails pack two runs per 12' board.
 
 `make check` proves the takeoff:
 
@@ -126,6 +126,23 @@ $ make serve            # in one shell
 $ make check-drawings   # in another
 ok   every drawing is readable
 ```
+
+## A solid for the shop
+
+A fabricator wants a STEP file: real faces to dimension and edit. Don't convert the GLB, and
+never a scan. A STEP made from a mesh is a pile of triangles that opens but can't be used.
+Build the part again as solids from the same numbers:
+
+```
+$ uv run tools/export_step.py --run 1 --rail 36 --depth 8 --out out/guard-1.step
+ok   out/guard-1.step: 11 solids, 1098.0 in3, the same as the model
+```
+
+It makes one guard section from `rail_runs()`, `baluster_layout()` and `RAIL`, reads the file
+back, and fails unless every part has the volume and size it has in the model. It uses
+[build123d](https://github.com/gumyr/build123d), whose CAD kernel is a big download, so it stays
+out of the build and CI. For another part, copy the pattern: a function that lists the part's
+solids from the model's own numbers, and the comparison at the end.
 
 ## Not for construction
 

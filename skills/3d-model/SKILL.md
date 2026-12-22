@@ -12,15 +12,24 @@ four claddings, eight paints, porch colors and sliders, three real sliding doors
 construction drawings for each, and two animated tours.
 
 ```
-capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
+brief -> capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
   -> model/build.py -> site/ (house.glb, options/*.glb, controls.json)
   -> model/drawings.py -> site/drawings/ (sheets, cut list, buy list, PDFs)
-  -> model/check.py -> publish (GitHub Pages or Cloudflare)
+  -> make check (numbers, drawings, and make geometry: do the parts fit)
+  -> make look, read, fix, look again -> publish (GitHub Pages or Cloudflare)
 ```
 
 Read the doc for the step you're on: `docs/capture.md`, `docs/model.md`, `docs/viewer.md`,
-`docs/parameters.md`, `docs/drawings.md`, `docs/publish.md`, `docs/comments.md`,
-`docs/minimap.md`, `docs/photos.md`, `docs/handoff.md`.
+`docs/parameters.md`, `docs/geometry-check.md`, `docs/look.md`, `docs/drawings.md`,
+`docs/publish.md`, `docs/comments.md`, `docs/minimap.md`, `docs/photos.md`, `docs/handoff.md`.
+`docs/brief.md` comes before any of them.
+
+## Before you start: the brief
+
+Fill in `docs/brief.md`'s template with the owner: what decision the model is for and who reads it,
+deliverables, frame and units, evidence and what wins when two sources disagree, tolerances as ranges
+("1/4 to 1/2 in", never "snug"), how parts meet and move, what the model can't know, acceptance
+checks, the points where the owner decides, and limits. Ask what's missing before drawing anything.
 
 ## 1. Capture
 
@@ -46,7 +55,13 @@ the same date and place (`2026-09-11-rear-yard.glb` and `.ply`) and move them in
 `captures/`. Check that every GLB has a PLY with the same name. A missing half means a
 re-export, not a re-scan.
 
-Without LiDAR: photos plus COLMAP or VGGT get shape but not trustworthy scale. Tape more.
+**An app that logs camera poses, depth and planes** is worth it when photos matter as much as walls: each
+keyframe becomes a reference photo with its camera already solved. What the bundle should hold, the
+axes (ARKit and Nerfstudio are OpenGL cameras in a Y-up world, COLMAP isn't) and the conversion
+(`from_pose()` in `tools/solve_camera.py`) are in `docs/capture.md`, "An app that logs its poses".
+
+Without LiDAR: photos plus COLMAP or VGGT get shape but not trustworthy scale. Tape one length of
+3 m or more that the capture sees end to end. With known poses, triangulate before dense stereo.
 
 ## 2. Register
 
@@ -136,17 +151,31 @@ should rarely need a change.
 baluster gap under 4", guard 36"), missing option files, the phone weight budget, a stale
 build (the `source_sha256` fingerprint), drawings that disagree with the GLBs, and model
 materials missing from a drawing set's coverage table.
-Then look: `make serve` and `make shots` (Playwright, desktop and phone). Read every
-screenshot before showing anyone. Look for z-fighting stripes, black faces, clipped
-views, and a panel covering the subject. Read them tiled, not one by one:
-`make sheet OUT=out/sheet.jpg STILLS="street-dusk inside rear-none"` makes one labelled
-sheet under 1568 px. After three rounds on one surface, call it an estimate instead of
-tuning the measurement.
 
-- **Frame shots from the model.** Compute the camera from known object positions (bounding
-  boxes of the parts in question), then re-shoot at phone width with the target in view.
-  Hide what's in front (the deck above, a roof) for a cutaway rather than hunting for an
-  angle.
+**`make geometry`** (`docs/geometry-check.md`) checks the solids: parts that overlap, parts that
+float, faces that share a plane, and moving parts swept through their whole travel. Broken cases
+run beside the real ones and must fail (a slider reversed, a part lifted). What it finds is
+fixed or goes in the ledger with a reason: `intended` (a lintel set into brick) or `known`
+(a defect, still to fix). New ones fail the build.
+
+**Then look, at least twice. This isn't optional**, and green checks don't replace it: the example's
+first record lists sixteen defects, made with every check passing. Details in `docs/look.md`.
+
+1. `make serve`, `make look ROUND=1`: four corners, front, back, top, a cut per floor, dusk, every room,
+   every reference photo's camera, a phone. Tiled in `out/look/round-1/`. It fails by itself on a
+   cropped or black subject, a blocked room view, or a file that didn't load; the rest is yours to see.
+2. **Read every sheet** against the list of common misses: cropped subject, floating part, missing
+   support, faceted curve, black interior, z-fighting stripes, inside-out face, part through a wall or
+   ceiling, door that can't open, roof past the ceiling, unlit night view, mirrored or buried
+   lettering, stand-in that reads cheap. Zoom in on what a tile can't settle.
+3. Record each defect in `model/looks/<date>-<slug>.yaml`: name, where, round, and the fix, or
+   `estimate, not fixed` and why, or `handed on` with the issue or pull request. Fix, rebuild, `make look ROUND=2`, read it all again. A round that finds
+   nothing says what was looked at. `make check` fails while anything is open.
+4. Put the sheets in the pull request. Never one with a private photo in it.
+
+After three rounds on one surface, call it an estimate instead of tuning the measurement.
+For one part, frame the shot from its bounding box and hide what's in front.
+
 - **A review pass beats one more look.** Agents compare the model with the photos room by
   room and facade by facade and write corrections as data; apply them as data, and keep a
   log of which were applied and which weren't.
@@ -308,6 +337,12 @@ A modelling session's cost is turns times context, not this file. One lead that 
 300M cached tokens over ~640 turns. A redesign of the same scale run the way below used
 about 40% of the tokens and of the cost.
 
+- **Route by whether a script can check the result.** An exact spec with a passing check goes to
+  the cheaper model. Hard drawings, old plans, ambiguous briefs, long jobs and anything that edits a
+  master file go to the larger one. Limits that must hold go in permissions and gates, not
+  prose. Checks finish in about a minute and run on the exported file. Reasons and dated figures
+  (December 2026), and when a standalone CAD tool like Claude 3D Builds fits (one small part, never the
+  house), are in `docs/routing.md`.
 - **Split before designing.** When `build.py` (or one site file) passes about 60 KB, split it
   into one module and one numbers file per part (a room, a facade, the yard) before any
   design work, and prove the split is a no-op: the build writes byte-identical GLBs (`cmp`, or
@@ -316,7 +351,7 @@ about 40% of the tokens and of the cost.
   one shared brief (frame, levels, layers, the loop, what counts as a stand-in) and a
   paragraph of design direction per part, and reads one contact sheet per part per round.
   It never reads a big file whole or a full-size still.
-- **One worker per part, on a cheaper model** (`model: sonnet` on the Agent call), each
+- **One worker per part**, cheaper when its part has a check (`model: sonnet` on the Agent call), each
   owning its module and numbers file. Workers draft small (half-size, low-sample stills;
   for the viewer, a small Playwright viewport), tile them into one sheet, pipe build output
   through `tail`, and hand back about 250 words, the sheet's path, and "still weak". The
@@ -327,9 +362,7 @@ about 40% of the tokens and of the cost.
     breaks every sibling's build.
   - Prefix new material names with your part (`kitchen.counter`), so recolors and the
     drawings' coverage table don't collide.
-  - Interiors must be lit: a dark tile is a bug, not a mood. The commonest worker failure is a
-    correct room rendered nearly black. Check a dusk still too, and make it show something the
-    day still doesn't (lit windows, lamps).
+  - Interiors must be lit: the commonest worker failure is a correct room rendered nearly black.
   - Shared files (views, materials, `options.yaml`) get small targeted edits; the lead does
     the full build, `make check` and the drawings at the end.
 - **Cap machine load** when the machine is shared: one render at a time behind a lock (for
@@ -347,8 +380,7 @@ After each session, log it (`make tokens`), so the next one can see what this co
 
 ## The default viewer: every model ships with these
 
-The example's viewer is the starting point for every site, and these are part of it, not
-extras. Check each one off before showing a model to anyone:
+These are part of every site, not extras. Check each one off before showing a model to anyone:
 
 - [ ] **The shared controls** (`site/viewer-controls/`): the one key map, Walk, the joystick,
       the view angle, the `?` help. Below.
@@ -362,6 +394,8 @@ extras. Check each one off before showing a model to anyone:
 - [ ] **The handoff** (`handoff.json`, `handoff/AGENTS.md`): `/agents.md`, `/llms.txt`, the
       agent kit zip and a "Build on this model" link, so someone else's AI can build on it.
       Section 9.
+- [ ] **A look record** (`model/looks/`), two rounds or more, nothing open, its sheets in the pull
+      request; and `make geometry` clean but for its ledger. Section 5.
 - [ ] **Browser checks pass on a desktop and a phone**: `make test-controls`,
       `make test-minimap`, `make test-photos` (they drive the page; reading code isn't a test).
 
@@ -437,48 +471,9 @@ is that plus the camera's turn from +Y, and the needle is rotated by minus the b
   from a map and check it against a dated photo's shadows. Only a model drawn with +Y to
   true north has `y_bearing: 0`.
 
-The lessons behind the controls, for when you change them:
-
-- **Orbit** with `rotateSpeed` 0.45 and `dampingFactor` 0.1, so a swipe doesn't spin the
-  house. Double-tap flies to the spot at half the distance (clamped 3 to 12 m) over 0.6 s.
-- **Walk starts where you are.** Keep the camera and its look, and level only the roll.
-  Leaving Walk keeps your position and look, orbiting a point 3 m ahead; it never flies
-  back to the view before walking.
-- **One view per room, and an overview start.** Every room gets an eye-level inside view
-  computed from its polygon (with a per-room override; render each, since the default
-  fails in small rooms), and an empty link opens on an outside overview, never on
-  foot; pressing Walk from there starts at the main entrance. Details in
-  `docs/viewer.md`, "Floors and inside views".
-- **Look** is a YXZ Euler, pitch clamped to ±1.5. Track `clientX/Y` yourself, because iOS
-  leaves `movementX` at 0 for touches. Look follows only the pointer that started it.
-- **Stay level:** flatten the facing vector, and divide by `max(1, hypot(x, y))` so
-  diagonals aren't faster.
-- **Joystick** only on `(pointer: coarse)`: a 128 px disc and 48 px rim, analogue, with pointer capture.
-- **Hold to speed up:** 1.5 m/s for 1.2 s, then a smoothstep to 3x over 2.5 s.
-- **Double-tap** is your own detector (iOS sends no `dblclick`): 350 ms, 30 px, one finger.
-  Skip glass. In Walk, a floor stands you on it at 1.6 m and a wall stops you 0.6 m short.
-- **Touch hygiene:** `touch-action: none` while walking. Clear keys on `blur`.
-- **Walk collisions:** test walls against front faces only, and ignore anything the walker
-  starts inside (the first hit is a back face), or a start inside a chair can't move. Find
-  the floor with a down ray from knee height, throttled to about every 90 ms, and climb
-  steps up to about 0.35 m. Leave doors out of the wall test so doorways are open, and
-  ignore roofs and trees. Big ground meshes go on a grid lookup, not a raycast.
-- **Zoom acts on the model, never the page:** cancel Ctrl-wheel everywhere and hand it to
-  the canvas, cancel Safari's `gesture*` events, make Ctrl/⌘ ± dolly the camera, and set
-  `user-scalable=no` and `touch-action: pan-x pan-y` on the page (`docs/viewer.md`).
-- **Trees never block the model.** Draw them in leaf; fade or cut whole any tree between
-  the camera and the orbit target or near the camera (per-tree base attribute, decided in
-  the vertex shader). Hide them in the colour pass only, never the shadow pass
-  (`customDepthMaterial` without the cut), so sun studies stay right.
-- **Nothing over the middle:** the comment panel docks right on a desktop and is a short
-  bottom sheet on a phone. Interior doors can be left out or drawn semi-transparent when
-  they only block the view; exterior doors stay solid. Floor views clip under that floor's
-  ceiling, never through the windows (`docs/viewer.md`, "Floors and inside views").
-- Portrait phones need a wider vertical FOV (72 vs 50; 95 in a view marked `inside`, so it
-  widens instead of backing out through a wall). Lenses are full-frame focal lengths matched
-  across the screen's diagonal. On a desktop, `setViewOffset` centers the picture beside the panel.
-- Test in a browser, not by reading code. Headless renders under 20 fps, so test that speed
-  rises over a hold rather than the absolute speed.
+Before you change how the viewer moves (orbit, Walk, the joystick, double-tap, zoom, trees in the
+way), read `docs/viewer.md`, "The lessons behind the controls". Each one is a thing that went wrong
+on a real phone.
 
 ## Gotchas
 
@@ -503,9 +498,7 @@ The lessons behind the controls, for when you change them:
   never on fixed sleeps.
 - A stair with n risers has n - 1 treads. The last step lands on the walk. A stair of one
   to three steps with no floor above is still steps, not a minimum flight.
-- **Check every top against what's over it.** A liner drawn full height poked through a
-  sloped roof, end walls stood up as parapets, partitions stopped short of the ceiling:
-  clip walls to the roof or ceiling above (`docs/model.md`, "Evidence").
+- **Check every top against what's over it**, and clip walls to it (`docs/model.md`, "Evidence").
 - A new kind of file reference means updating everything that lists files: the loader,
   any "every published file is referenced" check, and the "referenced files exist" test.
 - Terrain, trees and sun have their own traps (carve under floors, no-data heights, whole

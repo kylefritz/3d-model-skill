@@ -1,0 +1,182 @@
+# What was seen on the review sheets, round by round (docs/look.md has the format and the names).
+# `make look` shoots the sheets into out/look/; they go in the pull request, not in git.
+title: Example house, every side, floor and room, after the checks were green
+date: 2026-12-22
+
+rounds:
+  - round: 1
+    date: 2026-12-22
+    source: "9cbd0a1c7144"
+    views: &full [corner-front-left, corner-front-right, corner-back-right, corner-back-left, front, back, top,
+      first-floor-plan, second-floor-plan, dusk-front, dusk-back, room-living, room-dining,
+      room-kitchen, room-front-bedroom, room-back-bedroom, room-study, photo-street, photo-rear-yard,
+      photo-kitchen, phone]
+    looked_at: >
+      All five sheets, then crops at twice the size of the rear court, the porch, the front sills,
+      the kitchen corner and the first floor plan. Each photo against the model from its camera.
+  - round: 2
+    date: 2026-12-22
+    source: "9cbd0a1c7144"
+    views: *full
+    looked_at: >
+      All five sheets again after two viewer fixes: the tops of the upstairs walls and the porch at
+      dusk first, then the outside for anything the new shadow bias broke (no acne on the walls).
+  - round: 3
+    date: 2026-12-22
+    source: "9cbd0a1c7144"
+    views: *full
+    looked_at: >
+      The outside and above sheets, re-framed with the back steps in the subject. The rear landing
+      is whole in every shot. Nothing new; the ten geometry defects below still show.
+  - round: 4
+    date: 2026-12-22
+    source: "54779786684d"
+    views: *full
+    looked_at: >
+      All five sheets after the geometry fixes, then the porch end, the doorway upstairs, the slider and
+      the rear court at twice the size against round 1. The first shot of this round showed cut brick in
+      front of the slider's sill and a doorway nobody could make out, white in white. Both were fixed
+      (a sill pan, wood casing) and the whole round was shot again; these are those pictures.
+
+defects:
+  # fixed here
+  - name: light-leak-upstairs
+    miss: other
+    where: [room-front-bedroom, room-back-bedroom, room-study]
+    found: 1
+    status: fixed
+    seen_fixed: 2
+    why: >
+      A sunlit strip along the top of the back walls. The shadow bias was 5 cm deep, so the roof
+      cast no shadow just under itself. It is 2 mm now (site/app.js).
+  - name: porch-dark-at-dusk
+    miss: unlit night view
+    where: [dusk-front, dusk-back]
+    found: 1
+    status: fixed
+    seen_fixed: 2
+    why: The porch lights were on and lit nothing, a black deck under a lit window. Lamp power raised (site/app.js).
+  - name: back-steps-cropped
+    miss: cropped subject
+    where: [back, top]
+    found: 2
+    status: fixed
+    seen_fixed: 3
+    why: >
+      The review set counted all concrete as sidewalk, so the frame ignored the landing. It was in
+      round 1 too, and missed. Concrete within 2.5 m of the house now counts (tools/look.py).
+
+  # geometry, seen in rounds 1 to 3 and fixed in model/build.py
+  - name: party-wall-stripes
+    miss: z-fighting stripes
+    where: [corner-back-left, back, dusk-back, photo-rear-yard]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      The west party wall runs to the outside face of the rear wall, so plaster and brick share one plane.
+      The party walls stop behind the face brick now.
+  - name: front-sill-specks
+    miss: z-fighting stripes
+    where: [corner-front-right, corner-front-left, front]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      Brick shows through the stone sills. A sill sits inside the brick under it and their tops are level.
+      The brick is cut for each sill, and make geometry fails on two faces in one plane.
+  - name: side-guards-stop-short
+    miss: missing support
+    where: [corner-front-left, corner-front-right, first-floor-plan]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      Both side guards end in the air a foot from the house, with no post and no wall to land on.
+      It is also a 12" hole in a guard whose rule is 4". The railing sheet and cut list use the same run.
+      The run goes to the wall, in the model, the railing sheet and the cut list.
+  - name: porch-roof-open-ends
+    miss: missing support
+    where: [corner-front-left, corner-front-right, dusk-front, phone]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      Nothing closes the triangle between the porch ceiling and the sloped roof, so you see in from both sides.
+      A trimmed board closes each end.
+  - name: porch-seams-level
+    miss: floating part
+    where: [corner-front-right, dusk-front]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      The standing seams are level boxes under a sloped roof. They show as two dark bars through the open end.
+      The seams follow the slope.
+  - name: brick-inside-the-corner
+    miss: part through a wall or ceiling
+    where: [room-living, room-dining]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      The end of the rear wall's face brick shows as a red strip in the plaster beside the kitchen opening.
+      The brick stops at the corner and the plaster wraps it.
+  - name: hole-in-the-floor
+    miss: other
+    where: [first-floor-plan, room-dining]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      A 12" square at the wing's inside corner has no floor or ceiling. The plan shows grass through it.
+      The floor and ceiling run through to the wing.
+  - name: no-upstairs-ceiling
+    miss: black interior
+    where: [room-front-bedroom, room-back-bedroom, room-study, second-floor-plan]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      Upstairs there is only the underside of the roof slab, nearly black. The first floor has a plaster ceiling.
+      Both upstairs ceilings are plaster now.
+  - name: study-has-no-door
+    miss: door that cannot open
+    where: [second-floor-plan]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      The wall between the back bedroom and the study is solid. The generator's own comment says it has a doorway.
+      A cased 2' 8" doorway is in house.yaml, an estimate like the wall it is in.
+  - name: slit-beside-the-slider
+    miss: other
+    where: [room-kitchen]
+    found: 1
+    status: fixed
+    seen_fixed: 4
+    why: >
+      Daylight shows between the door frame and the opening. The shim space is real; nothing covers it inside.
+      The shim space is filled and cased.
+
+  # left as they are
+  - name: dotted-wall-seams
+    miss: other
+    where: [corner-front-right, room-kitchen, room-study, front]
+    found: 1
+    status: estimate, not fixed
+    why: >
+      Hairline dots where wall pieces meet, from cutting a wall into rectangles around its openings.
+      They come and go with the zoom. Cutting walls as one outline would end them.
+  - name: sconce-without-a-fixture
+    miss: missing support
+    where: [dusk-back]
+    found: 1
+    status: estimate, not fixed
+    why: A glow on the brick with no lamp under it. The lights are for reading the model at night, not a lighting design.
+  - name: no-stair
+    miss: other
+    where: [first-floor-plan, second-floor-plan]
+    found: 1
+    status: estimate, not fixed
+    why: The example has no partitions and no stair (house.yaml says so), so nobody could get upstairs.

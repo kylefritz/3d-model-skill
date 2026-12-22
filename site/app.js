@@ -34,7 +34,7 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, {left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 120});
 sun.shadow.camera.updateProjectionMatrix();   // without this it keeps the default 10 m box and the porch gets no shadows
-sun.shadow.bias = -0.0004;
+sun.shadow.bias = -0.00002;   // a share of near-far (119 m): -0.0004 was 5 cm, and the sun leaked in along the top of the upstairs walls
 sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
 const fill = new THREE.DirectionalLight(0xffffff, 0.6);
@@ -233,7 +233,7 @@ function buildLamps() {
   for (const l of contract.lights || []) {
     const p = new THREE.PointLight(l.color, 0, 9, 2);
     p.position.set(...l.at);
-    p.userData.power = l.power * 0.06;
+    p.userData.power = l.power * 0.2;   // at 0.06 the porch lights lit nothing: a black deck under a lit window
     lamps.add(p);
   }
 }

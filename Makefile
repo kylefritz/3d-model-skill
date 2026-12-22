@@ -1,7 +1,10 @@
-.PHONY: build drawings scan-sheets kit check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build geometry drawings scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
+
+geometry: build   ## do the parts fit: overlaps, floating parts, doors that hit something, faces that flicker (docs/geometry-check.md)
+	uv run model/geometry.py
 
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
@@ -12,11 +15,15 @@ scan-sheets: build ## site/scan/sheets: the scan beside the model, linked from t
 kit: drawings scan-sheets   ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
 	python3 tools/agent_kit.py handoff.json
 
-check: kit        ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff
+check: kit        ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff, the parts against each other
 	uv run model/check.py
+	uv run model/geometry.py
+	uv run tools/test_geometry_check.py
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
 	uv run tools/check_refs.py
+	uv run tools/test_look.py
+	uv run tools/look.py --check
 	python3 tools/agent_kit.py handoff.json --check
 	python3 -m unittest tools/test_agent_kit.py
 
@@ -28,6 +35,9 @@ serve: drawings scan-sheets   ## http://localhost:8000
 
 shots:            ## README images from a running `make serve`
 	uv run tools/screenshots.py http://localhost:8000/ docs/img
+
+look:             ## with `make serve` running: the review set, tiled into sheets to read, in out/look/round-N (ROUND=2, ONLY="back top")
+	uv run tools/look.py http://localhost:8000/ $(if $(ROUND),--round $(ROUND)) $(if $(ONLY),--only $(ONLY))
 
 test-viewer:      ## drive a running `make serve` on an emulated iPhone
 	uv run tools/check_viewer.py http://localhost:8000/

@@ -24,6 +24,7 @@ wing:
   depth: 14'
   side: east               # the wing hugs the east party wall; the court is to the west
   roof_drop: 1'            # wing roof sits this far below the main roof
+  study_doorway: {x: 10', width: 2' 8", height: 6' 8"}   # estimate: upstairs, from the back bedroom to the study
 
 front:
   source: tape

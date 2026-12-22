@@ -458,10 +458,12 @@ export function mountDiagrams(o) {
 
   // ---------------------------------------------------------------- hands on the drawing
   const hands = new Map(); let grab = null;
+  // Keep getting a finger's moves when it slides off. A tap so quick that it is over already can't be held; it still counts.
+  function hold(el, e) { try { el.setPointerCapture(e.pointerId); } catch { /* gone already */ } }
   const local = (e, el = stage) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
   stage.addEventListener('pointerdown', e => {
     if (!drawing || e.target.closest('button') || (e.pointerType === 'mouse' && e.button)) return;
-    stage.setPointerCapture(e.pointerId); stage.focus({preventScroll: true});
+    hold(stage, e); stage.focus({preventScroll: true});
     const p = local(e); hands.set(e.pointerId, p);
     if (hands.size === 2) { const [a, b] = [...hands.values()]; grab = {pinch: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]}; if (tool) { tool.lift = false; overlay(); } return; }
     const touch = e.pointerType !== 'mouse';
@@ -549,7 +551,7 @@ export function mountDiagrams(o) {
   pmap.addEventListener('pointerdown', e => {
     if (!S || !pm || (e.pointerType === 'mouse' && e.button)) return;
     const p = local(e, pmap), touch = e.pointerType !== 'mouse';
-    pmap.setPointerCapture(e.pointerId);
+    hold(pmap, e);
     pull = {id: e.pointerId, from: p, touch, shift: e.shiftKey || e.metaKey || e.ctrlKey, before: S, far: false};
     if (S.view.kind === 'section' && pm.line && (inStrip() || segDist(p, ...pm.line) < (touch ? 22 : 9) || Math.hypot(p[0] - pm.knob[0], p[1] - pm.knob[1]) < 24)) pull.cut = centre(S.view.cut);
     e.preventDefault();

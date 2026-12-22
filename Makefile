@@ -61,7 +61,7 @@ test-diagrams:    ## the diagrams: the math in node, then on a running `make ser
 	node --test tools/check_diagram_*.mjs
 	uv run tools/check_diagrams.py http://localhost:8000/
 
-break-diagrams:   ## does that check fail when it should? breaks the page eight ways, one at a time, on its own server
+break-diagrams:   ## does that check fail when it should? breaks the page nine ways, one at a time, on its own server
 	uv run tools/test_check_diagrams.py
 
 refs:             ## list the reference photos in model/refs/*.yaml and what is refused (writes nothing)

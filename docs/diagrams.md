@@ -473,7 +473,7 @@ The interface, `node --test tools/check_diagram_state.mjs` and `uv run tools/che
 5. A frame while dragging the cut takes the page under 50 ms of processor time, times four for a phone.
 6. The viewer's button, on foot, opens on that room; the viewer doesn't hear its keys; Close gives the viewer back.
 
-The checks themselves: `uv run tools/test_check_diagrams.py` breaks the page eight ways (a size a foot long, an
+The checks themselves: `uv run tools/test_check_diagrams.py` breaks the page nine ways (a size a foot long, an
 estimate that looks measured, a link that forgets) and each has to be caught in words. `python3 tools/test_diagrams_sync.py`
 does the same to a copied module and to its data.
 

@@ -33,6 +33,7 @@ BREAKS = {
     "sizes a foot too long": ("phone", "diagrams/dims.js", "const ft = Math.floor(whole / 12), inch", "const ft = Math.floor(whole / 12) + 1, inch", "the kitchen shows"),
     "estimates look measured": ("phone", "diagrams/dims.js", "sign: isEstimate(basis) ? PM : ''});", "sign: ''});", "measured and estimated look different"),
     "the page scrolls sideways": ("phone", "index-free", "", "", "nothing scrolls sideways"),
+    "a quick tap is lost": ("phone", "diagrams/diagrams.js", "catch { /* gone already */ }", "finally { /* gone already */ }", "a tap too quick to hold"),
     "a layer won't turn off": ("phone", "diagrams/state.js", "yes ? on.add(id) : on.delete(id)", "on.add(id)", "a layer turns off"),
     "a link forgets dimensions": ("phone", "diagrams/state.js", "(mine[key] ||= []).push(", "[].push(", "the link opens the same drawing"),
     "keys leak into the viewer": ("panel", "diagrams/diagrams.js", "e.stopPropagation();   // a viewer's keys", ";   // a viewer's keys", "are not heard by the viewer"),

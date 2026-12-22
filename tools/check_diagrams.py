@@ -62,7 +62,7 @@ TEXTS = "() => [...document.querySelectorAll('.dg-host svg text')].map(t => t.te
 SVG = "() => document.querySelector('.dg-host svg').outerHTML"
 # What the last touches were and what the page made of them, for when a press finds nothing
 HANDS = "() => JSON.stringify({bar: document.querySelector('.dg-tool').innerText, said: document.querySelector('.dg-toast')?.innerText, mine: diagrams.get().mine, stage: (b => [b.x, b.y, b.width, b.height].map(Math.round))(document.querySelector('.dg-stage').getBoundingClientRect()), hands: (window.hands || []).slice(-14)})"
-WATCH = "window.hands = []; for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(t, e => hands.push([t.slice(7), Math.round(e.clientX), Math.round(e.clientY), Math.round(performance.now()), e.target.className?.baseVal ?? e.target.className]), true)"
+WATCH = "window.hands = []; for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(t, e => hands.push([t.slice(7), Math.round(e.clientX), Math.round(e.clientY), Math.round(performance.now()), e.target.className?.baseVal ?? e.target.className]), true); const was = Element.prototype.setPointerCapture; Element.prototype.setPointerCapture = function (id) { try { return was.call(this, id); } catch (e) { hands.refused = (hands.refused || 0) + 1; hands.push(['capture refused', String(e)]); throw e; } }"
 SETTLED = "() => { const d = diagrams.drawing(); return !!d && !d.quick && !document.querySelector('.dg-busy') && JSON.stringify(d.view) === JSON.stringify(diagrams.view()); }"
 
 
@@ -128,6 +128,9 @@ class Page:
         return self.p.evaluate(AT, [u, v])
 
     def clean(self):
+        refused = self.p.evaluate("window.hands?.refused || 0")
+        if refused:
+            print(f"     {self.name}: the browser would not hold {refused} pointers", flush=True)
         self.ok(not self.errors, f"no errors in the console {self.errors[:2]}")
 
 
@@ -217,6 +220,7 @@ def phone(p, browser, base, data, shots):
     readable(pg, "floor plan")
     sideways(pg)
     marked(pg)
+    quick_tap(pg)
 
     pg.p.touchscreen.tap(*pg.at((x0 + x1) / 2, (y0 + y1) / 2 + 30))
     pg.settle()
@@ -346,6 +350,16 @@ def phone(p, browser, base, data, shots):
     sideways(pg)
     pg.clean()
     ctx.close()
+
+
+def quick_tap(pg):
+    """A tap that is over before the page hears of it: the browser won't hold its pointer, and it still has to count."""
+    pg.p.evaluate("() => { const s = document.querySelector('.dg-stage'); s.setPointerCapture = () => { throw new DOMException('No active pointer', 'NotFoundError'); }; }")
+    pg.p.touchscreen.tap(*pg.at(96, 100))
+    pg.settle()
+    pg.ok(pg.view()["rooms"] == ["living"], f"a tap too quick to hold still picks a room ({pg.title()})")
+    pg.p.evaluate("() => { delete document.querySelector('.dg-stage').setPointerCapture; }")
+    pg.press("Whole floor", ".dg-head")
 
 
 def desktop(p, browser, base, data, shots):

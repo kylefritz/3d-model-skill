@@ -2,11 +2,13 @@
 
 A page, written before any geometry, by whoever asks and whoever builds. Most rework comes from
 something nobody said: which photo was newer, how the door opens, who the model is for. Copy the
-template, answer every line, and write "don't know" where you don't. Three rules:
+template, answer every line, and write "don't know" where you don't. Four rules:
 
 - **Ranges, not adjectives.** "A gap of 1/4 to 1/2 in", not "a snug fit". If a script can't test
   the line, a person has to, so say who.
 - **Say how parts meet and how they move.** That's where models break.
+- **Every model ships with its 2D diagrams** ([diagrams.md](diagrams.md)), so ask for what they need while someone is on site: wall
+  thickness, ceiling heights, sill and head heights. A room without them is drawn with less, and says so.
 - **Name what the model can't know.** An honest gap gets filled. A guess gets built.
 
 ## Template
@@ -41,6 +43,7 @@ deliverables:
   - site/: the viewer, one GLB per option, first load under 6 MB
   - site/drawings/: a sheet set per door and per railing, with cut and buy lists, SVG and PDF
   - site/drawings/set/: the whole house on ten sheets, SVG, PDF at true scale and DXF
+  - site/diagrams/: plans, sections and sides of any room, floor or the outside, dimensioned; every model ships with them
   - kit/example-house-agent-kit.zip: the data and the model for someone else's agent
 drawings:
   profile: permit-review; ARCH C (24 x 18 in), 1/4 in to the foot

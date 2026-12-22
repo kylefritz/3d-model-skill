@@ -1,6 +1,6 @@
 ---
 name: 3d-model
-description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make floor plans, elevations, sections, a permit-review drawing set, construction drawings, a cut list or a buy list from the model, record an animated walkthrough, check the model against photos by standing where each was taken with the photo laid over the model, publish or fix the viewer (Walk mode, the phone joystick, the mini map, the north indicator, the Comment button), read and answer the notes people send from the viewer, or make a model agent accessible (agents.md, llms.txt, an agent kit) so someone else's AI can build on it.
+description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make construction drawings, a permit-review drawing set (plans, elevations, sections, schedules), a cut list or a buy list from the model, get floor plans, sections, elevations or a dimensioned 2D diagram of a room or a whole floor (SVG, PNG, PDF, DXF), record an animated walkthrough, check the model against photos by standing where each was taken with the photo laid over the model, publish or fix the viewer (Walk mode, the phone joystick, the mini map, the 2D diagrams, the north indicator, the Comment button), read and answer the notes people send from the viewer, or make a model agent accessible (agents.md, llms.txt, an agent kit) so someone else's AI can build on it.
 ---
 
 # 3d-model
@@ -21,7 +21,7 @@ brief -> capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sourc
 ```
 
 Read the doc for the step you're on: `docs/capture.md`, `docs/model.md`, `docs/viewer.md`,
-`docs/parameters.md`, `docs/geometry-check.md`, `docs/look.md`, `docs/drawings.md`,
+`docs/parameters.md`, `docs/geometry-check.md`, `docs/look.md`, `docs/drawings.md`, `docs/diagrams.md`,
 `docs/publish.md`, `docs/comments.md`, `docs/minimap.md`, `docs/photos.md`, `docs/handoff.md`.
 `docs/brief.md` comes before any of them.
 
@@ -120,6 +120,8 @@ Also set, before anyone looks at it:
   height in inches) for floor plans.
 - `rooms:` in `house.yaml` for the mini map, and the reference photos in `model/refs/*.yaml`
   (section 5). Every model ships with both.
+- The **diagram data**, `site/data/diagram.json`, written by the generator (`model/diagram.py` here). Every model ships with
+  it. "The 2D diagrams", below.
 
 ## 4. Parameters
 
@@ -239,6 +241,9 @@ both places.
 8. Where it can, `check.py` cuts the GLB and compares it with the drawing (the hole in the
    brick against the masonry opening, baluster sections against the cut list). Add a cut
    check like that for each new kind of sheet.
+
+These sheets are for a job someone will do. For a plan of a room, a section, a side of the house or "how wide is
+that", don't draw one: send a link to the 2D diagrams (below).
 
 ## 7. Publish: ask which
 
@@ -402,6 +407,8 @@ These are part of every site, not extras. Check each one off before showing a mo
       the view angle, the `?` help. Below.
 - [ ] **The mini map** (`site/minimap/`): rooms and places by name, a tab per floor, tap to
       walk there. The generator writes it from the model's own rooms.
+- [ ] **The 2D diagrams** (`site/diagrams/`): plans, sections, walls and sides of any room, floor or the
+      outside, dimensioned, from the generator's `diagram.json`; the page, and the button in the viewer. Below.
 - [ ] **Photos over the model** (`site/photos/`): every reference photo listed, pinned, and
       standable, with the Model ↔ Photo slider and `?photo=<id>` links. At least one outside
       and one inside; each with `fit_px`; none of people; private ones only behind sign-in.
@@ -415,7 +422,7 @@ These are part of every site, not extras. Check each one off before showing a mo
 - [ ] **A look record** (`model/looks/`), two rounds or more, nothing open, its sheets in the pull
       request; and `make geometry` clean but for its ledger. Section 5.
 - [ ] **Browser checks pass on a desktop and a phone**: `make test-controls`,
-      `make test-minimap`, `make test-photos` (they drive the page; reading code isn't a test).
+      `make test-minimap`, `make test-diagrams`, `make test-photos` (they drive the page; reading code isn't a test).
 
 ## Viewer controls
 
@@ -451,6 +458,22 @@ or a name starts Walk there, standing on that floor.
 - **Test it in a browser, desktop and phone:** tap three or more places on different floors
   and check each ends in Walk, in that place, on its floor (`tools/check_minimap.py`).
 - Improve it here and copy it out, as with the controls.
+
+### The 2D diagrams
+
+Every model ships with `site/diagrams/` (adding it: the module's README; the data and design: `docs/diagrams.md`).
+A person taps a room, several, a floor or the outside; picks bird's eye or profile; drags the cut; turns layers on
+and off; puts a dimension between any two points; shares the link, or saves SVG, PNG, PDF to scale or DXF.
+
+- **The generator writes `diagram.json`** from the same numbers as the geometry, never from the GLB: slicing a display
+  mesh gives hollow walls. Use `diagram_data.py`; it refuses a wrong file. Each thing says how sure it is (`basis`,
+  `source`), and an estimate prints dashed with a ±. Leave out what you don't know: the drawing says what is missing.
+- **Ids are in people's links.** Never rename one.
+- **Copy it with `tools/diagrams_sync.py`**, which pins the commit in `VERSION`; `--check` in the site's check fails on an
+  edited copy, a wrong `diagram.json` or a viewer without the link. Fix the module here, then sync.
+- **Compare it with the 3D model** once per project: a plan of each floor, a section, each side, one room, on a phone too.
+- **Answer with a link.** "How wide is the kitchen?" is `diagrams/#r=kitchen`. The address holds the whole drawing.
+- It is not a survey and not a permit drawing, and says so on every page. Don't take that line off.
 
 ### Photos over the model
 

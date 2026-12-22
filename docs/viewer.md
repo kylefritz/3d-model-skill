@@ -132,6 +132,12 @@ A small plan in the corner: rooms and places by name, a tab per floor, the camer
 a room to walk in it. The module is `site/minimap/`; the contract, the wiring and the layout
 rules are in [minimap.md](minimap.md).
 
+## The 2D diagrams
+
+**2D diagrams** in the dock opens plans, sections, walls and sides of the house over the viewer, on the room you stand
+in if you are walking. It is also a page of its own, `diagrams/`, and a link to a drawing is a link to that page. The module is
+`site/diagrams/`; adding it to a site is in its README and the data it reads is in [diagrams.md](diagrams.md).
+
 ## Reference photos
 
 The photos the model was checked against, each with its solved camera. Pick one from the

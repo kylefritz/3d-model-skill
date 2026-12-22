@@ -34,6 +34,11 @@ LiDAR scans to plan a back porch. Every dimension says where it came from
   depth, with a cut list and a buy list. Web pages you can read on a phone, and PDFs.
 - **A mini map**: a small plan with the rooms and the yard named and the camera marked. Tap
   a room and you are walking in it, on that floor ([docs/minimap.md](docs/minimap.md)).
+- **2D diagrams**: tap a room, a floor or the outside and get a plan, a ceiling plan, a section you
+  can drag, a wall square on, a side or the roof, with its dimensions. Turn layers on and off, measure
+  between any two points, share the link, or save SVG, PNG, PDF to scale or DXF. It is one folder of
+  plain JavaScript that draws from a JSON file, for any model
+  ([docs/diagrams.md](docs/diagrams.md), [how to add it](site/diagrams/README.md)).
 - **Photos over the model**: stand where a reference photo was taken, with the photo laid
   over the model and a slider between the two. The strongest check a model gets
   ([docs/photos.md](docs/photos.md); the example's "photos" are renders, since the house
@@ -67,6 +72,10 @@ left thumb (hold it to speed up, double-tap anywhere to go there).
 | **Existing (as measured)** | **Scan points, model ghosted** |
 | ![](docs/img/existing-rear.png) | ![](docs/img/scan-ghost.png) |
 
+| Any room, dimensioned | A section, where you drag it |
+| --- | --- |
+| ![](docs/img/diagrams-room.png) | ![](docs/img/diagrams-section.png) |
+
 | Slider install, Andersen 200 | Railing, 36" guard |
 | --- | --- |
 | ![](docs/img/drawing-door-elevation.png) | ![](docs/img/drawing-railing.png) |
@@ -81,7 +90,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3. No other installs.
 $ make check
 wrote 73 GLBs, 12.40 MB, 143724 faces
 wrote 15 drawing sets to site/drawings/
-wrote 10 sheets to site/drawings/set/: SVG, PDF and DXF each, example-house-drawings.pdf, source 97b61e0cb076
+wrote 10 sheets to site/drawings/set/: SVG, PDF and DXF each, example-house-drawings.pdf, source 03e510e5ec85
 ok: 73 GLBs, first load 0.68 MB, all 12.40 MB
 ok   31983 solids in 23 scenes, 476 motion poses: 0 failing
 $ make serve            # http://localhost:8000
@@ -89,6 +98,7 @@ $ make look ROUND=1     # every side, floor, room and photo, tiled into sheets t
 $ make test-viewer      # drives it on an emulated iPhone
 $ make test-photos      # stands in each reference photo, desktop and phone; checks the north indicator
 $ uv run tools/solve_camera.py points.yaml   # where a photo was taken, from known corners
+$ make test-diagrams    # picks rooms, cuts, dimensions, shares and saves, desktop and phone
 $ make check-drawings   # every label readable on a phone, then PDFs
 $ make tours            # records the tours to docs/img
 $ make demo-scan        # registers a fake LiDAR scan to the model

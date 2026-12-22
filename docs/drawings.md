@@ -26,7 +26,7 @@ model/sheets.yaml       (which sheets, cuts, scales)       ─┘               
 
 ```
 $ make sheets
-wrote 10 sheets to site/drawings/set/: SVG, PDF and DXF each, example-house-drawings.pdf, source 97b61e0cb076
+wrote 10 sheets to site/drawings/set/: SVG, PDF and DXF each, example-house-drawings.pdf, source 03e510e5ec85
 $ uv run tools/drawing_set.py model/sheets.yaml --check
 $ uv run tools/drawing_set.py model/sheets.yaml --png out/sheets     # look at them
 ```
@@ -139,10 +139,9 @@ counts, and so does a porch roof. `crop: {of: "room:porch", pad: [24, 30, 48]}` 
 note can stand on a thing instead of a coordinate: `at: {of: "item:landing", at: [0.5, 0.35]}`.
 
 Call a side front, rear, left or right, as seen from the street. "West" is only right if the side faces west: the
-elevations print the bearing, and the check compares the two. 
+elevations print the bearing, and the check compares the two.
 
-When a label lands badly, `move: {room: [dx, dy]}` in points
-moves it. A set that doesn't fit its sheet stops with how many inches it is over: drop a scale or take
+When a label lands badly, `move: {room: [dx, dy]}` in points moves it. A set that doesn't fit its sheet stops with how many inches it is over: drop a scale or take
 a bigger sheet, and never let the tool shrink it.
 
 ## What the check proves
@@ -165,7 +164,8 @@ a bigger sheet, and never let the tool shrink it.
   is hatched on some sheet, and everything new is marked as new on another.
 - **To scale:** the words, the bar and the lines agree; the PDF page is the named size; the DXF is full size.
 - **It opens elsewhere:** the PDF carries its own lettering (Liberation Sans, `tools/drawset/fonts/`) and the day it
-  was built; the DXF's dashes are as long on the sheet as in the PDF.
+  was built; the DXF's dashes are as long on the sheet as in the PDF
+  (ezdxf's own sheet renderer ignores `$PSLTSCALE` and draws them solid; its model space is right).
 - **Honest:** estimates say ±, the lot says it isn't a survey, floors that no stair joins are mentioned, no claims, no
   contact details.
 
@@ -173,8 +173,8 @@ a bigger sheet, and never let the tool shrink it.
 right rule says so. The rules can't see a bad drawing, so **look at every sheet**, whole and at phone width,
 twice: once to fix, once to see that the fix didn't break the next thing. The Solid rule exists because a
 fix emptied this house's party walls and every other rule still passed. The rules on mirrors, schedules and lintels
-exist because a reviewer flipped an elevation, typed over a schedule and read the demolition sheet, and nothing said no. When looking finds a fault, add the
-rule that would have found it.
+exist because a reviewer flipped an elevation, typed over a schedule and read the demolition sheet, and nothing said no.
+When looking finds a fault, add the rule that would have found it.
 
 ## In another repository
 
@@ -229,6 +229,10 @@ correction to a stair or a door goes in that data, not in a code constant. Stair
 floor are drawn dashed (DN under UP). Each sheet fits its own extents: drop to the next
 scale (1/4" to 3/16") when a floor doesn't fit, and say so in the title block, rather than
 let the drawing run under it.
+
+**Which one?** These sheets are designed one by one, for a job someone will do. For "how wide is the kitchen" or "a
+section through here", use the [diagrams](diagrams.md): anyone can pick a room, cut it, dimension it and print it, and
+nobody has to write a brief. Both read the same numbers.
 
 ## The register
 

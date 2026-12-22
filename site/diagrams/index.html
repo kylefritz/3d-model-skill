@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Diagrams</title>
+<meta name="description" content="Pick a room or a floor and get a dimensioned plan, section or side view.">
+<link rel="stylesheet" href="diagrams.css">
+<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #f6f4ef; overscroll-behavior: none; } #app { position: fixed; inset: 0; }</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript>This page draws plans in your browser and needs JavaScript.</noscript>
+<script type="module">
+// ?data=  the diagram.json to draw, on this site only (default ../data/diagram.json)
+// ?home=  where "back" goes, on this site only (default ../, the viewer)
+import {mountDiagrams} from './diagrams.js';
+const q = new URLSearchParams(location.search);
+const here = (name, usual) => { try { const u = new URL(q.get(name) || usual, location.href); return u.origin === location.origin && /^https?:$/.test(u.protocol) ? u.href : new URL(usual, location.href).href; } catch { return new URL(usual, location.href).href; } };
+const dg = mountDiagrams({parent: document.getElementById('app'), url: here('data', '../data/diagram.json'), home: here('home', '../')});
+dg.ready.then(ok => { const t = ok && dg.el.querySelector('.dg-name')?.textContent; if (t) document.title = `${t}: diagrams`; });
+window.diagrams = dg;   // for tests and for anyone with a console
+</script>
+</body>
+</html>

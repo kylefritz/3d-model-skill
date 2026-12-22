@@ -1,9 +1,176 @@
 # Drawings: plans someone can build from
 
-Once the model has the right numbers, a contractor or the person at the lumber yard wants
-the same numbers on paper. The trap is a second copy: a CAD file or a hand sketch that
-drifts the day the model changes. Here the drawings are generated from the same
-functions that build the 3D model, every time.
+Once the model has the right numbers, a contractor, the permit office or the person at the lumber
+yard wants the same numbers on paper. The trap is a second copy: a CAD file or a hand sketch that
+drifts the day the model changes. Here every drawing is generated from the model, every time.
+
+There are two kinds, and a model of a building ships both:
+
+| | Shows | Made by | Written by a person |
+| --- | --- | --- | --- |
+| **The drawing set** | The whole building: site, plans, roof, elevations, sections, schedules, cover | `tools/drawing_set.py`, for any model | `model/sheets.yaml`: which sheets, cuts and scales |
+| **Installation sheets** | One piece of work close up: how a door goes in, how a rail is built, what to cut and buy | `model/drawings.py`, for this house | `model/drawings.yaml`: a brief per sheet |
+
+The set reads the building as `diagram.json` ([its schema](../site/diagrams/diagram.schema.json)), which is
+also what the viewer's room diagrams read, so paper and screen can't disagree.
+
+# The drawing set
+
+![The proposed plans, to scale, from the model](img/set-A-102.png)
+
+```
+site/data/diagram.json  (rooms, walls, openings, how sure) ─┐
+the GLBs the viewer shows (cut and seen, hidden lines out) ─┼─> tools/drawing_set.py ─> SVG, PDF, DXF per sheet
+model/sheets.yaml       (which sheets, cuts, scales)       ─┘                        ─> one PDF, a page to read it on
+```
+
+```
+$ make sheets
+wrote 10 sheets to site/drawings/set/: SVG, PDF and DXF each, example-house-drawings.pdf, source 97b61e0cb076
+$ uv run tools/drawing_set.py model/sheets.yaml --check
+$ uv run tools/drawing_set.py model/sheets.yaml --png out/sheets     # look at them
+```
+
+No Blender. Lines come from the GLBs the viewer loads: a plan or a section is the model cut by a
+plane, an elevation is the model looked at square on with hidden lines removed. Words and numbers
+come from `diagram.json`, which says how each one is known. Nothing in `sheets.yaml` is a dimension.
+
+- **SVG** to read, on a page that shows each sheet whole and then each drawing at a size a phone can read.
+- **PDF** at true scale: the page is the named sheet (ARCH C is 24 x 18 in). Print at 100 %. The scale
+  bar under each drawing survives a copier that shrinks it; the words don't.
+- **DXF** in inches, full size in model space, on named layers, with the sheet as a scaled layout.
+
+## Which drawings a model must have
+
+Say what the model is for with `profile:`. The check fails when a sheet on this list is missing, unless
+`omitted:` gives the reason, and the cover prints the reason.
+
+| `profile` | For | Must have |
+| --- | --- | --- |
+| `permit-review` | A change someone will ask permission for | Cover, site plan, floor plans existing and proposed, demolition if anything goes, roof plan, every side, two sections, door, window and room schedules |
+| `existing-record` | A building as it is | The same without site plan, demolition and proposed plans |
+| `interior` | Rooms and what goes in them | Cover, a plan of every floor drawn, two sections, schedules |
+| `object` | Furniture, a gate, a machine | Cover, a plan, two sides, a section |
+
+```yaml
+omitted:
+  roof plan: nobody has been on the roof; a drone survey is booked
+```
+
+Sheet numbers follow the usual pattern, discipline then type then two digits: `G-001` cover, `C-101`
+site, `D-101` demolition, `A-1xx` plans, `A-2xx` elevations, `A-3xx` sections, `A-5xx` details,
+`A-6xx` schedules. An installation sheet from `drawings.py` is listed on the cover under `related:`.
+
+## Prepared for permit review, never permit-ready
+
+The set says **"Prepared for permit review. Not a survey, not engineered, not sealed, not approved"**
+on every sheet, and the check fails without it. It also fails on "permit-ready", "approved",
+"certified", "sealed" and "code compliant", because a model can't make any of those true. The cover
+lists what only someone else can supply:
+
+| Who | What the set does not have |
+| --- | --- |
+| Surveyor | Boundary survey, lot lines, setbacks, grades |
+| Structural engineer | Lintels, beams, footings, loads: no member is sized |
+| Architect or engineer | Seals where they are asked for, and responsibility for the code |
+| On site | Soil and footings, framing hidden in floors and walls, what fire-rated walls are made of |
+| The city | Zoning, flood and historic decisions, waivers, the permit |
+
+Add to it with `by_others:`. Never draw a seal, a property line from a tax map as if it were surveyed, a
+beam size nobody calculated, or a footing nobody has seen. Leave it off and say so. Offices differ on
+sheet size, minimum lettering and what must be sealed, so ask before printing. This is a drafting
+standard, not legal advice.
+
+**A lot line is an estimate until `lot.survey` names the survey.** Until then it is drawn blue and
+labelled "estimated: not a survey", and so are the setbacks.
+
+## Measured and estimated
+
+- A number whose `basis` is estimated or unknown prints with **±**, in blue italics, to the inch.
+- A part is drawn in the blue short dash when its item in `diagram.json` is estimated (the tool finds the
+  solids inside the item's shapes), or its material is under `materials.estimated`. A piece that is not
+  a closed solid is never marked this way, because it may be the side of a measured wall: use the material.
+- One look, one meaning: the red dash is only ever "to be removed", the blue one only ever "estimated",
+  solid black is new, grey is existing. Each sheet prints a key for what it uses.
+- A dimension from a measured thing to an estimated one is an estimate.
+- `sure:` and `open:` on each sheet say the rest in words. The cover's table of sources is made from the data.
+
+## Dates and fingerprints
+
+Every sheet prints the day it was built and the first 12 characters of a sha256 over everything it was
+drawn from: the sheets file, `diagram.json`, the GLBs, the model's YAML and generators, and the tool.
+Nobody types either. Change the model without redrawing and `--check` says `stale`. Two prints with the
+same fingerprint are the same drawing. `SOURCE_DATE_EPOCH` fixes the date for a repeatable build.
+
+No email address or phone number goes in a title block unless the project asks (`project.contact: true`).
+
+## `sheets.yaml`
+
+The example's is [`model/sheets.yaml`](../model/sheets.yaml). The parts:
+
+| Key | |
+| --- | --- |
+| `root`, `data`, `out` | The repository from here, `diagram.json`, where the set goes |
+| `size`, `profile` | `ARCH A` to `D`, `ANSI A` to `D`, `ISO A4` to `A1`; a sheet may have its own `size` |
+| `project` | `slug`, `title`, `subtitle`, `about`; `address` only if it may be printed |
+| `states` | Each design state: `name`, its `era` in `diagram.json`, and the `glbs` that show it. Oldest first |
+| `materials` | What each GLB material is: `wall floor glass ground roof site context`, `estimated`, `plan_omit`. Patterns allowed |
+| `patterns` | Courses to draw on a material, by their real step: `{cladding.brick: 8}` |
+| `frame` | `gltf-m` (default: metres, Y up) or `z-up-in` for a mesh already in the model's inches |
+| `grade`, `levels` | Heights by reference: `wall:front.top`, `item:sidewalk.top`, `room:porch.floor`, `storey:second` |
+| `lot` | Where the outline is, its `basis` and `source`, and `survey` once there is one. Or a `lot` item in `diagram.json` |
+| `cuts` | Section lines, if not the ones suggested in `diagram.json`: `{A: {name, line, look: left}}` |
+| `sources` | Other files that make the set stale: the model's YAML and generators |
+| `omitted`, `related`, `by_others`, `links` | Words for the cover and the page |
+| `sheets` | `number`, `title`, `kind`, `brief`, `sure`, `notes`, `open`, `state`, `scale`, and `rows` of drawings |
+
+A drawing is `{kind: plan, storey: first}`, `{kind: elevation, side: front}`, `{kind: section, cut: A}`,
+`{kind: roof}`, `{kind: site}` or `{kind: corner}`. `compare: existing` fills what's new in black;
+`compare: proposed, demolition: true` hatches what goes, worked out as the difference between the two
+models, so nothing is left off by hand. When a label lands badly, `move: {room: [dx, dy]}` in points
+moves it. A set that doesn't fit its sheet stops with how many inches it is over: drop a scale or take
+a bigger sheet, and never let the tool shrink it.
+
+## What the check proves
+
+`--check` reads the files people get, and cuts the model again:
+
+- **Current:** the fingerprint matches, and every file is the one that was built.
+- **Complete:** every sheet the profile needs, every section marked on a plan with its sheet number,
+  every opening tagged and in the schedule, north on every plan.
+- **Readable:** no words over words, no line through words, nothing off the sheet, nothing under 8
+  points (about 1/9 in; a half-size print still reads).
+- **True:** each figure equals the distance it spans, that distance measured on the paper at the printed
+  scale gives the same number, and both ends are on an edge of the model cut again.
+- **Solid:** every wall in `diagram.json` that a plan or section goes through is filled in on the sheet, and
+  what a demolition elevation hatches is the openings in the data. The data never saw the mesh, so a cut
+  that went wrong can't agree with itself.
+- **To scale:** the words, the bar and the lines agree; the PDF page is the named size; the DXF is full size.
+- **Honest:** estimates say ±, the lot says it isn't a survey, no claims, no contact details.
+
+`tools/test_drawing_set.py` breaks a copy of the set some thirty ways, one at a time, and sees that the
+right rule says so. The rules can't see a bad drawing, so **look at every sheet**, whole and at phone width,
+twice: once to fix, once to see that the fix didn't break the next thing. The Solid rule exists because a
+fix emptied this house's party walls and every other rule still passed. When looking finds a fault, add the
+rule that would have found it.
+
+## In another repository
+
+1. Copy `tools/drawing_set.py` and `tools/drawset/`. `uv` fetches what they need.
+2. Write a `diagram.json` exporter for your model ([the schema](../site/diagrams/diagram.schema.json); this
+   house's is `model/diagram.py`). Every wall, opening and room with its `basis` and `source`.
+3. Copy `model/sheets.yaml` and change the states, materials and sheets. Give every material a role.
+4. Build, `--check`, then `--png` and read every sheet.
+5. Add both commands to `make check`, link `drawings/set/` from the viewer, and list the PDF and DXFs in
+   `handoff.json`.
+
+Walls have to be closed solids for a cut to have an inside to fill. A mesh that isn't closed is
+drawn as lines, and the sheet names the material that is open.
+
+# Installation sheets
+
+The rest of this page is the close-up sheets: one door, one railing, with what to cut and buy.
+They are drawn by the same functions that build the 3D model.
 
 ```
 house.yaml + doors.yaml ─┬─> build.py ──> GLBs

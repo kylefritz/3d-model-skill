@@ -1,0 +1,34 @@
+# Furniture and fixtures for the diagrams (model/diagram.py -> site/data/diagram.json, docs/diagrams.md).
+# The house is made up and so is this: sizes are ordinary catalogue sizes, positions are by eye.
+# The 3D model doesn't draw these yet, so every one is `estimate` and says so on the diagram.
+#
+#   at    [x, y] of the piece's lower-left corner, model feet and inches (house.yaml axes)
+#   size  [along x, along y, height]
+#   z     bottom above the floor of its storey (default 0)
+#   parts optional boxes instead of one: [[x0, x1, y0, y1, z0, z1], ...] in inches from `at` and z
+source: estimate
+first:
+  - {id: sofa, name: Sofa, type: furniture, room: living, at: [1' 3", 6'], size: [36", 84", 33"],
+     parts: [[0, 36, 0, 84, 0, 17], [0, 9, 0, 84, 17, 33], [9, 36, 0, 7, 17, 24], [9, 36, 77, 84, 17, 24]]}
+  - {id: coffee-table, name: Coffee table, type: furniture, room: living, at: [5' 6", 7' 6"], size: [24", 48", 17"],
+     parts: [[0, 24, 0, 48, 15.5, 17], [1, 3, 1, 3, 0, 15.5], [21, 23, 1, 3, 0, 15.5], [1, 3, 45, 47, 0, 15.5], [21, 23, 45, 47, 0, 15.5]]}
+  - {id: bookcase, name: Bookcase, type: furniture, room: living, at: [13' 11", 5'], size: [13", 72", 78"]}
+  - {id: dining-table, name: Dining table, type: furniture, room: dining, at: [6' 6", 20' 6"], size: [36", 72", 30"],
+     parts: [[0, 36, 0, 72, 28.5, 30], [1, 4, 1, 4, 0, 28.5], [32, 35, 1, 4, 0, 28.5], [1, 4, 68, 71, 0, 28.5], [32, 35, 68, 71, 0, 28.5]]}
+  - {id: sideboard, name: Sideboard, type: furniture, room: dining, at: [1' 1", 21'], size: [18", 60", 34"]}
+  - {id: base-cabinets, name: Base cabinets, type: casework, room: kitchen, at: [12' 11", 33'], size: [25", 102", 36"],
+     parts: [[1, 25, 0, 102, 0, 34.5], [0, 25, 0, 102, 34.5, 36]]}
+  - {id: wall-cabinets, name: Wall cabinets, type: casework, room: kitchen, at: [13' 11", 33'], size: [13", 102", 30"], z: 54"}
+  - {id: sink, name: Sink, type: plumbing, room: kitchen, at: [13' 3", 35' 6"], size: [18", 30", 9"], z: 27.5"}
+  - {id: refrigerator, name: Refrigerator, type: appliance, room: kitchen, at: [12' 6", 41' 9"], size: [30", 33", 69"]}
+  - {id: living-light, name: Ceiling light, type: light, room: living, at: [7' 5", 8'], size: [14", 14", 5"], z: 8' 9"}
+  - {id: dining-pendant, name: Pendant, type: light, room: dining, at: [7' 3", 22' 9"], size: [18", 18", 12"], z: 5' 6"}
+  - {id: kitchen-light, name: Ceiling light, type: light, room: kitchen, at: [9' 11", 37' 5"], size: [14", 14", 5"], z: 8' 9"}
+second:
+  - {id: front-bed, name: Queen bed, type: furniture, room: front-bedroom, at: [4' 10", 8' 10"], size: [64", 84", 48"],
+     parts: [[2, 62, 2, 82, 0, 24], [0, 64, 82, 84, 0, 48]]}
+  - {id: front-dresser, name: Dresser, type: furniture, room: front-bedroom, at: [1' 1", 3'], size: [19", 60", 34"]}
+  - {id: back-bed, name: Full bed, type: furniture, room: back-bedroom, at: [1' 3", 18'], size: [79", 56", 44"],
+     parts: [[2, 79, 1, 55, 0, 24], [0, 2, 0, 56, 0, 44]]}
+  - {id: study-desk, name: Desk, type: furniture, room: study, at: [12' 6", 36'], size: [30", 60", 30"],
+     parts: [[0, 30, 0, 60, 28.5, 30], [1, 29, 1, 3, 0, 28.5], [1, 29, 57, 59, 0, 28.5]]}

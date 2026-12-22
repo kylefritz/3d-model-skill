@@ -15,6 +15,7 @@ template, answer every line, and write "don't know" where you don't. Three rules
 purpose:       # the decision this model is for, in one sentence
 reader:        # who opens it, on what: viewer | drawings | fabrication | video
 deliverables:  # files and pages, each with its format
+drawings:      # profile (permit-review | existing-record | interior | object), paper size, who gets them, what is left out and why
 frame:         # origin on a durable feature, axes, which way is north
 units:         # what the data is written in, what the export is in
 evidence:      # every source with its date, best first; what wins when two disagree
@@ -39,7 +40,12 @@ reader:
 deliverables:
   - site/: the viewer, one GLB per option, first load under 6 MB
   - site/drawings/: a sheet set per door and per railing, with cut and buy lists, SVG and PDF
+  - site/drawings/set/: the whole house on ten sheets, SVG, PDF at true scale and DXF
   - kit/example-house-agent-kit.zip: the data and the model for someone else's agent
+drawings:
+  profile: permit-review; ARCH C (24 x 18 in), 1/4 in to the foot
+  for: the owner first, then a contractor, an engineer for the lintels, and the permit office
+  others supply: survey, engineering, seals, what is inside the walls, the permit
 frame:
   origin: outside face of the front wall, west party line, first-floor finished floor. Never moves.
   axes: x project east along the front, y from the front wall to the yard, z up

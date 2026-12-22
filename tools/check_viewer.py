@@ -213,6 +213,7 @@ def main(base):
         hrefs = page.evaluate("[...document.querySelectorAll('a.drawings')].map(a => a.getAttribute('href'))")
         check("drawings/porch-42-6/" in hrefs, f"porch drawings link follows the sliders ({hrefs})")
         check("drawings/door-marvin/" in hrefs, "door drawings link follows the door")
+        check("drawings/set/" in hrefs and page.request.get(base + "drawings/set/").ok, "the drawing set is linked and there")
         r = page.request.get(base + "drawings/porch-42-6/")
         check(r.ok and "porch-42-6.pdf" in r.text(), "that drawing set exists")
         page.click("#panel-toggle")

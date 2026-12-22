@@ -519,6 +519,8 @@ function extraSections() {
   check(ev, 'Ghost the model', 'ghost', applyEvidence);
   const sheets = Object.assign(document.createElement('a'), {href: 'scan/sheets/', className: 'drawings', textContent: 'Scan vs model sheets ↗', target: '_blank'});
   ev.append(sheets);
+  const set = Object.assign(document.createElement('a'), {href: 'drawings/set/', className: 'drawings', textContent: 'Drawing set: plans, elevations, sections ↗', target: '_blank'});
+  ev.append(set);
   check(ev, 'Lot lines', 'lot', applyEvidence);
 
   const files = section('Save & share');

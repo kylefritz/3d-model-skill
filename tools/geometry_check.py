@@ -817,6 +817,15 @@ def _walk(at, best, t):
     return best, at
 
 
+def _inside(x, t):
+    """Is the point x inside the closed mesh? By how much of the sky its triangles cover, seen from x."""
+    a, b, c = (t - x).transpose(1, 0, 2)
+    la, lb, lc = (np.linalg.norm(k, axis=1) for k in (a, b, c))
+    over = (a * np.cross(b, c)).sum(1)
+    under = la * lb * lc + (a * b).sum(1) * lc + (b * c).sum(1) * la + (c * a).sum(1) * lb
+    return np.arctan2(over, under).sum() > np.pi      # 2 pi inside, 0 outside
+
+
 def _ball(v, t, n):
     """(diameter, middle) of about the biggest ball inside a closed mesh. From points on every face,
     push a ball inward until it touches another face; then walk the best one to where it fits best."""
@@ -847,8 +856,13 @@ def _ball(v, t, n):
             if not smaller.any():
                 break
             r[live] = np.where(smaller, np.minimum(r[live], (w * w).sum(1) / np.maximum(2 * down, 1e-12)), r[live])
-        if r.max() > best:
-            best, at = _walk(q[r.argmax()] - r.max() * d[r.argmax()], float(r.max()), t)
+        # At an edge thinner than about 0.08 degrees the far face is too close to the near one to stop
+        # the ball, which is then left outside the solid. Such a start says nothing, so try the next.
+        for j in np.argsort(-r, kind="stable"):
+            if r[j] <= best:
+                break
+            if _inside(q[j] - r[j] * d[j], t):
+                best, at = _walk(q[j] - r[j] * d[j], float(r[j]), t)
     return 2 * best, at
 
 

@@ -166,7 +166,6 @@ Don't trust a render, and don't trust yourself reading one. Every link has a che
 | Parts to each other | `make geometry`, in `make check` ([geometry-check.md](geometry-check.md)) | Two parts overlap, a part floats, a door hits something on the way, two faces flicker |
 | Phone budget | `make check` | First load over 6 MB |
 | Scan to model | `make demo-scan` / `tools/register_scan.py` | Residuals over what you said the scan is good for |
-| Part to part | `make geometry` | Parts overlap, float, share a plane, or hit something as they move ([geometry-check.md](geometry-check.md)) |
 | Model to eye | `make look`, twice | The subject is cut off, a frame is black, or the [look record](look.md) leaves a defect open. The rest is reading the sheets |
 
 The loop: change the YAML, `make check`, `make look`, read the sheets, write down what you see

@@ -61,7 +61,7 @@ AT = "([u, v]) => { const p = new DOMPoint(u, -v).matrixTransform(document.query
 TEXTS = "() => [...document.querySelectorAll('.dg-host svg text')].map(t => t.textContent)"
 SVG = "() => document.querySelector('.dg-host svg').outerHTML"
 # What the last touches were and what the page made of them, for when a press finds nothing
-HANDS = "() => JSON.stringify({bar: document.querySelector('.dg-tool').innerText, said: document.querySelector('.dg-toast')?.innerText, mine: diagrams.get().mine, stage: (b => [b.x, b.y, b.width, b.height].map(Math.round))(document.querySelector('.dg-stage').getBoundingClientRect()), hands: (window.hands || []).slice(-14)})"
+HANDS = "() => JSON.stringify({bar: document.querySelector('.dg-tool').innerText, said: document.querySelector('.dg-toast')?.innerText, mine: diagrams.get().mine, live: document.querySelector('.dg [aria-live]')?.textContent, over: [...document.querySelectorAll('.dg-end, .dg-ring, .dg-ghost, .dg-snap text')].map(n => n.outerHTML.slice(0, 160)), px: document.querySelector('.dg-host svg').getScreenCTM().a, stage: (b => [b.x, b.y, b.width, b.height].map(Math.round))(document.querySelector('.dg-stage').getBoundingClientRect()), hands: (window.hands || []).slice(-14)})"
 WATCH = "window.hands = []; for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(t, e => hands.push([t.slice(7), Math.round(e.clientX), Math.round(e.clientY), Math.round(performance.now()), e.target.className?.baseVal ?? e.target.className]), true); const was = Element.prototype.setPointerCapture; Element.prototype.setPointerCapture = function (id) { try { return was.call(this, id); } catch (e) { hands.refused = (hands.refused || 0) + 1; hands.push(['capture refused', String(e)]); throw e; } }"
 SETTLED = "() => { const d = diagrams.drawing(); return !!d && !d.quick && !document.querySelector('.dg-busy') && JSON.stringify(d.view) === JSON.stringify(diagrams.view()); }"
 
@@ -106,7 +106,7 @@ class Page:
         try:
             b.wait_for(timeout=8000)
         except Exception:
-            check(False, f"{self.name}: there is no button {text!r} to press: {self.p.evaluate(HANDS)}")
+            check(False, f"{self.name}: there is no button {text!r} to press: {self.p.evaluate(HANDS)} {self.errors}")
             raise
         b.tap() if self.name == "phone" else b.click()
         self.settle()
@@ -316,7 +316,7 @@ def phone(p, browser, base, data, shots):
     pg.press("Set", ".dg-tool")
     pg.p.touchscreen.tap(*[v + 4 for v in pg.at(x1, y1)])
     pg.p.wait_for_timeout(200)
-    pg.ok("Drag it" in pg.p.inner_text(".dg-tool"), f"the second tap sets the other end {'' if 'Drag it' in pg.p.inner_text('.dg-tool') else pg.p.evaluate(HANDS)}")
+    pg.ok("Drag it" in pg.p.inner_text(".dg-tool"), f"the second tap sets the other end {'' if 'Drag it' in pg.p.inner_text('.dg-tool') else pg.p.evaluate(HANDS)} {pg.errors}")
     m = pg.at((x0 + x1) / 2, (y0 + y1) / 2)
     pg.touch([m, [m[0], m[1] + 40]])
     pg.shot("placing")

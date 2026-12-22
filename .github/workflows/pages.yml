@@ -26,6 +26,9 @@ jobs:
       - run: uv run model/build.py
       - run: uv run model/drawings.py
       - run: uv run model/check.py
+      # do the parts fit: overlaps, floating parts, doors that hit something; and the check fails when it should
+      - run: uv run model/geometry.py
+      - run: uv run tools/test_geometry_check.py
       - run: uv run tools/scan_sheets.py --out site/scan/sheets
       # the shared key map: every canonical key present, one meaning each, none rebound
       - run: node tools/check_keymap.mjs

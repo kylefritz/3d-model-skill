@@ -1,0 +1,35 @@
+# Exceptions to the geometry check (make geometry, docs/geometry-check.md). One entry per joint
+# someone looked at and decided to keep, with a reason and the size it had. Anything new, or bigger
+# than its entry, fails; so does an entry that no longer matches anything.
+#
+#   a, b        piece names, * and ? allowed (slot/what#n, see model/geometry.py)
+#   kind        intended: this is how it is meant to be. known: a real defect not fixed yet,
+#               printed on every run
+#   max_volume  in3 the two may share; max_area in2 of face in one plane; max_gap in inches of air
+
+- a: house/ground
+  b: porch/walk
+  kind: intended
+  reason: The concrete walk is let 1/2" into the ground, and the ground is one flat slab with no hole cut for it.
+  max_volume: 1140      # the 6' porch, whose walk is longest
+
+- a: "*/shingle*"
+  b: "*/shingle*"
+  same_group: true
+  kind: intended
+  reason: Shingles lap. Each butt hangs up to 3/8" over the thin tips of the course below.
+  max_volume: 0.5
+
+- a: porch/roof*
+  b: cladding/*
+  kind: intended
+  reason: Siding runs on behind the porch roof. The roof meets the wall at a height that depends on its pitch, and the cladding files are built once for every pitch; the joint is under the flashing.
+  max_volume: 15.1
+  max_area: 1.4         # the corner boards end on the party line, and so does the roof
+
+- a: porch/seam*
+  b: cladding/*
+  kind: intended
+  reason: The roof's standing seams run into the siding with the roof they are on.
+  max_volume: 0.8
+  max_area: 1.6

@@ -167,5 +167,6 @@ from its query string.
 
 1. Add the field to `model/options.yaml`.
 2. Color: name the material in the generator. Swap: build one GLB per value and add a
-   slot. Range: put the moving part in a named node and write its travel to the contract.
+   slot. Range: put the moving part in a named node, write its travel to the contract, and add its
+   direction to `MOTIONS` in `model/geometry.py` so `make geometry` moves it and looks for what it hits.
 3. `make check`, then look.

@@ -1,7 +1,10 @@
-.PHONY: build drawings scan-sheets kit check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build geometry drawings scan-sheets kit check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
+
+geometry: build   ## do the parts fit: overlaps, floating parts, doors that hit something, faces that flicker (docs/geometry-check.md)
+	uv run model/geometry.py
 
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
@@ -12,8 +15,10 @@ scan-sheets: build ## site/scan/sheets: the scan beside the model, linked from t
 kit: drawings scan-sheets   ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
 	python3 tools/agent_kit.py handoff.json
 
-check: kit        ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff
+check: kit        ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff, the parts against each other
 	uv run model/check.py
+	uv run model/geometry.py
+	uv run tools/test_geometry_check.py
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
 	uv run tools/check_refs.py

@@ -45,12 +45,16 @@ written once in wall coordinates and work on any wall:
 ```python
 def clad_lap(part, wall, spec):
     board, exposure, thick = 8.25, 7.0, 5 / 16        # HardiePlank 8 1/4" at 7" exposure
+    face = trimmed(part, wall, proud=1.0)             # adds casings and corner boards; what's left is for siding
     z = wall.z0 + 1
     while z < wall.z1 - 0.5:
-        for a, b in wall.free(5.5, wall.length - 5.5, z, z + exposure):   # skip the windows
-            part.add("paint.body", wall.solid(a, b, z, z + exposure, 0, thick * 2, taper=thick))
+        for band in face.bands(0, wall.length, z, min(z + exposure, wall.z1)):   # around the windows and trim
+            sloped(part, wall, "lap", band, z, exposure, thick * 2 + 0.05, thick)
         z += exposure
 ```
+
+Parts butt against each other the way they are built: a stile stops at the rail, siding stops at
+the casing. `make geometry` fails when two share a volume ([geometry-check.md](geometry-check.md)).
 
 Real specs where there are real specs: lap siding exposure from
 [James Hardie's table](https://pages.jameshardie.com/rs/966-NNK-991/images/RS23624_HS2412_National_Product_Catalog_1024.pdf),
@@ -159,6 +163,7 @@ Don't trust a render, and don't trust yourself reading one. Every link has a che
 | Spec sheet to model | `make check` | A door doesn't fit its rough opening, or the opening doesn't fit the wall |
 | Code basics | `make check` | A riser over 7 3/4", a tread under 10", a baluster gap of 4" or more, a guard under 36" |
 | Options to files | `make check` | Some combination of choices has no GLB |
+| Parts to each other | `make geometry`, in `make check` ([geometry-check.md](geometry-check.md)) | Two parts overlap, a part floats, a door hits something on the way, two faces flicker |
 | Phone budget | `make check` | First load over 6 MB |
 | Scan to model | `make demo-scan` / `tools/register_scan.py` | Residuals over what you said the scan is good for |
 | Model to eye | `make shots` | Nothing fails. Look at them |

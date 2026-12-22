@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 from PIL import Image, ImageDraw
 
@@ -27,7 +28,7 @@ GOOD = {
     "defects": [
         {"name": "a", "miss": "floating part", "where": ["back"], "found": 1, "status": "fixed", "seen_fixed": 2, "why": "set down"},
         {"name": "b", "miss": "other", "where": ["top"], "found": 1, "status": "estimate, not fixed", "why": "no evidence for it"},
-        {"name": "c", "miss": "other", "where": ["top"], "found": 2, "status": "handed on", "to": "the next pass", "why": "not ours"}],
+        {"name": "c", "miss": "other", "where": ["top"], "found": 2, "status": "handed on", "to": "#12", "why": "not ours"}],
 }
 
 
@@ -66,10 +67,31 @@ class Record(unittest.TestCase):
 
     def test_handed_on_says_to_whom(self):
         self.broken(lambda r: r["defects"][2].pop("to"), "not to whom")
+        self.broken(lambda r: r["defects"][2].update(to="later"), "give the issue or pull request")
+
+    def test_a_round_isnt_a_copy_of_the_last(self):
+        self.broken(lambda r: r["rounds"][1].update(looked_at="Every sheet, and the porch twice as LARGE."), "word for word round 1's")
+
+    def test_no_defects_is_said_out_loud(self):
+        self.broken(lambda r: r.pop("defects"), "say so with `defects: []`")
+        self.assertEqual(look.check_record({**GOOD, "defects": []}, CONTRACT), [])
+
+    def test_where_is_a_view_that_was_shot(self):
+        self.broken(lambda r: r["defects"][0].update(where=["narnia"]), "a: where says narnia")
+
+    def test_the_round_that_shows_the_fix_shot_it(self):
+        def change(r):   # three rounds, and the middle one only went back to the top
+            r["rounds"].append({**r["rounds"][1], "round": 3, "looked_at": "all of it a third time, for good measure"})
+            r["rounds"][1]["views"] = ["top"]
+            r["defects"].pop()
+        self.broken(change, "a: round 2 is said to show the fix, but shot none of back")
+
+    def test_a_bare_word_is_not_a_defect(self):
+        self.broken(lambda r: r.update(defects=["porch"]), "a bare word")
 
     def test_three_rounds_then_an_estimate(self):
         def change(r):
-            r["rounds"] = [{**r["rounds"][0], "round": n} for n in range(1, 6)]
+            r["rounds"] = [{**r["rounds"][0], "round": n, "looked_at": f"every sheet there is, time {n}"} for n in range(1, 6)]
             r["defects"][0]["seen_fixed"] = 5
         self.broken(change, "call it an estimate")
 
@@ -97,6 +119,52 @@ class Frames(unittest.TestCase):
         self.assertIsNone(look.picture_fault(ok))
         self.assertIn("nearly black", look.picture_fault(Image.new("RGB", (300, 200), (6, 6, 8))))
         self.assertIn("empty", look.picture_fault(Image.new("RGB", (300, 200), (200, 200, 190))))
+
+    def test_a_black_house_under_a_bright_sky(self):
+        """Most of the frame is sky and grass, so only the subject's own pixels can say it is black."""
+        im, house = Image.new("RGB", (300, 200), (220, 230, 235)), Image.new("L", (300, 200), 0)
+        for picture, tone in ((im, (4, 4, 5)), (house, 255)):
+            ImageDraw.Draw(picture).rectangle((110, 60, 190, 160), fill=tone)
+        self.assertIsNone(look.picture_fault(im))
+        self.assertIn("of the subject", look.picture_fault(im, house))
+        ImageDraw.Draw(im).rectangle((110, 60, 190, 160), fill=(140, 74, 54))
+        self.assertIsNone(look.picture_fault(im, house))
+
+    def test_a_blocked_room(self):
+        self.assertIsNone(look.room_fault(4.4, 5.5))
+        self.assertIn("0.3 m in front of the camera", look.room_fault(0.3, 5.5))
+
+    def test_what_the_page_couldnt_load(self):
+        """The viewer catches a failed download and carries on, so no error is thrown: the porch is just gone."""
+        on, errors = {}, []
+        look.watch(NS(on=on.__setitem__), errors)
+        on["response"](NS(status=200, url="http://x/model/house.glb"))
+        on["response"](NS(status=404, url="http://x/api/comments?site=a"))   # a static host has no comments
+        on["console"](NS(type="error", text="Failed to load resource: 404"))
+        on["console"](NS(type="log", text="hello"))
+        self.assertEqual(errors, [])
+        on["response"](NS(status=404, url="http://x/options/porch.glb"))
+        on["console"](NS(type="error", text="couldn't load options/porch.glb\n  at three.js"))
+        on["requestfailed"](NS(url="http://x/app.css", failure="net::ERR_CONNECTION_REFUSED"))
+        on["pageerror"]("TypeError")
+        self.assertEqual(errors, ["404 http://x/options/porch.glb", "couldn't load options/porch.glb",
+                                  "didn't load: http://x/app.css (net::ERR_CONNECTION_REFUSED)", "TypeError"])
+
+    def test_a_photo_stays_beside_its_model_shot(self):
+        """Portrait photos fit three across, which put one of them a row above its model shot."""
+        for size in ((90, 120), (160, 100), (100, 100)):
+            with tempfile.TemporaryDirectory() as d:
+                stills = []
+                for i in range(3):
+                    for j, name in enumerate(("ref", "model")):
+                        Image.new("RGB", size, (60 + 60 * i, 200 * j, 0)).save(Path(d) / f"{i}-{name}.png")
+                        stills.append(Path(d) / f"{i}-{name}.png")
+                look.contact_sheet.sheet(stills, Path(d) / "s.png", pairs=True)
+                im = Image.open(Path(d) / "s.png").convert("RGB")
+                px = im.load()
+                row = lambda tone: next(y for y in range(im.height) for x in range(im.width) if px[x, y] == tone)
+                for i in range(3):
+                    self.assertEqual(row((60 + 60 * i, 0, 0)), row((60 + 60 * i, 200, 0)), size)
 
     def test_private_photos_get_their_own_sheet(self):
         with tempfile.TemporaryDirectory() as d:

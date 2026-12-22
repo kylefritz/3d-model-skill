@@ -14,7 +14,9 @@ writes stills, labelled sheets (under 1568 px) and manifest.json to out/look/rou
 round.yaml to paste into the record. docs/look.md has the loop, the record and the common misses.
 
 A script can only catch the mechanical part, and it exits 1 on that: the subject closer than 8%
-to an edge of the frame, a frame that is nearly black or all one color, an error on the page.
+to an edge of the frame, a subject that is nearly black, a frame of all one color, a room seen from
+behind something, a file that didn't load or an error on the page. It can't know that part of the
+house was filed as scenery, so it names what the frame cuts near the house and leaves that to you.
 Whether the model is right is for whoever reads the sheets.
 
 Conventions it relies on, all of them this repo's viewer's: `window.viewer` (THREE, scene, camera,
@@ -51,7 +53,9 @@ IN_THE_WAY = "context,neighbor"
 MARGIN = 0.10        # what the camera aims for, on the tightest side
 MIN_MARGIN = 0.08    # what the check accepts
 MAX_MARGIN = 0.20    # more than this on every side and the subject is too small to judge
-DARK, DARK_SHARE = 20, 0.60      # luminance (0-255) that counts as near black, and how much of a frame may be
+DARK, DARK_SHARE = 20, 0.60      # luminance (0-255) that counts as near black, and how much of the subject may be
+CLEAR_SHARE = 0.4                # a room's camera should see at least this far across it
+OPTIONAL = re.compile(r"/api/|/favicon\.ico")   # what a static host doesn't have, and the page does without
 FLAT_SHARE = 0.85                # one color over this much of the frame: empty, or the camera is inside something
 TILES = 6                        # per sheet: two across, so a tile is about 780 px wide
 MAX_TRIES = 3                    # rounds of fixing one surface before it's called an estimate
@@ -89,6 +93,41 @@ PAGE = """({context, hide, mixed}) => {
     if (!page) { v.renderer.setPixelRatio(1); v.renderer.setSize(w, h); }
   };
   const draw = () => { v.renderer.render(v.scene, cam); return v.renderer.domElement.toDataURL('image/png'); };
+  // Which pixels are the subject: the same frame with it white and everything else black. A black
+  // house under a bright sky is a mostly bright picture.
+  const mask = () => {
+    const paint = c => new T.MeshBasicMaterial({color: c, side: T.DoubleSide, fog: false, toneMapped: false}), white = paint(0xffffff), black = paint(0x000000);
+    const was = [], hid = [], bg = v.scene.background, clear = v.renderer.getClearColor(new T.Color()).clone(), alpha = v.renderer.getClearAlpha();
+    const ours = new Set(meshes.filter(o => !context.includes(first(matName(o))) && !mixed.includes(first(matName(o)))));
+    v.scene.traverse(o => {
+      if (o.isMesh) { was.push([o, o.material]); o.material = ours.has(o) ? white : black; }
+      else if ((o.isLine || o.isPoints || o.isSprite) && o.visible) { hid.push(o); o.visible = false; }
+    });
+    v.scene.background = null; v.renderer.setClearColor(0x000000, 1);
+    const url = draw();
+    for (const [o, m] of was) o.material = m;
+    for (const o of hid) o.visible = true;
+    v.scene.background = bg; v.renderer.setClearColor(clear, alpha); white.dispose(); black.dispose();
+    return url;
+  };
+  // What counts as scenery, stands near the subject, and is cut by the frame: "concrete" here would
+  // mean the back steps are out of the picture and nobody was told.
+  const cutOff = pts => {
+    const near = new T.Box3(), p = new T.Vector3(), out = new Set();
+    for (const [x, y, z] of pts) near.expandByPoint(p.set(x, y, z));
+    near.expandByScalar(2.5);
+    for (const o of meshes) {
+      const name = matName(o), a = o.geometry.attributes.position;
+      if (!o.visible || !context.includes(first(name)) || out.has(name)) continue;
+      for (let i = 0; i < a.count; i++) {
+        p.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld);
+        if (!near.containsPoint(p)) continue;
+        p.project(cam);
+        if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1) { out.add(name); break; }
+      }
+    }
+    return [...out];
+  };
   // How much room is left on each side, as a share of the frame, measured from the camera as it ended up.
   const margins = pts => {
     cam.updateMatrixWorld(true);
@@ -123,10 +162,10 @@ PAGE = """({context, hide, mixed}) => {
         v.renderer.clippingPlanes = [new T.Plane(new T.Vector3(0, -1, 0), cut)];
         for (const o of meshes) for (const m of [].concat(o.material)) { sides.push([m, m.side]); m.side = T.DoubleSide; }
       }
-      const url = draw();
+      const seen = margins(pts), cut_off = cutOff(pts), subject = mask(), url = draw();   // the picture last: the phone's page is photographed as it's left
       if (!page) { for (const o of hidden) o.visible = true; }
       v.renderer.clippingPlanes = planes; for (const [m, s] of sides) m.side = s;
-      return {url, margins: margins(pts)};
+      return {url, subject, margins: seen, cut_off};
     },
     // Stand 0.5 m in from a corner of the room and look across it. The first corner with a clear
     // view wins: one behind a cabinet or an open door shows the cabinet.
@@ -143,11 +182,11 @@ PAGE = """({context, hide, mixed}) => {
         const from = new T.Vector3(eye[0], floor + 1.6, -eye[1]), to = new T.Vector3(at[0], floor + 1.0, -at[1]);
         ray.set(from, to.clone().sub(from).normalize());
         const clear = ray.intersectObjects(meshes, false)[0]?.distance ?? 1e3;
-        if (!best || clear > best.clear + 0.5) best = {from, to, clear};
+        if (!best || clear > best.clear + 0.5) best = {from, to, clear, across: d(eye, f)};
         if (clear > from.distanceTo(to) * 0.8) break;
       }
       cam.position.copy(best.from); cam.up.set(0, 1, 0); cam.lookAt(best.to); cam.updateMatrixWorld();
-      return {url: draw(), clear: best.clear};
+      return {url: draw(), clear: best.clear, across: best.across};
     },
     // The camera a reference photo was solved for: the same pinhole as tools/solve_camera.py.
     photo({at, heading, pitch, roll, vfov, w, h}) {
@@ -157,7 +196,7 @@ PAGE = """({context, hide, mixed}) => {
       cam.position.set(at[0], at[2], -at[1]); cam.up.set(0, 1, 0);
       cam.lookAt(at[0] + Math.sin(heading * r) * Math.cos(pitch * r), at[2] + Math.sin(pitch * r), -at[1] - Math.cos(heading * r) * Math.cos(pitch * r));
       cam.rotateZ(-(roll || 0) * r); cam.updateMatrixWorld();
-      return {url: draw()};
+      return {subject: mask(), url: draw()};
     },
     light(name) { if (!v.display || !v.applyLight) return false; v.display.light = name; v.applyLight(); return true; },
   };
@@ -199,20 +238,41 @@ def framing_fault(m):
     return None
 
 
-def picture_fault(im):
-    """Nearly black, or nearly all one color. Says nothing about a frame that is merely ugly."""
+def picture_fault(im, subject=None):
+    """Nearly black, or nearly all one color. Says nothing about a frame that is merely ugly.
+    `subject` is a mask, white where the model is: darkness is measured there, because sky and
+    grass keep the frame bright around a house that is black."""
     grey = im.convert("L")
+    where = subject.convert("L").resize(grey.size).point(lambda x: 255 if x > 127 else 0) if subject else None
+    inside = grey.histogram(where) if where else grey.histogram()
+    if sum(inside) and sum(inside[:DARK]) / sum(inside) > DARK_SHARE:
+        return (f"nearly black: {sum(inside[:DARK]) / sum(inside) * 100:.0f}% of {'the subject' if where else 'the frame'} "
+                "(unlit, inside a solid, or faces the wrong way out)")
     hist, n = grey.histogram(), grey.width * grey.height
-    dark = sum(hist[:DARK]) / n
-    if dark > DARK_SHARE:
-        return f"nearly black: {dark * 100:.0f}% of the frame (unlit, inside a solid, or faces the wrong way out)"
     flat = max(sum(hist[max(0, i - 1):i + 2]) for i in range(256)) / n
     if flat > FLAT_SHARE and ImageStat.Stat(grey).stddev[0] < 12:
         return f"empty: {flat * 100:.0f}% of the frame is one tone (the camera may be inside something)"
     return None
 
 
+def room_fault(clear, across):
+    """Something stands in front of the camera, whichever corner it tried."""
+    if clear < CLEAR_SHARE * across:
+        return f"blocked view: something {clear:.1f} m in front of the camera, in a room {across:.1f} m across"
+    return None
+
+
 # ---------------------------------------------------------------- shooting
+
+def watch(page, errors, where=""):
+    """What the page complains about, and what it asked for and didn't get. A viewer that catches a
+    failed download carries on, so the porch is missing and no error is thrown."""
+    page.on("pageerror", lambda e: errors.append(f"{where}{e}"))
+    # the browser's own line about a failed file says less than the response below
+    page.on("console", lambda m: errors.append(where + m.text.split("\n")[0]) if m.type == "error" and not m.text.startswith("Failed to load resource") else None)
+    page.on("response", lambda r: errors.append(f"{where}{r.status} {r.url}") if r.status >= 400 and not OPTIONAL.search(r.url) else None)
+    page.on("requestfailed", lambda r: errors.append(f"{where}didn't load: {r.url} ({r.failure})") if not OPTIONAL.search(r.url) and "ERR_ABORTED" not in str(r.failure) else None)
+
 
 def decode(url):
     return Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB")
@@ -225,13 +285,13 @@ def shoot(args):
     out = args.out / f"round-{n}"
     out.mkdir(parents=True, exist_ok=True)
     words = {k: getattr(args, k).split(",") for k in ("context", "hide", "mixed")}
-    W, H, shots, errors = 1200, 750, [], []
+    W, H, shots, errors, cut_off = 1200, 750, [], [], {}
 
-    def keep(name, im, group, fault=None, private=False, **facts):
+    def keep(name, im, group, fault=None, private=False, subject=None, **facts):
         folder = out / "private" if private else out
         folder.mkdir(exist_ok=True)
         im.save(folder / f"{name}.png")
-        flags = [f for f in (fault, picture_fault(im)) if f]
+        flags = [f for f in (fault, picture_fault(im, decode(subject) if subject else None)) if f]
         shots.append({"name": name, "group": group, "file": str((folder / f"{name}.png").relative_to(out)), "flags": flags, **facts})
         print(("FLAG " if flags else "ok   ") + name + (": " + "; ".join(flags) if flags else ""))
 
@@ -241,13 +301,17 @@ def shoot(args):
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         page = browser.new_page(viewport={"width": W, "height": H}, device_scale_factor=1)
-        page.on("pageerror", lambda e: errors.append(str(e)))
+        watch(page, errors)
         page.goto(f"{args.base}?{args.query or 'lot=0'}")
         page.wait_for_function(READY, timeout=90000)
         page.evaluate(PAGE, words)
         contract = page.evaluate("viewer.contract")
         photos = [q for q in contract.get("photos") or [] if args.private or not q.get("private")]
         names = expected(contract, args.private)
+        unknown = [n for n in args.only or [] if n not in names]
+        if unknown:
+            print(f"no shot called {', '.join(unknown)}. There are: {', '.join(names)}", file=sys.stderr)
+            return 2
 
         def fitted(name, group, dir_, light=None, pg=page, w=W, h=H, **kw):
             if name not in names or not wanted(name):
@@ -257,7 +321,9 @@ def shoot(args):
             got = pg.evaluate("a => look.fitted(a)", {"dir": dir_, "w": w, "h": h, "fov": 35, "margin": args.margin, **kw})
             if light:
                 pg.evaluate("n => look.light(n)", "day")
-            keep(name, decode(got["url"]), group, framing_fault(got["margins"]), margins={k: round(v, 3) for k, v in got["margins"].items()})
+            for m in got["cut_off"]:
+                cut_off.setdefault(m, []).append(name)
+            keep(name, decode(got["url"]), group, framing_fault(got["margins"]), subject=got["subject"], margins={k: round(v, 3) for k, v in got["margins"].items()})
 
         for name, (x, z) in CORNERS.items():
             fitted(name, "outside", [x, 0.6, z])
@@ -273,7 +339,7 @@ def shoot(args):
             name = f"room-{slug(r['id'])}"
             if wanted(name):
                 got = page.evaluate("a => look.room(a)", {"poly": r["poly"], "floor": r["floor"], "w": W, "h": H, "fov": 65})
-                keep(name, decode(got["url"]), "rooms", clear_m=round(got["clear"], 2))
+                keep(name, decode(got["url"]), "rooms", room_fault(got["clear"], got["across"]), clear_m=round(got["clear"], 2))
         for q in photos:
             name = f"photo-{slug(q['id'])}"
             if not wanted(name):
@@ -283,7 +349,7 @@ def shoot(args):
             h = round(W / q["aspect"])
             got = page.evaluate("a => look.photo(a)", {**{k: q.get(k) for k in ("at", "heading", "pitch", "roll", "vfov")}, "w": W, "h": h})
             theirs = Image.open(io.BytesIO(page.request.get(args.base + q["img"]).body())).convert("RGB").resize((W, h))
-            keep(name, decode(got["url"]), "photos", private=bool(q.get("private")), fit_px=q.get("fit_px"))
+            keep(name, decode(got["url"]), "photos", private=bool(q.get("private")), subject=got["subject"], fit_px=q.get("fit_px"))
             theirs.save(out / ("private" if q.get("private") else ".") / f"{name}-ref.png")
         page.close()
 
@@ -291,26 +357,29 @@ def shoot(args):
         if wanted("phone"):
             pw, ph = 390, 844
             page = browser.new_page(viewport={"width": pw, "height": ph}, device_scale_factor=2, is_mobile=True, has_touch=True)
-            page.on("pageerror", lambda e: errors.append(f"phone: {e}"))
+            watch(page, errors, "phone: ")
             page.goto(f"{args.base}?{args.query or 'lot=0'}&view=street")
             page.wait_for_function(READY, timeout=90000)
             page.evaluate(PAGE, words)
             got = page.evaluate("a => look.fitted(a)", {"dir": [1, 0.6, 1], "w": pw, "h": ph, "fov": 50, "margin": args.margin, "page": True, "sceneryToo": True})
             im = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
-            keep("phone", im, "phone", framing_fault(got["margins"]), margins={k: round(v, 3) for k, v in got["margins"].items()})
+            keep("phone", im, "phone", framing_fault(got["margins"]), subject=got["subject"], margins={k: round(v, 3) for k, v in got["margins"].items()})
         browser.close()
 
     sheets = tile(out, shots)
-    flags = [f"{s['name']}: {f}" for s in shots for f in s["flags"]] + [f"page error: {e}" for e in errors]
+    flags = [f"{s['name']}: {f}" for s in shots for f in s["flags"]] + [f"the page: {e}" for e in dict.fromkeys(errors)]
     source = contract.get("source_sha256", "")[:12]
     (out / "manifest.json").write_text(json.dumps({
-        "round": n, "date": dt.date.today().isoformat(), "source_sha256": source, "shots": shots, "sheets": sheets, "flags": flags}, indent=1) + "\n")
+        "round": n, "date": dt.date.today().isoformat(), "source_sha256": source, "shots": shots, "sheets": sheets, "flags": flags, "cut_off": cut_off}, indent=1) + "\n")
     (out / "round.yaml").write_text(round_stub(n, source, [s["name"] for s in shots], flags))
     print(f"\n{len(shots)} shots, {len(sheets)} sheets in {out}")
     for s in sheets:
         print("  read", out / s)
     for note in left_out(photos):
         print("  not shot:", note)
+    if cut_off:
+        print("  scenery the frame cuts beside the house:", "; ".join(f"{m} ({len(v)} shots)" for m, v in cut_off.items()),
+              "- if any of it is the house, take it off --context")
     if any(s["file"].startswith("private") for s in shots):
         print("  PRIVATE photos are in", out / "private", "- those sheets never go in a PR")
     if flags:
@@ -331,7 +400,7 @@ def tile(out, shots):
             for i in range(0, len(stills), TILES):
                 more = f"-{i // TILES + 1}" if len(stills) > TILES else ""
                 rel = f"{'private/' if private else ''}sheet-{group}{more}.jpg"
-                contact_sheet.sheet(stills[i:i + TILES], out / rel)
+                contact_sheet.sheet(stills[i:i + TILES], out / rel, pairs=group == "photos")
                 sheets.append(rel)
     return sheets
 
@@ -362,17 +431,27 @@ def check_record(rec, contract=None, private=False):
     for key in ("title", "rounds"):
         if not rec.get(key):
             bad.append(f"no {key}")
+    if not isinstance(rec.get("defects"), list):
+        bad.append("no list of defects: if there were none, say so with `defects: []`")
+        defects = []
+    if not all(isinstance(x, dict) for x in [*rounds, *defects]):
+        return [*bad, "a round or a defect is a bare word, not a set of `key: value` lines"]
     numbers = [r.get("round") for r in rounds]
     if numbers != list(range(1, len(rounds) + 1)):
         bad.append(f"rounds are {numbers}, not 1, 2, 3...")
     if len(rounds) < 2:
         bad.append("fewer than two rounds: the second is the one that shows the fixes")
     found = {d.get("found") for d in defects}
+    shot, said = {r.get("round"): set(r.get("views") or []) for r in rounds}, {}
     for r in rounds:
         n = r.get("round")
         if len(str(r.get("looked_at") or "").split()) < 5:
             bad.append(f"round {n}: say what was looked at" + ("" if n in found else ", above all in a round that found nothing"))
-        views = set(r.get("views") or [])
+        words = " ".join(re.findall(r"\w+", str(r.get("looked_at") or "").lower()))
+        if words and words in said:
+            bad.append(f"round {n}: looked_at is word for word round {said[words]}'s")
+        said.setdefault(words, n)
+        views = shot[n]
         # a round in the middle may re-shoot only what changed; the first and the last are the whole set
         need = (set(expected(contract, private)) if contract else {*CORNERS, "top", "back", "phone"}) if n in (1, len(rounds)) else set()
         if need - views:
@@ -388,6 +467,11 @@ def check_record(rec, contract=None, private=False):
             bad.append(f"{name}: miss {d['miss']!r} isn't on the list in docs/look.md (use one, or `other`)")
         if d.get("found") and d["found"] not in numbers:
             bad.append(f"{name}: found in round {d['found']}, which isn't recorded")
+        where = d.get("where") or []
+        where = {where} if isinstance(where, str) else {str(w) for w in where}
+        lost = where - (shot[d["found"]] if d.get("found") in shot else set().union(*shot.values()))
+        if lost:
+            bad.append(f"{name}: where says {', '.join(sorted(lost))}, which round {d.get('found')} didn't shoot")
         status = d.get("status")
         if status == "fixed":
             seen_in = d.get("seen_fixed")
@@ -395,9 +479,13 @@ def check_record(rec, contract=None, private=False):
                 bad.append(f"{name}: fixed, but no later round is named (`seen_fixed`) that shows it")
             elif seen_in - d["found"] > MAX_TRIES:
                 bad.append(f"{name}: more than {MAX_TRIES} rounds on one surface; stop and call it an estimate")
+            elif not where & shot[seen_in]:
+                bad.append(f"{name}: round {seen_in} is said to show the fix, but shot none of {', '.join(sorted(where)) or 'its views'}")
         elif status == "handed on":
             if not d.get("to"):
                 bad.append(f"{name}: handed on, but not to whom (`to`)")
+            elif not re.search(r"https?://\S+|#\d+", str(d["to"])):
+                bad.append(f"{name}: handed on to {d['to']!r}: give the issue or pull request (#12 or its link), or nobody will pick it up")
         elif status == "open":
             bad.append(f"{name}: still open. Fix it, hand it on, or call it an estimate and say why")
         elif status and status != "estimate, not fixed":

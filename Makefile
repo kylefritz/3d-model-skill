@@ -1,4 +1,4 @@
-.PHONY: build geometry drawings scan-sheets kit check check-drawings serve shots tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build geometry drawings scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
@@ -22,6 +22,8 @@ check: kit        ## spec sanity, door fit, option files, size budget, drawn = c
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
 	uv run tools/check_refs.py
+	uv run tools/test_look.py
+	uv run tools/look.py --check
 	python3 tools/agent_kit.py handoff.json --check
 	python3 -m unittest tools/test_agent_kit.py
 
@@ -33,6 +35,9 @@ serve: drawings scan-sheets   ## http://localhost:8000
 
 shots:            ## README images from a running `make serve`
 	uv run tools/screenshots.py http://localhost:8000/ docs/img
+
+look:             ## with `make serve` running: the review set, tiled into sheets to read, in out/look/round-N (ROUND=2, ONLY="back top")
+	uv run tools/look.py http://localhost:8000/ $(if $(ROUND),--round $(ROUND)) $(if $(ONLY),--only $(ONLY))
 
 test-viewer:      ## drive a running `make serve` on an emulated iPhone
 	uv run tools/check_viewer.py http://localhost:8000/

@@ -7,7 +7,7 @@ flicker as you orbit. `tools/geometry_check.py` finds them in the numbers.
 ```
 $ make geometry
 size 80 x 147 x 24.1 ft (x, y, z)
-ok   31651 solids in 23 scenes, 476 motion poses: 0 failing, 0 known, 5637 intended, 0 stale, 5758 under tolerance, 7.2 s
+ok   31983 solids in 23 scenes, 476 motion poses: 0 failing, 0 known, 5659 intended, 0 stale, 5758 under tolerance, 7.2 s
      47 built GLBs hold the same solids in the same places
 ```
 

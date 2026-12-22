@@ -123,6 +123,7 @@ class Page:
 
     def lift(self):
         self.cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        self.p.wait_for_timeout(400)     # then no faster than a person: 50 ms after a drag, Chrome on Linux takes the next touch and gives no click
 
     def at(self, u, v):
         return self.p.evaluate(AT, [u, v])
@@ -313,7 +314,6 @@ def phone(p, browser, base, data, shots):
     pg.ok(pg.p.locator(".dg-loupe").is_visible(), "a finger down shows the magnifier")
     pg.shot("magnifier")
     pg.lift()
-    pg.p.wait_for_timeout(400)     # as a person would: 50 ms after a drag, Chrome on Linux takes the touch and gives no click
     pg.press("Set", ".dg-tool")
     pg.ok("second end" in pg.p.inner_text(".dg-tool"), "Set takes the corner under the crosshair")
     pg.p.touchscreen.tap(*[v + 4 for v in pg.at(x1, y1)])

@@ -81,6 +81,7 @@ wrote 73 GLBs, 11.83 MB, 139248 faces
 wrote 15 drawing sets to site/drawings/
 ok: 73 GLBs, first load 0.70 MB, all 11.83 MB
 $ make serve            # http://localhost:8000
+$ make look ROUND=1     # every side, floor, room and photo, tiled into sheets to read and record
 $ make test-viewer      # drives it on an emulated iPhone
 $ make test-photos      # stands in each reference photo, desktop and phone; checks the north indicator
 $ uv run tools/solve_camera.py points.yaml   # where a photo was taken, from known corners
@@ -98,11 +99,17 @@ $ make comments         # open notes sent from the viewer's Comment button
 
 ## How it works
 
+Start with a page that says what the model is for and how close it has to be:
+**[the brief](docs/brief.md)**.
+
 1. **[Capture](docs/capture.md):** scan with Scaniverse (or Polycam, 3d Scanner App),
    export the mesh *and* the points, tape one thing per scan, and register the scans to
-   one origin. Also covers what's new: Gaussian splats, VGGT, MASt3R, scan-to-floor-plan.
+   one origin. Also covers apps that log camera poses, and what's new: Gaussian splats, VGGT,
+   MASt3R, scan-to-floor-plan.
 2. **[Model](docs/model.md):** numbers in `model/house.yaml` with sources, generators in
-   `model/build.py`, checks in `model/check.py`.
+   `model/build.py`, checks in `model/check.py`. Then
+   **[look](docs/look.md)**: two rounds at least of reading the same standard set of pictures,
+   with every defect written down and closed. Checks don't see everything.
 3. **[Parameters](docs/parameters.md):** the trick. One contract (`controls.json`) that the
    generator writes and the viewer reads. Colors recolor named materials, swaps load
    pre-built GLBs, ranges slide named nodes, steps are sliders over pre-built shapes.
@@ -132,7 +139,8 @@ $ ln -s "$PWD/skills/3d-model" ~/.claude/skills/3d-model
 ```
 
 Then: "scan my kitchen and model it", "what would the house look like in board and
-batten", "add a Marvin door option", "publish this".
+batten", "add a Marvin door option", "publish this". Which model to give which job, and why:
+[docs/routing.md](docs/routing.md).
 
 ## Credits
 

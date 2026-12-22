@@ -67,6 +67,35 @@ def fpx_of(focal35, width):
     return float(focal35) / 36.0 * float(width)
 
 
+# A capture app's axes (docs/capture.md). ARKit and nerfstudio share one camera: x right, y up,
+# looking along -z, poses as camera to world. COLMAP's looks along +z with y down.
+Y_UP_TO_Z_UP = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], float)   # (x, y, z) -> (x, -z, y)
+GL_TO_CV = np.diag([1.0, -1.0, -1.0, 1.0])
+
+
+def from_pose(c2w, to_model=Y_UP_TO_Z_UP):
+    """A logged camera pose as this repo's camera: {x, y, z, heading, pitch, roll}.
+
+    c2w: 4x4 camera to world, OpenGL camera (an ARKit pose, or a frame's transform_matrix).
+    to_model: 4x4 from the capture's world to the model's frame: Y_UP_TO_Z_UP @ the transform
+    tools/register_scan.py wrote, which goes from the raw scan to the GLB, both Y up. Rigid only: a scale would hide a scale error."""
+    m = np.asarray(to_model, float) @ np.asarray(c2w, float).reshape(4, 4)
+    if not np.allclose(m[3], [0, 0, 0, 1]) or not np.allclose(m[:3, :3].T @ m[:3, :3], np.eye(3), atol=1e-3) or np.linalg.det(m[:3, :3]) < 0:
+        raise ValueError("not a rigid, right-handed pose: check for a transposed matrix or a scale")
+    right, up, fw = m[:3, 0], m[:3, 1], -m[:3, 2]
+    heading = math.atan2(fw[0], fw[1])
+    level = np.array([math.cos(heading), -math.sin(heading), 0.0])
+    return {"x": float(m[0, 3]), "y": float(m[1, 3]), "z": float(m[2, 3]), "heading": math.degrees(heading) % 360,
+            "pitch": math.degrees(math.asin(max(-1.0, min(1.0, fw[2])))),
+            "roll": math.degrees(math.atan2(up @ level, right @ level))}
+
+
+def colmap_pose(c2w):
+    """(R, t) as COLMAP's images.txt wants them: world to camera, y down, z forward."""
+    w2c = np.linalg.inv(np.asarray(c2w, float).reshape(4, 4) @ GL_TO_CV)
+    return w2c[:3, :3], w2c[:3, 3]
+
+
 def _lm(resid, v0, steps=200):
     """Levenberg-Marquardt with a numeric Jacobian. Small problems only: no scipy needed."""
     v, r = np.array(v0, float), None

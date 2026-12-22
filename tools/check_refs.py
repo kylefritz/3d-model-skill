@@ -95,6 +95,36 @@ got = sc.solve(observe(TRUE, idx=[0, 1, 2, 3]), W, H, START, fpx=F26, hold={"z":
 d, a = off(got)
 check(d < 0.02 and a < 0.02, "four corners of one wall with the lens and the eye height held: still found")
 
+# ---------------------------------------------------------------- a pose a capture app logged
+# One Y-up world point seen by one logged camera, worked out three ways that share no code: the
+# OpenGL camera by hand, COLMAP's, and this repo's pinhole after the turn to Z up.
+rng = np.random.default_rng(4)
+worst = {"colmap": 0.0, "model": 0.0}
+for _ in range(200):
+    yaw, tip, tilt = rng.uniform(-math.pi, math.pi), rng.uniform(-1.2, 1.2), rng.uniform(-0.6, 0.6)
+    ry = np.array([[math.cos(yaw), 0, math.sin(yaw)], [0, 1, 0], [-math.sin(yaw), 0, math.cos(yaw)]])
+    rx = np.array([[1, 0, 0], [0, math.cos(tip), -math.sin(tip)], [0, math.sin(tip), math.cos(tip)]])
+    rz = np.array([[math.cos(tilt), -math.sin(tilt), 0], [math.sin(tilt), math.cos(tilt), 0], [0, 0, 1]])
+    c2w = np.eye(4)
+    c2w[:3, :3], c2w[:3, 3] = ry @ rx @ rz, rng.uniform(-5, 5, 3)
+    c = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), -rng.uniform(2, 6)])    # in front of a camera that looks along -z
+    p = c2w[:3, :3] @ c + c2w[:3, 3]
+    want = np.array([W / 2 + F26 * c[0] / -c[2], H / 2 - F26 * c[1] / -c[2]])     # x right, y up on the picture
+    R, t = sc.colmap_pose(c2w)
+    q = R @ p + t
+    worst["colmap"] = max(worst["colmap"], float(np.abs([W / 2 + F26 * q[0] / q[2], H / 2 + F26 * q[1] / q[2]] - want).max()))
+    cam = sc.from_pose(c2w)
+    uv, _ = sc.project((*(cam[n] for n in sc.NAMES[:6]), F26), [[p[0], -p[2], p[1]]], W, H)
+    worst["model"] = max(worst["model"], float(np.abs(uv[0] - want).max()))
+check(worst["model"] < 1e-6, f"an ARKit or nerfstudio pose becomes a reference photo's camera (200 poses, worst {worst['model']:.1e} px)")
+check(worst["colmap"] < 1e-6, f"the same pose through COLMAP's axes lands on the same pixel (worst {worst['colmap']:.1e} px)")
+for bad, why in ((c2w.T, "a transposed pose"), (c2w * [[1.02], [1.02], [1.02], [1]], "a pose with a scale in it")):
+    try:
+        sc.from_pose(bad)
+        check(False, f"{why} is refused")
+    except ValueError:
+        check(True, f"{why} is refused")
+
 # ---------------------------------------------------------------- weak solves say so
 got = sc.solve(observe(TRUE, idx=[0, 1, 2, 3]), W, H, START)
 check(got["weak"] and any("one plane" in w for w in got["warnings"]), "one wall's corners with a free lens: flagged weak (distance and lens trade off)")

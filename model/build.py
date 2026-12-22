@@ -76,15 +76,22 @@ def resolve(node):
 
 class Part:
     """Meshes grouped by material name. A material name is the parameter hook: the
-    viewer recolors `paint.body` without knowing what geometry wears it."""
+    viewer recolors `paint.body` without knowing what geometry wears it.
+
+    `pieces` remembers each mesh on its own, with a name, because the export merges
+    them by material: model/geometry.py checks them one against another."""
 
     def __init__(self):
         self.meshes: dict[str, list[trimesh.Trimesh]] = {}
         self.nodes: dict[str, "Part"] = {}
+        self.pieces: list[tuple[str, str, trimesh.Trimesh]] = []
 
-    def add(self, material, mesh):
+    def add(self, material, mesh, name=None):
+        """`name` says what the piece is; left out, it's the function that made it (window, rail).
+        Never keep it in mesh.metadata: trimesh writes that into the GLB."""
         if mesh is not None:
             self.meshes.setdefault(material, []).append(mesh)
+            self.pieces.append((name or sys._getframe(1).f_code.co_name, material, mesh))
 
     def node(self, name) -> "Part":
         """A named child the viewer can move (door.operable)."""

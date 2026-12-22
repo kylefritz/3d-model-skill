@@ -16,6 +16,7 @@ seeded shingle widths.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import itertools
 import json
@@ -76,15 +77,22 @@ def resolve(node):
 
 class Part:
     """Meshes grouped by material name. A material name is the parameter hook: the
-    viewer recolors `paint.body` without knowing what geometry wears it."""
+    viewer recolors `paint.body` without knowing what geometry wears it.
+
+    `pieces` remembers each mesh on its own, with a name, because the export merges
+    them by material: model/geometry.py checks them one against another."""
 
     def __init__(self):
         self.meshes: dict[str, list[trimesh.Trimesh]] = {}
         self.nodes: dict[str, "Part"] = {}
+        self.pieces: list[tuple[str, str, trimesh.Trimesh]] = []
 
-    def add(self, material, mesh):
+    def add(self, material, mesh, name=None):
+        """`name` says what the piece is; left out, it's the function that made it (window, rail).
+        Never keep it in mesh.metadata: trimesh writes that into the GLB."""
         if mesh is not None:
             self.meshes.setdefault(material, []).append(mesh)
+            self.pieces.append((name or sys._getframe(1).f_code.co_name, material, mesh))
 
     def node(self, name) -> "Part":
         """A named child the viewer can move (door.operable)."""
@@ -109,14 +117,26 @@ def box(x0, x1, y0, y1, z0, z1):
 class Wall:
     """One exterior wall face. Local coordinates: u along the wall from `origin`,
     z up, t outward from the outside face (t < 0 is inside the masonry). Cladding,
-    trim and windows are all written in (u, z, t) so they work on any wall."""
+    trim and windows are all written in (u, z, t) so they work on any wall.
 
-    def __init__(self, origin, u_dir, out_dir, length, z0, z1, openings=()):
+    z0..z1 is where the cladding goes; foot..head is the masonry behind it. `blocked` is
+    where something else is fixed to the wall (a landing, a porch ceiling) and the cladding
+    goes around. `butt`: the far end dies into another wall's cladding at an inside corner."""
+
+    def __init__(self, origin, u_dir, out_dir, length, z0, z1, openings=(), foot=None, head=None, blocked=(), butt=False):
         self.o = np.array(origin, float)
         self.u = np.array(u_dir, float)
         self.n = np.array(out_dir, float)
         self.length, self.z0, self.z1 = length, z0, z1
         self.openings = list(openings)  # (u0, u1, zb, zt)
+        self.foot, self.head = z0 if foot is None else foot, z1 if head is None else head
+        self.blocked, self.butt = list(blocked), butt
+
+    def around(self, rects):
+        """The same wall with these rectangles as its openings: what a layer has to go around."""
+        w = copy.copy(self)
+        w.openings = list(rects)
+        return w
 
     def point(self, u, z, t):
         return self.o + self.u * u + self.n * t + np.array([0, 0, z])
@@ -138,16 +158,13 @@ class Wall:
             m.invert()  # a mirrored frame turns the faces inside out
         return m
 
-    def cells(self, z0=None, z1=None):
-        """The wall area minus its openings, as rectangles (u0, u1, z0, z1)."""
-        z0 = self.z0 if z0 is None else z0
-        z1 = self.z1 if z1 is None else z1
-        us = sorted({0, self.length, *[c for o in self.openings for c in o[:2]]})
-        zs = sorted({z0, z1, *[c for o in self.openings for c in o[2:] if z0 < c < z1]})
-        for (ua, ub), (za, zb) in itertools.product(zip(us, us[1:]), zip(zs, zs[1:])):
-            uc, zc = (ua + ub) / 2, (za + zb) / 2
-            if not any(o[0] < uc < o[1] and o[2] < zc < o[3] for o in self.openings):
-                yield ua, ub, za, zb
+    def bands(self, u0, u1, za, zb):
+        """The rectangle minus the openings, as rectangles (u0, u1, z0, z1): cut level with the top
+        and bottom of each opening, so what is over a window is kept when a course is part blocked."""
+        zs = sorted({za, zb, *[c for o in self.openings if o[0] < u1 and o[1] > u0 for c in o[2:] if za < c < zb]})
+        for z0, z1 in zip(zs, zs[1:]):
+            for a, b in self.free(u0, u1, z0, z1):
+                yield a, b, z0, z1
 
     def free(self, u0, u1, za, zb):
         """Spans of [u0, u1] not blocked by an opening that overlaps the band za..zb."""
@@ -166,83 +183,132 @@ class Wall:
         return spans
 
 
-def masonry(part, wall, depth, brick_from=0.0, inner_from=0.0):
-    """Outer 4" wythe is face brick (`cladding.brick`, recolorable, paintable);
-    the rest is the inside of the wall, plaster on the room side.
+FOOT = 0.5   # walls come out of the ground in a separate piece this high (see grounded)
+
+
+def is_door(opening):
+    """Doors start at the floor; windows have a sill."""
+    return opening[2] < 1
+
+
+def lintels_and_sills(wall, spec):
+    """The concrete set into the face brick at each opening, as (name, rectangle, how far it stands
+    proud). Doors get no sill."""
+    bearing = spec["rear_door_install"]["lintel_bearing"]
+    for u0, u1, zb, zt in wall.openings:
+        yield "lintel", (u0 - bearing, u1 + bearing, zt, zt + 7.5), 0.25   # as on the drawings
+        if not is_door((u0, u1, zb, zt)):
+            yield "sill", (u0 - 2, u1 + 2, zb - 2.5, zb), 1.5
+
+
+def masonry(part, wall, depth, spec, brick_from=0.0, inner_from=0.0):
+    """Outer 4" wythe is face brick (`cladding.brick`, recolorable, paintable) with the lintels
+    and sills let into it; the rest is the inside of the wall, plaster on the room side.
 
     brick_from / inner_from start a layer partway along the wall, so two walls that
     meet at a corner never share a volume: faces in one plane z-fight, and here
     one of them would be plaster white."""
-    for u0, u1, z0, z1 in wall.cells():
-        part.add("cladding.brick", wall.solid(max(u0, brick_from), u1, z0, z1, -4, 0))
-        part.add("interior.wall", wall.solid(max(u0, inner_from), u1, z0, z1, -depth, -4))
+    inserts = list(lintels_and_sills(wall, spec))
+    for name, c, _ in inserts:
+        part.add("concrete", wall.solid(*c, -4, 0), name)
+    brick = wall.around([*wall.openings, *(c for _, c, _ in inserts)])
+    for za, zb in ((wall.foot, wall.foot + FOOT), (wall.foot + FOOT, wall.head)):
+        for c in brick.bands(brick_from, wall.length, za, zb):
+            part.add("cladding.brick", wall.solid(*c, -4, 0), "brick")
+        for c in wall.bands(inner_from, wall.length, za, zb):
+            part.add("interior.wall", wall.solid(*c, -depth, -4), "inner-wall")
     return part
+
+
+def grounded(part, material, x0, x1, y0, y1, soil, top, name):
+    """A block that stands on the ground, in two pieces: a 1/2" foot, and the rest. A plan cut looks
+    down through an opened wall at the bottom of it, which would flicker if it lay on the ground."""
+    part.add(material, box(x0, x1, y0, y1, soil, soil + FOOT), name)
+    part.add(material, box(x0, x1, y0, y1, soil + FOOT, top), name)
 
 
 # ---------------------------------------------------------------- cladding generators
 # Each writes over a wall's outside face (t >= 0) and around its openings.
 
 def clad_brick(part, wall, spec):
-    for u0, u1, zb, zt in wall.openings:
-        if zb > wall.z0 + 1:  # a sill under windows, not doors
-            part.add("concrete", wall.solid(u0 - 2, u1 + 2, zb - 2.5, zb, -4, 1.5))
-        bearing = spec["rear_door_install"]["lintel_bearing"]
-        part.add("concrete", wall.solid(u0 - bearing, u1 + bearing, zt, zt + 7.5, -4, 0.25))  # lintel, as on the drawings
+    # the wall is already brick (masonry): this is the part of the lintels and sills that stands proud
+    for name, c, proud in lintels_and_sills(wall, spec):
+        for band in wall.around(wall.blocked).bands(*c):
+            part.add("concrete", wall.solid(*band, 0, proud), f"{name}-face")
 
 
-def casings(part, wall, proud):
+def trim_layout(wall, proud):
+    """Casings, sills and corner boards as (name, rectangle, thickness). The siding goes around
+    these rectangles, so nothing is ever behind anything."""
+    w, corner = 3.5, 5.5
+    end = wall.length - (proud if wall.butt else 0)
     for u0, u1, zb, zt in wall.openings:
-        w = 3.5
-        part.add("paint.trim", wall.solid(u0 - w, u0, zb, zt + w, 0, proud))
-        part.add("paint.trim", wall.solid(u1, u1 + w, zb, zt + w, 0, proud))
-        part.add("paint.trim", wall.solid(u0, u1, zt, zt + w, 0, proud))
-        if zb > wall.z0 + 1:
-            part.add("paint.trim", wall.solid(u0 - w - 1, u1 + w + 1, zb - 1.5, zb, 0, proud + 1))
-    for u in (0, wall.length):  # corner boards
-        part.add("paint.trim", wall.solid(max(0, u - 5.5) if u else 0, min(wall.length, 5.5) if not u else u, wall.z0, wall.z1, 0, proud))
+        top = min([zt + w, *(b[2] for b in wall.blocked if b[0] < u1 + w and b[1] > u0 - w and b[2] >= zt)])   # a porch ceiling can cut the head short
+        yield "casing", (u0 - w, u0, zb, top), proud
+        yield "casing", (u1, u1 + w, zb, top), proud
+        yield "casing", (u0, u1, zt, top), proud
+        if not is_door((u0, u1, zb, zt)):
+            yield "casing-sill", (u0 - w - 1, u1 + w + 1, zb - 1.5, zb), proud + 1
+    for a, b in ((0, corner), (end - corner, end)):
+        for band in wall.around(wall.blocked).bands(a, b, wall.z0, wall.z1):
+            yield "corner-board", band, proud
+
+
+def trimmed(part, wall, proud):
+    """Add the trim, and return the wall that is left for the siding."""
+    layout = list(trim_layout(wall, proud))
+    for name, c, t in layout:
+        part.add("paint.trim", wall.solid(*c, 0, t), name)
+    past = [(wall.length - proud, wall.length, wall.z0, wall.z1)] if wall.butt else []
+    return wall.around([*wall.openings, *wall.blocked, *(c for _, c, _ in layout), *past])
+
+
+def sloped(part, wall, name, band, z, exposure, butt, tip):
+    """A piece of a course that tapers from `butt` thick at z to `tip` at z + exposure. A piece cut
+    short by a window keeps the slope it has there."""
+    u0, u1, za, zb = band
+    t = lambda h: butt + (tip - butt) * min(max((h - z) / exposure, 0), 1)
+    part.add("paint.body", wall.solid(u0, u1, za, zb, 0, t(za), taper=t(zb)), name)
 
 
 def clad_lap(part, wall, spec):
     board, exposure, thick = 8.25, 7.0, 5 / 16
+    face = trimmed(part, wall, proud=1.0)
     z = wall.z0 + 1
     while z < wall.z1 - 0.5:
-        top = min(z + exposure, wall.z1)
-        for a, b in wall.free(5.5, wall.length - 5.5, z, top):
+        for band in face.bands(0, wall.length, z, min(z + exposure, wall.z1)):
             # each course sits on the one below: thick at its drip edge, thin where it laps
-            part.add("paint.body", wall.solid(a, b, z, top, 0, thick * 2 + 0.05, taper=thick))
+            sloped(part, wall, "lap", band, z, exposure, thick * 2 + 0.05, thick)
         z += exposure
-    casings(part, wall, proud=1.0)
 
 
 def clad_batten(part, wall, spec):
     panel, batten_w, batten_t, oc = 5 / 16, 2.5, 0.75, 16.0
-    for c in wall.cells():
-        part.add("paint.body", wall.solid(*c, 0, panel))
+    face = trimmed(part, wall, proud=panel + 1.0)
+    for c in face.bands(0, wall.length, wall.z0, wall.z1):
+        part.add("paint.body", wall.solid(*c, 0, panel), "panel")
     u = oc
     while u < wall.length - 6:
-        for za, zb in wall.free_z(u - batten_w / 2, u + batten_w / 2, wall.z0, wall.z1):
-            part.add("paint.body", wall.solid(u - batten_w / 2, u + batten_w / 2, za, zb, panel, panel + batten_t))
+        for za, zb in face.free_z(u - batten_w / 2, u + batten_w / 2, wall.z0, wall.z1):
+            part.add("paint.body", wall.solid(u - batten_w / 2, u + batten_w / 2, za, zb, panel, panel + batten_t), "batten")
         u += oc
-    casings(part, wall, proud=panel + 1.0)
 
 
 def clad_shingle(part, wall, spec, seed):
     rng = random.Random(seed)
     exposure, butt, tip = 5.0, 0.45, 0.12
+    face = trimmed(part, wall, proud=1.0)
     z, row = wall.z0 + 1, 0
     while z < wall.z1 - 0.5:
-        top = min(z + exposure, wall.z1)
-        for a, b in wall.free(5.5, wall.length - 5.5, z, top):
-            u = a - rng.uniform(0, 6) if row % 2 else a
-            while u < b:
-                w = rng.choice((4, 5, 6, 7, 8, 9, 10))
-                s0, s1 = max(u, a), min(u + w - 0.25, b)
-                drop = rng.uniform(0, 0.35)  # butts don't line up perfectly
-                part.add("paint.body", wall.solid(s0, s1, z - drop, top, 0, butt, taper=tip))
-                u += w
+        u = -rng.uniform(0, 6) if row % 2 else 0
+        while u < wall.length:
+            w = rng.choice((4, 5, 6, 7, 8, 9, 10))
+            drop = rng.uniform(0, 0.35)  # butts don't line up perfectly
+            for band in face.bands(max(u, 0), min(u + w - 0.25, wall.length), z - drop, min(z + exposure, wall.z1)):
+                sloped(part, wall, "shingle", band, z - drop, exposure + drop, butt, tip)
+            u += w
         z += exposure
         row += 1
-    casings(part, wall, proud=1.0)
 
 
 CLADDING = {
@@ -260,11 +326,12 @@ def window(part, wall, opening, recess=4.0, frame=2.25):
     t0, t1 = -recess - 2, -recess
     part.add("window.frame", wall.solid(u0, u1, zt - frame, zt, t0, t1))
     part.add("window.frame", wall.solid(u0, u1, zb, zb + frame, t0, t1))
-    part.add("window.frame", wall.solid(u0, u0 + frame, zb, zt, t0, t1))
-    part.add("window.frame", wall.solid(u1 - frame, u1, zb, zt, t0, t1))
+    part.add("window.frame", wall.solid(u0, u0 + frame, zb + frame, zt - frame, t0, t1))   # between head and sill
+    part.add("window.frame", wall.solid(u1 - frame, u1, zb + frame, zt - frame, t0, t1))
     mid = (zb + zt) / 2  # meeting rail of a double-hung
-    part.add("window.frame", wall.solid(u0, u1, mid - 0.75, mid + 0.75, t0 - 0.5, t1 + 0.5))
-    part.add("glass", wall.solid(u0 + frame, u1 - frame, zb + frame, zt - frame, t0 + 0.9, t0 + 1.1))
+    part.add("window.frame", wall.solid(u0 + frame, u1 - frame, mid - 0.75, mid + 0.75, t0 - 0.5, t1 + 0.5))
+    for za, zc in ((zb + frame, mid - 0.75), (mid + 0.75, zt - frame)):
+        part.add("glass", wall.solid(u0 + frame, u1 - frame, za, zc, t0 + 0.9, t0 + 1.1))
 
 
 def front_door(part, wall, opening, transom):
@@ -291,8 +358,8 @@ def slider(part, wall, center, door, t_out=-1.0):
     frame = door.get("frame", 1.75)
     u0, u1 = center - W / 2, center + W / 2
     t_in = t_out - D
-    for c in ((u0, u0 + frame, 0, H), (u1 - frame, u1, 0, H), (u0, u1, H - frame, H), (u0, u1, 0, 0.9)):
-        part.add("door.frame", wall.solid(c[0], c[1], c[2], c[3], t_in, t_out))
+    for c in ((u0, u0 + frame, 0, H), (u1 - frame, u1, 0, H), (u0 + frame, u1 - frame, H - frame, H), (u0 + frame, u1 - frame, 0, 0.9)):
+        part.add("door.frame", wall.solid(c[0], c[1], c[2], c[3], t_in, t_out), "frame")
     overlap = door.get("interlock", 2.0)
     pw = (W - 2 * frame + overlap) / 2
     ph = H - frame - 0.9
@@ -303,11 +370,11 @@ def slider(part, wall, center, door, t_out=-1.0):
     for (a, b), node, t in ((fixed, part, t_in + track * 0.25), (mov, part.node("door.operable"), t_out - track * 0.75)):
         th = 1.75
         z0, z1 = 0.9, 0.9 + ph
-        for c in ((a, a + stile, z0, z1), (b - stile, b, z0, z1), (a, b, z1 - top, z1), (a, b, z0, z0 + bottom)):
-            node.add("door.frame", wall.solid(c[0], c[1], c[2], c[3], t - th / 2, t + th / 2))
-        node.add("glass", wall.solid(a + stile, b - stile, z0 + bottom, z1 - top, t - 0.4, t + 0.4))
+        for c in ((a, a + stile, z0, z1), (b - stile, b, z0, z1), (a + stile, b - stile, z1 - top, z1), (a + stile, b - stile, z0, z0 + bottom)):
+            node.add("door.frame", wall.solid(c[0], c[1], c[2], c[3], t - th / 2, t + th / 2), "panel")
+        node.add("glass", wall.solid(a + stile, b - stile, z0 + bottom, z1 - top, t - 0.4, t + 0.4), "glass")
         if node is not part:
-            node.add("hardware", wall.solid(b - stile - 0.4, b - stile + 0.6, z0 + 34, z0 + 42, t + th / 2, t + th / 2 + 1))
+            node.add("hardware", wall.solid(b - stile - 0.4, b - stile + 0.6, z0 + 34, z0 + 42, t + th / 2, t + th / 2 + 1), "handle")
     return (u0, u1, 0, H), pw - overlap  # rough opening face, travel in inches
 
 
@@ -339,7 +406,8 @@ def rear_opening(spec, p, door):
 
 def rail_runs(spec, p):
     """Guard runs on the porch: between posts across the front (skipping the stair
-    bay) and down both sides to the house. Each is ((x0, y0), (x1, y1)) in inches."""
+    bay) and down both sides to the house, stopping 1 1/2" off it: room for the bracket and
+    for any siding. Each is ((x0, y0), (x1, y1)) in inches."""
     pc = spec["porch"]
     post, d = pc["post"], pc["depth"]
     edge = -d + post / 2 + 0.75
@@ -347,7 +415,7 @@ def rail_runs(spec, p):
     gap = (st["x"] - 2, st["x"] + st["width"] + 2)
     posts = pc["posts_x"]
     runs = [((a + post / 2, edge), (b - post / 2, edge)) for a, b in zip(posts, posts[1:]) if not (a < gap[1] and b > gap[0])]
-    runs += [((posts[0], edge + post / 2), (posts[0], -12)), ((posts[-1], edge + post / 2), (posts[-1], -12))]
+    runs += [((posts[0], edge + post / 2), (posts[0], -1.5)), ((posts[-1], edge + post / 2), (posts[-1], -1.5))]
     return runs
 
 
@@ -388,7 +456,11 @@ def plan(spec):
     wx0 = W - w["width"] if w["side"] == "east" else 0
     wx1 = wx0 + w["width"]
     wy1 = D + w["depth"]
-    return dict(W=W, D=D, T=T, f1=f1, f2=f2, roof=roof, wing_roof=wing_roof, wx0=wx0, wx1=wx1, wy1=wy1, grade=m["grade"])
+    return dict(W=W, D=D, T=T, f1=f1, f2=f2, roof=roof, wing_roof=wing_roof, wx0=wx0, wx1=wx1, wy1=wy1, grade=m["grade"],
+                soil=m["grade"] - FOOT)   # paving stands 1/2" out of the ground; everything else goes down to it
+
+
+LANDING_INSET, LANDING_TOP = 18, -1.5   # the rear landing: in from each end of the wing's back wall, and below the floor
 
 
 def walls(spec, p):
@@ -397,6 +469,8 @@ def walls(spec, p):
     f, r = spec["front"], spec["rear"]
     W, D, roof, grade = p["W"], p["D"], p["roof"], p["grade"]
     top_front = roof + spec["main"]["parapet"]
+    porch_floor = -spec["porch"]["floor_below_threshold"]
+    porch_ceiling = porch_floor + spec["porch"]["ceiling"]
     ops = [(f["door"]["x"], f["door"]["x"] + f["door"]["width"], 0, f["door"]["height"] + f["door"]["transom"])]
     for win in f["windows_first"]:
         ops.append((win["x"], win["x"] + win["width"], f["sill_first"], f["sill_first"] + f["window_height"]))
@@ -404,65 +478,71 @@ def walls(spec, p):
         z = p["f1"] + f["sill_second"]
         ops.append((win["x"], win["x"] + win["width"], z, z + f["window_height"]))
     # The front faces -Y. Walk it from the east end so u runs left to right as you face it.
-    front = Wall((W, 0, 0), (-1, 0, 0), (0, -1, 0), W, grade, top_front, [(W - b, W - a, zb, zt) for a, b, zb, zt in ops])
+    front = Wall((W, 0, 0), (-1, 0, 0), (0, -1, 0), W, porch_floor, top_front - f["cornice"]["height"], [(W - b, W - a, zb, zt) for a, b, zb, zt in ops],
+                 foot=p["soil"], head=top_front, blocked=[(0, W, porch_ceiling, porch_ceiling + 0.75)])   # cladding runs from the porch floor to the cornice
     front.facing = "front"
     mw = r["main_window"]
     rear_ops = [(mw["x"], mw["x"] + mw["width"], mw["sill"], mw["sill"] + mw["height"]),
                 (mw["x"], mw["x"] + mw["width"], p["f1"] + mw["sill"], p["f1"] + mw["sill"] + mw["height"])]
-    rear_main = Wall((0, D, 0), (1, 0, 0), (0, 1, 0), p["wx0"], grade, roof, rear_ops)
+    rear_main = Wall((0, D, 0), (1, 0, 0), (0, 1, 0), p["wx0"], grade, roof, rear_ops, foot=p["soil"])
     wing_ops = []
     for win in r["wing_windows"]:
         for z in (r["main_window"]["sill"], p["f1"] + r["main_window"]["sill"]):
             wing_ops.append((win["y"], win["y"] + win["width"], z, z + r["wing_window_height"]))
-    wing_west = Wall((p["wx0"], p["wy1"], 0), (0, -1, 0), (-1, 0, 0), p["wy1"] - D, grade, p["wing_roof"], [(p["wy1"] - D - b, p["wy1"] - D - a, zb, zt) for a, b, zb, zt in wing_ops])
+    wing_west = Wall((p["wx0"], p["wy1"], 0), (0, -1, 0), (-1, 0, 0), p["wy1"] - D, grade, p["wing_roof"], [(p["wy1"] - D - b, p["wy1"] - D - a, zb, zt) for a, b, zb, zt in wing_ops],
+                     foot=p["soil"], butt=True)
     return front, rear_main, wing_west
 
 
 def rear_wall(spec, p, opening):
     return Wall((p["wx0"], p["wy1"], 0), (1, 0, 0), (0, 1, 0), p["wx1"] - p["wx0"], p["grade"], p["wing_roof"], [opening] + [
-        (p["wx1"] - p["wx0"] - 48 - 30, p["wx1"] - p["wx0"] - 48, p["f1"] + 30, p["f1"] + 90)])  # bedroom window above
+        (p["wx1"] - p["wx0"] - 48 - 30, p["wx1"] - p["wx0"] - 48, p["f1"] + 30, p["f1"] + 90)],  # bedroom window above
+        foot=p["soil"], blocked=[(LANDING_INSET, p["wx1"] - p["wx0"] - LANDING_INSET, p["grade"], LANDING_TOP)])
 
 
 def shell(spec, p) -> Part:
     """Everything every option shares: structure, roof, floors, windows, porch, site."""
     part = Part()
-    W, D, T, f1, roof, grade = p["W"], p["D"], p["T"], p["f1"], p["roof"], p["grade"]
+    W, D, T, f1, roof, soil = p["W"], p["D"], p["T"], p["f1"], p["roof"], p["soil"]
     fd = spec["main"]["floor_depth"]
     front, rear_main, wing_west = walls(spec, p)
-    masonry(part, front, T)
-    masonry(part, rear_main, T)
+    masonry(part, front, T, spec)
+    masonry(part, rear_main, T, spec)
     # the wing's west wall owns the outside corner's brick; the rear wall owns the plaster behind it
-    masonry(part, wing_west, T, inner_from=T)
+    masonry(part, wing_west, T, spec, inner_from=T)
     f = spec["front"]
     for o in front.openings[1:]:
         window(part, front, o)
     front_door(part, front, front.openings[0], f["door"]["transom"])
     for o in rear_main.openings + wing_west.openings:
         window(part, rear_main if o in rear_main.openings else wing_west, o)
-    # party walls (interior faces only show) and the wing's east wall against the neighbor's wing
-    part.add("interior.wall", box(0, T, T, D, grade, roof))   # from behind the front wall: a shared face z-fights
-    part.add("interior.wall", box(W - T, W, T, D, grade, roof))
-    part.add("interior.wall", box(W - T, W, D, p["wy1"] - T, grade, p["wing_roof"]))  # stops where the rear wall starts
-    # rear wall of the main block behind the wing: only the doorway between them
-    part.add("interior.wall", box(p["wx0"], W - T, D - T, D, f1 - fd, roof))
+    # party walls (interior faces only show) and the wing's east wall against the neighbor's wing.
+    # Each stops where the front or rear wall starts: a shared face z-fights
+    grounded(part, "interior.wall", 0, T, T, D - T, soil, roof, "party-wall")
+    grounded(part, "interior.wall", W - T, W, T, D, soil, roof, "party-wall")
+    grounded(part, "interior.wall", W - T, W, D, p["wy1"] - T, soil, p["wing_roof"], "party-wall")
+    # rear wall of the main block behind the wing: a wide opening downstairs, solid above
+    grounded(part, "interior.wall", p["wx0"], p["wx0"] + T, D - T, D, soil, f1, "back-wall")
+    part.add("interior.wall", box(p["wx0"], W - T, D - T, D, f1, roof), "back-wall")
     # floors: a finish layer on top, ceiling below
     for z in (0, f1):
         for x0, x1, y0, y1 in ((T, W - T, T, D - T), (p["wx0"] + T, W - T, D - T, p["wy1"] - T)):
-            part.add("interior.floor", box(x0, x1, y0, y1, z - 1, z))
-            part.add("interior.wall", box(x0, x1, y0, y1, z - fd, z - 1))
+            part.add("interior.floor", box(x0, x1, y0, y1, z - 1, z), "floor")
+            part.add("interior.wall", box(x0, x1, y0, y1, z - fd, z - 1), "ceiling")
     # roofs: main and wing, with a parapet coping
-    part.add("roof", box(0, W, 0, D, roof, roof + 3))
-    part.add("roof", box(p["wx0"], p["wx1"], D, p["wy1"], p["wing_roof"], p["wing_roof"] + 3))
-    part.add("concrete", box(0, W, -1, T, roof + spec["main"]["parapet"], roof + spec["main"]["parapet"] + 2))
+    part.add("roof", box(0, W, T, D, roof, roof + 3), "roof")   # behind the front parapet
+    part.add("roof", box(p["wx0"], p["wx1"], D, p["wy1"], p["wing_roof"], p["wing_roof"] + 3), "roof")
+    part.add("concrete", box(0, W, -1, T, roof + spec["main"]["parapet"], roof + spec["main"]["parapet"] + 2), "coping")
     for x in (0, W - 2):
-        part.add("concrete", box(x, x + 2, 0, D, roof + 3, roof + 6))
-    # cornice: frieze, bed, crown box and brackets
+        part.add("concrete", box(x, x + 2, T, D, roof + 3, roof + 6), "coping")
+    # cornice, tight under the coping: crown box, frieze below it, and brackets on the frieze
     c = f["cornice"]
-    top = roof + spec["main"]["parapet"] - 2
-    part.add("paint.trim", box(0, W, -c["projection"], 0, top - 4, top))
-    part.add("paint.trim", box(0, W, -c["projection"] * 0.55, 0, top - c["height"], top - 4))
+    top = roof + spec["main"]["parapet"]
+    frieze = c["projection"] * 0.55
+    part.add("paint.trim", box(0, W, -c["projection"], 0, top - 4, top), "cornice")
+    part.add("paint.trim", box(0, W, -frieze, 0, top - c["height"], top - 4), "cornice")
     for x in np.linspace(2, W - 7, 5):
-        part.add("paint.trim", box(x, x + 5, -c["projection"] * 0.9, 0, top - c["height"] - 4, top - 4))
+        part.add("paint.trim", box(x, x + 5, -c["projection"] * 0.9, -frieze, top - c["height"] - 4, top - 4), "bracket")
     site(part, spec, p)
     return part
 
@@ -471,42 +551,48 @@ def porch(part, spec, p):
     pc, W = spec["porch"], p["W"]
     fl = -pc["floor_below_threshold"]
     d, post = pc["depth"], pc["post"]
-    grade = p["grade"]
-    part.add("porch.floor", box(0, W, -d, 0, fl - 1, fl))
-    part.add("porch.trim", box(0, W, -d, -d + 1.5, grade, fl - 1))  # skirt
+    grade, soil = p["grade"], p["soil"]
+    part.add("porch.floor", box(0, W, -d, 0, fl - 1, fl), "deck")
+    part.add("porch.trim", box(0, W, -d, -d + 1.5, soil, fl - 1), "skirt")
     for x in (0.0, W - 1.5):
-        part.add("porch.trim", box(x, x + 1.5, -d, 0, grade, fl - 1))
+        part.add("porch.trim", box(x, x + 1.5, -d + 1.5, 0, soil, fl - 1), "skirt")
     ceiling = fl + pc["ceiling"]
     edge = -d + post / 2 + 0.75
+    half, wrap = post / 2, post / 2 + 1
     for x in pc["posts_x"]:
-        part.add("porch.trim", box(x - post / 2, x + post / 2, edge - post / 2, edge + post / 2, fl, ceiling))
-        part.add("porch.trim", box(x - post / 2 - 1, x + post / 2 + 1, edge - post / 2 - 1, edge + post / 2 + 1, fl, fl + 6))  # plinth
+        part.add("porch.trim", box(x - half, x + half, edge - half, edge + half, fl, ceiling), "post")
+        # plinth: 1" boards around the post, stopping under the bottom rail
+        for x0, x1, y0, y1 in ((-wrap, wrap, -wrap, -half), (-wrap, wrap, half, wrap), (-wrap, -half, -half, half), (half, wrap, -half, half)):
+            part.add("porch.trim", box(x + x0, x + x1, edge + y0, edge + y1, fl, fl + RAIL["bottom_gap"]), "plinth")
     # beam, ceiling and a shed roof that drops toward the street
-    part.add("porch.trim", box(0, W, -d, -d + 7, ceiling, ceiling + 9))
-    part.add("porch.ceiling", box(0, W, -d + 7, 0, ceiling, ceiling + 0.75))
-    street_end = ceiling + 9
-    wall_end = street_end + pc["roof_pitch"] * (d + 6) / 12   # pitch is inches of fall per foot
+    eave, slope = ceiling + 9, pc["roof_pitch"] / 12   # pitch is inches of fall per foot
+    under = lambda y: eave + slope * (y + d + 6)       # the underside of the roof, from the eave 6" past the porch up to the wall
+    def pitched(x0, x1, y0, y1, bottom, top):
+        """A box whose bottom and top can each be a height or follow the roof."""
+        z = lambda f, y: f(y) if callable(f) else f
+        return hexa({(i, j, k): ((x0, x1)[i], (y0, y1)[j], z((bottom, top)[k], (y0, y1)[j])) for i in (0, 1) for j in (0, 1) for k in (0, 1)})
+    part.add("porch.trim", pitched(0, W, -d, -d + 7, ceiling, under), "beam")   # cut to the pitch, so the roof bears on it
+    part.add("porch.ceiling", box(0, W, -d + 7, 0, ceiling, ceiling + 0.75), "ceiling")
     for x0 in np.arange(0, W, 24):  # roof as standing-seam strips
         x1 = min(W, x0 + 24)
-        part.add("roof.metal", hexa({(i, j, k): ((x0, x1)[i], (-d - 6, 0)[j], ((street_end, wall_end)[j]) + (0, 1)[k]) for i in (0, 1) for j in (0, 1) for k in (0, 1)}))
-        part.add("roof.metal", box(x1 - 0.5, x1, -d - 6, 0, street_end + 1, street_end + 2.2))
-    part.add("porch.trim", box(0, W, -d - 6.5, -d - 5.5, street_end - 6, street_end + 1))  # fascia
+        part.add("roof.metal", pitched(x0, x1, -d - 6, 0, under, lambda y: under(y) + 1), "roof")
+        part.add("roof.metal", pitched(x1 - 0.5, x1, -d - 6, 0, lambda y: under(y) + 1, lambda y: under(y) + 2.2), "seam")
+    part.add("porch.trim", box(0, W, -d - 7, -d - 6, eave - 6, eave + 1), "fascia")
     for a, b in rail_runs(spec, p):
         rail(part, a, b, fl, pc)
-    # stairs down to the sidewalk
+    # stairs down to the sidewalk: a solid block per step, whose front is the riser, and a tread
+    # with a 1" nosing over the step below
     st = pc["stair"]
     rise = (fl - grade) / st["risers"]
     # n risers, n - 1 treads: the last step down lands on the walk
     for i in range(st["risers"] - 1):
         z = fl - rise * (i + 1)
         y = -d - st["tread"] * (i + 1)
-        part.add("porch.floor", box(st["x"], st["x"] + st["width"], y, y + st["tread"] + 1, z - 1, z))
-        part.add("porch.trim", box(st["x"], st["x"] + st["width"], y + st["tread"], y + st["tread"] + 0.75, z, z + rise - 1))
-        part.add("porch.trim", box(st["x"], st["x"] + st["width"], y, y + st["tread"], grade, z - 1))
+        part.add("porch.floor", box(st["x"], st["x"] + st["width"], y - 1, y + st["tread"], z - 1, z), "tread")
+        part.add("porch.trim", box(st["x"], st["x"] + st["width"], y, y + st["tread"], soil, z - 1), "step")
     bottom = -d - st["tread"] * (st["risers"] - 1)
-    part.add("porch.trim", box(st["x"], st["x"] + st["width"], bottom, bottom + 0.75, grade, grade + rise - 1))  # last riser
     # walk from the bottom step to the sidewalk, whatever the porch depth
-    part.add("concrete", box(st["x"] - 6, st["x"] + st["width"] + 6, spec["site"]["front_line"], bottom, grade - 1, grade))
+    part.add("concrete", box(st["x"] - 6, st["x"] + st["width"] + 6, spec["site"]["front_line"], bottom, grade - 1, grade), "walk")
 
 
 def rail(part, a, b, fl, pc):
@@ -530,42 +616,42 @@ def rail(part, a, b, fl, pc):
 
 
 def site(part, spec, p):
-    s, W, grade = spec["site"], p["W"], p["grade"]
-    d = spec["porch"]["depth"]
+    s, W, grade, soil = spec["site"], p["W"], p["grade"], p["soil"]
     front = s["front_line"]
     yard_end = p["wy1"] + s["yard_depth"]
     n = spec["neighbors"]["count_each_side"]
     span = (-W * (n + 1), W * (n + 2))
-    part.add("concrete", box(*span, front - s["sidewalk"], front, grade - 6, grade))
-    part.add("concrete", box(*span, front - s["sidewalk"] - 6, front - s["sidewalk"], grade - 12, grade))  # curb
-    part.add("street", box(*span, front - s["sidewalk"] - s["street"], front - s["sidewalk"] - 6, grade - 13, grade - 6))
-    part.add("ground", box(*span, front, yard_end + 240, grade - 8, grade - 0.5))
-    # fence around the yard, boards on a 2x4 frame
-    fh = s["fence_height"]
-    runs = [((0, p["D"]), (0, yard_end)), ((W, p["wy1"]), (W, yard_end)), ((0, yard_end), (W, yard_end))]
+    part.add("concrete", box(*span, front - s["sidewalk"], front, grade - 6, grade), "sidewalk")
+    part.add("concrete", box(*span, front - s["sidewalk"] - 6, front - s["sidewalk"], grade - 12, grade), "curb")
+    part.add("street", box(*span, front - s["sidewalk"] - s["street"], front - s["sidewalk"] - 6, grade - 13, grade - 6), "street")
+    part.add("ground", box(*span, front, yard_end + 240, soil - 7.5, soil), "ground")
+    # board fence around the yard, 1 1/2" off the house so siding can pass behind it
+    fh, t = s["fence_height"], 0.4
+    runs = [((0, p["D"] + 1.5), (0, yard_end + t)), ((W, p["wy1"] + 1.5), (W, yard_end + t)), ((t, yard_end), (W - t, yard_end))]
     for (ax, ay), (bx, by) in runs:
         if ax == bx:
             for y in np.arange(ay, by, 5.75):
-                part.add("fence", box(ax - 0.4, ax + 0.4, y, min(by, y + 5.5), grade, grade + fh))
+                part.add("fence", box(ax - t, ax + t, y, min(by, y + 5.5), soil, grade + fh), "fence")
         else:
             for x in np.arange(ax, bx, 5.75):
-                part.add("fence", box(x, min(bx, x + 5.5), ay - 0.4, ay + 0.4, grade, grade + fh))
+                part.add("fence", box(x, min(bx, x + 5.5), ay - t, ay + t, soil, grade + fh), "fence")
     # neighbors: the same rowhouse massed as plain blocks, wings mirrored in pairs
+    parapet = p["roof"] + spec["main"]["parapet"]
     for k in range(1, n + 1):
         for side in (-1, 1):
             x0 = W * k if side > 0 else -W * k
-            part.add("context", box(x0, x0 + W, 0, p["D"], grade, p["roof"] + spec["main"]["parapet"]))
+            grounded(part, "context", x0, x0 + W, 0, p["D"], soil, parapet, "neighbor")
             # wings pair up across a shared wall, so the next house over mirrors ours
             wx0 = x0 if k % 2 else x0 + W - spec["wing"]["width"]
-            part.add("context", box(wx0, wx0 + spec["wing"]["width"], p["D"], p["wy1"], grade, p["wing_roof"]))
-            part.add("context.trim", box(x0, x0 + W, -14, 0, p["roof"] + 2, p["roof"] + spec["main"]["parapet"] - 2))
+            grounded(part, "context", wx0, wx0 + spec["wing"]["width"], p["D"], p["wy1"], soil, p["wing_roof"], "neighbor")
+            part.add("context.trim", box(x0, x0 + W, -14, 0, p["roof"] + 2, parapet), "neighbor-cornice")
     # rear landing and steps at the slider
-    x0, x1 = p["wx0"] + 18, p["wx1"] - 18
-    part.add("concrete", box(x0, x1, p["wy1"], p["wy1"] + 48, grade, -1.5))
-    rise = (-1.5 - grade) / 3
+    x0, x1 = p["wx0"] + LANDING_INSET, p["wx1"] - LANDING_INSET
+    part.add("concrete", box(x0, x1, p["wy1"], p["wy1"] + 48, soil, LANDING_TOP), "landing")
+    rise = (LANDING_TOP - grade) / 3
     for i in range(3):
         y = p["wy1"] + 48 + 11 * i
-        part.add("concrete", box(x0, x1, y, y + 11, grade, -1.5 - rise * (i + 1)))
+        part.add("concrete", box(x0, x1, y, y + 11, soil, LANDING_TOP - rise * (i + 1)), "landing-step")
 
 
 def rear(spec, p, door, cladding, seed):
@@ -573,13 +659,13 @@ def rear(spec, p, door, cladding, seed):
     part = Part()
     o = rear_opening(spec, p, door)
     wall = rear_wall(spec, p, o["mo"])
-    masonry(part, wall, p["T"], brick_from=4, inner_from=4)  # starts inside the west wall's brick
+    masonry(part, wall, p["T"], spec, brick_from=4, inner_from=4)  # starts inside the west wall's brick
     window(part, wall, wall.openings[1])
     if "ro" in o:  # the PT buck between masonry and rough opening, cased like trim
         (m0, m1, _, mh), (r0, r1, _, rh) = o["mo"], o["ro"]
         for a, b in ((m0, r0), (r1, m1)):
-            part.add("paint.trim", wall.solid(a, b, 0, rh, -p["T"], -o["setback"]))
-        part.add("paint.trim", wall.solid(m0, m1, rh, mh, -p["T"], -o["setback"]))
+            part.add("paint.trim", wall.solid(a, b, 0, rh, -p["T"], -o["setback"]), "buck")
+        part.add("paint.trim", wall.solid(m0, m1, rh, mh, -p["T"], -o["setback"]), "buck")
     CLADDING[cladding](part, wall, spec, seed)
     return part, wall
 

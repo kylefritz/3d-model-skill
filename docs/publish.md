@@ -93,7 +93,7 @@ times, so it compresses very well. The demo's `model/house.glb`, measured 2026-1
 | `gltf-transform meshopt` | 107 KB |
 | meshopt, then brotli | 12 KB |
 
-All 74 GLBs on the site are 13.2 MB as built and 2.5 MB gzipped.
+All 74 GLBs on the site are 13.7 MB as built and 2.5 MB gzipped.
 
 Two layers, and they stack:
 

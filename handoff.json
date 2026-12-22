@@ -14,6 +14,8 @@
     {"src": "model/drawings.yaml", "as": "data/drawings.yaml", "what": "What the construction drawings show: lumber, fasteners, clearances."},
     {"src": "site/controls.json", "as": "controls.json", "what": "What the viewer reads, in metres: the parameters and which GLB each value loads (`slots`), named views, the entrance, the lot and north (`site`), rooms by floor (`minimap`), tours, reference photos."},
     {"src": "site/model/house.glb", "as": "model/house.glb", "what": "The built house (glTF binary, metres, Y up). Option geometry is in `options/*.glb`, one file per value, named by `controls.json` `slots`."},
+    {"src": "site/data/diagram.json", "as": "data/diagram.json", "what": "The house as named solids in inches: storeys, rooms, walls, openings with sill and head, stairs, furniture and fixtures, each with its `basis` (measured, stated, estimated) and source. Start here to draw or measure anything. Contract: docs/diagrams.md."},
+    {"src": "docs/diagrams.md", "as": "docs/diagrams.md", "serve": false, "what": "The contract for data/diagram.json, and how the diagrams are drawn from it."},
     {"src": "site/drawings/takeoff.json", "as": "drawings/takeoff.json", "what": "The cut list and buy list behind the drawings, per option."},
     {"src": "site/stats.json", "as": "stats.json", "what": "Size and face count of every built GLB."},
     {"src": "docs/model.md", "as": "docs/model.md", "serve": false, "what": "How the model is built from the YAML, and how to add a part."},

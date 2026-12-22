@@ -7,6 +7,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
 import {mountControls, emptyLink} from './viewer-controls/controls.js';
 import {mountMinimap} from './minimap/minimap.js';
+import {diagramsPanel} from './diagrams/panel.js';
 import {mountPhotos} from './photos/photos.js';
 
 const $ = id => document.getElementById(id);
@@ -772,7 +773,7 @@ controls = mountControls({
   hooks: {
     // standing in a reference photo, the angle is the one that sizes the model to the photo
     baseFov: () => refs?.standing() ? {fov: refs.fov(), fitted: true} : {fov: views[selected]?.fov, inside: views[selected]?.inside},
-    blocked: () => noting || !!touring,   // commenting or touring: keys and taps belong to them
+    blocked: () => noting || !!touring || plans.isOpen,   // commenting, touring or the 2D diagrams: keys and taps belong to them
     reset: () => showView(selected),
     // Walk from the opening view starts at the entrance (the contract says where, and on which floor)
     startAt: () => (opening && camera.position.distanceTo(opening) < 0.05 ? contract.entrance : null),
@@ -874,6 +875,15 @@ function mountMap() {
     go: mapGo, say: toast,
   });
 }
+
+// ---------------------------------------------------------------- 2D diagrams (diagrams/, docs/diagrams.md)
+// Plans, sections and wall views from site/data/diagram.json, over the viewer. On foot it opens on the
+// room you stand in. The scene is Y-up meters; the diagrams are the model's own frame in inches.
+const plans = diagramsPanel({
+  url: 'data/diagram.json', page: 'diagrams/',
+  where() { const {x, y, z} = camera.position, k = 1 / 0.0254; return {at: controls.walk.on ? [x * k, -z * k, (y - 1.6) * k] : undefined, era: state}; },
+});
+$('plans').onclick = e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); if (touring) playTour(null); plans.open(); };
 
 // ---------------------------------------------------------------- comment
 // Tap things to drop numbered pins (each keeps its 3D point and what it hit), or draw with the
@@ -1123,6 +1133,7 @@ function playTour(tour) {
 $('tour').onclick = () => playTour(touring ? null : contract.tours[Number($('tour-pick').value) || 0]);
 
 renderer.setAnimationLoop(time => {
+  if (plans.isOpen) return;   // the diagrams cover the whole view
   if (touring) {
     const t = (performance.now() - touring.start) / 1000, end = touring.tour.keys.at(-1).at;
     if (!touring.busy) { touring.busy = true; tourFrame(touring.tour, Math.min(t, end), true).then(() => { if (touring) touring.busy = false; }); }
@@ -1166,7 +1177,7 @@ renderer.setAnimationLoop(time => {
   await photoFromQuery(q);
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)
   for (const [i, t] of (contract.tours || []).entries()) $('tour-pick').add(new Option(t.name, i));
-  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, refs, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
+  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, plans, refs, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
     tours: contract.tours,
     // one deterministic frame of a tour, as a JPEG data URL: what tools/record_tour.py captures
     async tourFrame(i, t) { renderer.setAnimationLoop(null); refs?.hide(true); await tourFrame(contract.tours[i], t); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.92); }};

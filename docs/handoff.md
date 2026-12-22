@@ -53,6 +53,8 @@ downloads the kit and hands it over.
   rooms, openings, doors and fixtures, each with its footprint in the model's frame, its kind and
   its source. Write it with a small script next to the generator; copy values through, measure
   nothing.
+- **`diagram.json`** ([diagrams.md](diagrams.md)): the walls, openings and rooms in inches, each with how sure it is. An agent
+  can measure from it without opening the GLB, and link its person to a dimensioned drawing.
 - **The built GLB**, the plans (SVG, PDF, DXF), the viewer's contract (`controls.json`).
 - **The project's README**, if it holds the sources and open questions.
 

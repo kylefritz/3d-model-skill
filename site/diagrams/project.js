@@ -222,6 +222,8 @@ function finish(S, F, {title, subtitle, bounds, prims, chains = [], levels = [],
   if (!S.m.walls.length) all.push('Wall thickness is not in the data');
   if (!S.m.openings.length && S.m.walls.length) all.push('Openings are not in the data');
   if (!S.m.rooms.length) all.push('Rooms are not in the data');
+  // a name stays only while the thing it names is drawn
+  const seen = new Set(prims.filter(p => p.t !== 'text' && S.on.has(p.layer)).map(p => p.id)); prims = prims.filter(p => p.t !== 'text' || p.layer !== 'labels' || seen.has(p.id));
   const origin = F.a.map((a, i) => r3(a * F.w0));
   return {v: 1, view: S.v, key: viewKey(S.v), title, subtitle, bounds: bounds.map(r3), page: {right: F.r.map(r3), up: F.u.map(r3), away: F.a.map(r3), origin},
     prims, chains: stackTiers(chains.filter(c => tidyStops(c))), levels, notes: [...new Set([...all, ...S.m.notes])], counts, quick: !!S.quick};

@@ -175,6 +175,13 @@ test('a layer that is off hides nothing', () => {
   for (const d of [plain, full, off]) assert.ok(d.prims.some(p => p.layer === 'furniture'), 'it is still there to switch on'); assert.ok(len(off, 'rear-main-win-7') > len(full, 'rear-main-win-7') + 1 && Math.abs(len(plain, 'rear-main-win-7') - len(off, 'rear-main-win-7')) < 1, 'the dresser in front of the window');
 });
 
+test('a thing that is not drawn is not named', () => {
+  const names = (v, o) => draw(M, v, o).prims.filter(p => p.t === 'text' && p.layer === 'labels').map(p => p.text), kitchen = {kind: 'plan', rooms: ['kitchen']};
+  assert.ok(names(kitchen).includes('Refrigerator') && names(kitchen).includes('Wall cabinets'), 'one is drawn, one is dashed overhead');
+  assert.deepEqual(names({...kitchen, kind: 'ceiling'}), ['Ceiling light']);
+  const on = new Set(LAYERS.map(l => l.id)); on.delete('fixtures'); on.delete('overhead'); assert.ok(!names(kitchen, {layers: on}).some(n => /Refrigerator|cabinets/.test(n)));
+});
+
 test('the outside from overhead: nothing cut, the roof whole, its size and the yard', () => {
   const d = draw(M, {kind: 'above', rooms: ['kitchen']}); assert.deepEqual([d.view.detail, d.view.rooms, d.key], ['outside', [], 'above']);
   assert.ok(!d.prims.some(p => p.t === 'fill' && p.fill === 'poche') && d.prims.some(p => p.layer === 'roof' && p.t === 'line') && d.prims.some(p => p.layer === 'site' && p.t === 'line'));

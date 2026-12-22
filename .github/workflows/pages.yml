@@ -25,6 +25,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3   # no floating major tag; pin the release
       - run: uv run model/build.py
       - run: uv run model/drawings.py
+      - run: uv run model/diagram.py
       - run: uv run model/check.py
       # do the parts fit: overlaps, floating parts, doors that hit something; and the check fails when it should
       - run: uv run model/geometry.py
@@ -34,6 +35,8 @@ jobs:
       - run: node tools/check_keymap.mjs
       # the mini map: what a tap means, and every room and place of the built house is reachable
       - run: node --test tools/check_minimap.mjs
+      # the diagrams: hidden lines, projection, dimensions, exports and links, from the example's own data
+      - run: node --test tools/check_diagram_*.mjs
       # reference photos: the camera solve recovers a known camera, and the list refuses people and private photos
       - run: uv run tools/check_refs.py
       # the look record: two rounds, every view covered, every defect closed or explained
@@ -54,6 +57,8 @@ jobs:
           uv run tools/check_controls.py http://localhost:8000/
           # the mini map: tap rooms and places, land in Walk on that floor, desktop and phone
           uv run tools/check_minimap.py http://localhost:8000/
+          # the diagrams: pick a room, cut, dimension, share, download, on a desktop and a phone
+          uv run tools/check_diagrams.py http://localhost:8000/
           # reference photos: stand in one, the photo over the model, slider, prev/next, ?photo=; and the north indicator
           uv run tools/check_photos.py http://localhost:8000/
           # the review set: the subject whole in every frame, nothing black or empty (whether it's right is for eyes)

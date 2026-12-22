@@ -34,11 +34,27 @@ def box(pid, lo, hi, **kw):
     return gc.Piece(pid, lo + CORNERS * (hi - lo), FACES, **kw)
 
 
+def solid(pid, man, **kw):
+    """A piece from the kernel, for shapes a box can't make."""
+    p = man.to_mesh64()
+    return gc.Piece(pid, np.asarray(p.vert_properties)[:, :3], np.asarray(p.tri_verts, np.int64), **kw)
+
+
+def cut(lo, hi):
+    import manifold3d as m
+    return m.Manifold.cube([b - a for a, b in zip(lo, hi)]).translate(lo)
+
+
 def ell(pid, **kw):
     """An L in plan: 10 x 10 with a 6 x 6 bite out of the far corner, 10 tall. One solid, not convex."""
     import manifold3d as m
-    p = m.CrossSection([np.array([[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]], float)]).extrude(10).to_mesh64()
-    return gc.Piece(pid, np.asarray(p.vert_properties), np.asarray(p.tri_verts, np.int64), **kw)
+    return solid(pid, m.CrossSection([np.array([[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]], float)]).extrude(10), **kw)
+
+
+def joined(pid, *pieces, **kw):
+    """Several loose bodies in one piece, as a Blender object often has."""
+    at = np.cumsum([0, *(len(p.verts) for p in pieces)])
+    return gc.Piece(pid, np.concatenate([p.verts for p in pieces]), np.concatenate([p.faces + n for p, n in zip(pieces, at)]), **kw)
 
 
 GROUND = box("ground", (-100, -100, -4), (100, 100, 0), ground=True, material="ground")
@@ -46,6 +62,8 @@ GROUND = box("ground", (-100, -100, -4), (100, 100, 0), ground=True, material="g
 
 def run(*pieces, ledger=None, strict=False, tol=None, ground=True, **kw):
     pieces = [*([GROUND] if ground else []), *pieces]
+    if not ground:
+        kw.setdefault("size_ft", (0, 1e6))   # a few loose blocks aren't the size of a house
     return gc.check(gc.Scene(pieces, **kw), gc.Ledger(ledger or []), tol, strict)
 
 
@@ -78,6 +96,40 @@ class Input(Base):
         b.faces = b.faces.copy()
         b.faces[0] = b.faces[0][::-1]
         self.fails(run(b), "input", "lid", "wrong way round")
+
+    def test_loose_bodies_are_checked_one_by_one(self):
+        post, high = box("a", (0, 0, 0), (4, 4, 40)), box("b", (20, 0, 50), (24, 4, 90))
+        self.fails(run(joined("fence", post, high)), "support", "fence (body 2) floats: 1", "from fence (body 1)")
+        self.fails(run(joined("fence", post, box("b", (2, 0, 0), (6, 4, 40)))), "overlap", "fence (body 1) runs into fence (body 2)")
+        self.passes(run(joined("fence", post, box("b", (20, 0, 0), (24, 4, 40)))))
+        # one entry, by the piece's own name, covers a joint between its bodies
+        led = [dict(a="fence", b="fence", kind="intended", reason="halved together", max_volume=320, same_group=True)]
+        r = run(joined("fence", post, box("b", (2, 0, 0), (6, 4, 40))), ledger=led)
+        self.passes(r)
+        self.assertEqual(run(joined("fence", post, high), min_pieces=3).by("fail")[0].check, "input")   # bodies don't make up for a missing piece
+
+    def test_a_flap_with_no_thickness(self):
+        flap = gc.Piece("flap", np.array([[0, 0, 20], [9, 0, 20], [9, 9, 20], [0, 9, 20]], float), np.array([[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]]))
+        self.fails(run(joined("post", box("a", (0, 0, 0), (9, 9, 9)), flap)), "input", "post: part of it is flat")
+
+    def test_the_wrong_units(self):
+        room = [box("floor", (0, 0, -0.2), (5, 5, 0), ground=True), box("wall", (0, 0, 0), (5, 0.2, 2.5))]   # a room in meters
+        self.fails(gc.check(gc.Scene(room, "in")), "input", "0.417 x 0.417 x 0.225 ft", "really in 'in'")
+        r = gc.check(gc.Scene(room, "m"))
+        self.passes(r)
+        self.assertIn("size 16.4 x 16.4 x 8.86 ft", r.text())
+        yard = [box("floor", (0, 0, -4), (400, 500, 0), ground=True), box("wall", (0, 0, 0), (400, 8, 96))]   # inches, called meters
+        self.fails(gc.check(gc.Scene(yard, "m")), "input", "really in 'm'")
+        self.passes(gc.check(gc.Scene(yard, "m", size_ft=(6, 5000))))
+
+    def test_a_number_that_isnt_one(self):
+        # NaN compares false with everything, so it would switch the check off
+        a, b = box("a", (0, 0, 0), (9, 9, 9)), box("b", (1, 1, 1), (8, 8, 20))
+        away = lambda **k: [gc.Motion("d", ["a"], (1, 0, 0), **{"travel": 9, **k})]
+        for kw in (dict(tol=gc.Tol(volume=math.nan)), dict(motions=away(travel=math.nan)), dict(motions=away(step=0)), dict(ground_z=math.nan),
+                   dict(clearances=[gc.Clearance("a", "b", math.nan, "x")]), dict(min_pieces=math.nan)):
+            with self.assertRaises(gc.InputError, msg=str(kw)):
+                run(a, b, **kw)
 
     def test_an_inverted_body_beside_a_good_one(self):
         # the volumes add up to more than zero, so only looking at bodies one by one finds it
@@ -150,6 +202,35 @@ class Overlap(Base):
     def test_fully_inside(self):
         self.fails(run(box("wall", (0, 0, 0), (12, 100, 96)), box("pipe", (4, 10, 40), (6, 12, 60))), "overlap", "wall runs into pipe", "80 in3")
 
+    def test_a_peg_behind_a_skim(self):
+        # the panel is 0.01" into the wall all over, and its peg is 4 1/2" in. An average would call that a skim
+        wall = box("wall", (0, 0, 0), (120, 6, 96))
+        for peg in (1, 3, 4.5):
+            panel = solid("panel", cut((0, 5.99, 0), (120, 7, 96)) + cut((50, 6 - peg, 50), (50 + peg, 6.5, 50 + peg)))
+            f = self.fails(run(wall, panel), "overlap", "wall runs into panel")
+            self.assertAlmostEqual(f.thickness, peg, delta=0.03 * peg)
+            self.assertLess(abs(f.at[1] - (6 - peg / 2)), 0.5)   # and it says where the peg is
+        self.passes(run(wall, solid("panel", cut((0, 5.99, 0), (120, 7, 96)) + cut((50, 5.98, 50), (53, 6.5, 53)))))
+
+    def test_the_ball_that_measures_it(self):
+        import manifold3d as m
+        for want, body in ((4, m.CrossSection([np.array([[0, 0], [30, 0], [30, 4], [4, 4], [4, 40], [0, 40]], float)]).extrude(50)),
+                           (1 / 64, cut((0, 0, 0), (20, 20, 9)) - cut((-1, -1, -1), (20 - 1 / 64, 20 - 1 / 64, 10))),
+                           (2, cut((0, 0, 0), (40, 40, 2)) + cut((9, 9, 1), (10, 10, 30)))):
+            _, deep, at = gc._measure(body.rotate([20, 30, 40]).translate([500, 0, 0]))
+            self.assertGreater(deep, want * 0.99)
+            self.assertLess(deep, want * 1.2)   # the ball is a little bigger in the corner of an L
+
+    def test_thin_parts(self):
+        # 1/16" is a skim between two walls, and the whole of a pane
+        wall = box("wall", (0, 0, 0), (120, 6, 96), material="w")
+        self.fails(run(wall, box("plate", (-10, -10, 40), (130, 20, 40.0625))), "overlap", "wall runs into plate")
+        self.fails(run(wall, box("film", (10, 1, 40), (100, 5, 40.005))), "overlap", "wall runs into film")
+        r = run(box("s1", (0, 0, 0), (40, 0.06, 40), material="p"), box("s2", (0, 0, 0), (40, 0.06, 40), material="p"))
+        self.fails(r, "overlap", "s1 runs into s2")
+        self.fails(run(wall, box("pin", (50, 2, 50), (50.1, 2.1, 50.1))), "overlap", "wall runs into pin")   # a thousandth of a cubic inch
+        self.passes(run(wall, box("mat", (0, 6, 0), (40, 40, 0.005))))
+
     def test_touching_is_fine(self):
         self.passes(run(box("wall", (0, 0, 0), (4, 100, 96)), box("shelf", (4, 10, 40), (15, 40, 41)), box("cap", (0, 0, 96), (4, 100, 98))))
 
@@ -198,13 +279,29 @@ class Support(Base):
         slope = lambda xyz: xyz[:, 0] * 0.1   # terrain
         self.passes(run(box("a", (50, 0, 4), (60, 1, 9)), ground=False, ground_z=slope))
 
+    def test_below_grade_isnt_held_up(self):
+        cellar = [box("slab", (0, 0, -100), (200, 200, -96)), box("wall", (0, 0, -96), (200, 8, 100))]
+        lamp = box("lamp", (80, 80, -50), (90, 90, -40))
+        self.passes(run(*cellar, ground=False, ground_z=0))
+        self.fails(run(*cellar, lamp, ground=False, ground_z=0), "support", "lamp floats: 46 in from slab")
+        self.fails(run(*cellar, lamp, ground=False, ground_z=lambda xyz: xyz[:, 0] * 0), "support", "lamp floats")
+
     def test_no_ground_named(self):
         self.fails(run(box("a", (0, 0, 0), (1, 1, 1)), ground=False), "support", "nothing is marked as ground")
 
     def test_hung_things(self):
         ceiling = [box("wall", (0, 0, 0), (4, 50, 96)), box("ceiling", (0, 0, 96), (50, 50, 100))]
         lamp = box("lamp", (20, 20, 80), (24, 24, 94), attached_to={"to": "ceiling", "max_gap": 2.5})
-        self.passes(run(*ceiling, lamp))
+        r = run(*ceiling, lamp)
+        self.passes(r)
+        self.assertEqual(r.hung, ["lamp 2 in from ceiling"])   # said on every run, like any other exception
+        self.assertIn("hung across air: lamp", r.text())
+        two = joined("lamp", box("shade", (20, 20, 80), (24, 24, 94)), box("bulb", (21, 21, 77), (23, 23, 80)), attached_to=lamp.attached_to)
+        self.passes(run(*ceiling, two))   # the shade hangs and the bulb is on the shade
+        for loose in ("*", "*/*", {"to": "layer:*", "max_gap": 1e9}, {"to": "ceiling", "max_gap": math.nan}):
+            lamp.attached_to = loose
+            with self.assertRaises(gc.InputError):
+                run(*ceiling, lamp)
         lamp.attached_to = {"to": "ceiling", "max_gap": 1}
         r = run(*ceiling, lamp)
         self.fails(r, "support", "lamp is 2 in from ceiling; its attached_to allows 1")
@@ -251,6 +348,10 @@ class Sweep(Base):
             self.assertLess(hit.volume(), 0.01, f"the fixture is wrong: a pose at {deg} touches the post")
         self.fails(run(leaf, post, motions=[swing]), "motion", "swing: leaf hits post")
 
+    def test_through_a_thin_pane(self):
+        leaf, pane = box("door", (0, 0, 0), (36, 1.5, 80)), box("pane", (50, -20, 0), (50.0625, 20, 80))
+        self.fails(run(leaf, pane, motions=[gc.Motion("open", ["door"], (1, 0, 0), travel=40)]), "motion", "door hits pane")
+
     def test_the_hull_is_what_catches_it(self):
         # a 1/4" glass leaf and a 1/4" rod: even the 1" steps go past it
         leaf, rod = box("leaf", (0, 0, 0), (36, 0.25, 80)), box("rod", (24.6, 24.6, 0), (24.85, 24.85, 80))
@@ -268,13 +369,20 @@ class Sweep(Base):
         track = box("track", (-40, 0, 0), (41, 4, 1))
         m = gc.Motion("open", ["panel"], (-1, 0, 0), travel=36)
         self.fails(run(self.panel(), track, ledger=led, motions=[m]), "motion", "panel hits track at rest")
-        m.expect = [gc.Expect("panel", "track", "runs in the track")]
+        m.expect = [gc.Expect("panel", "track", "runs in the track", max_volume=200)]
         self.passes(run(self.panel(), track, ledger=led, motions=[m]))
         m.expect = [gc.Expect("panel", "track", "runs in the track", max_volume=10)]
         self.fails(run(self.panel(), track, ledger=led, motions=[m]), "motion", "10 was expected")
 
+    def test_an_expected_contact_needs_a_limit(self):
+        # "the latch sits in the strike" must not excuse the door going through the whole frame
+        latch, frame = box("door/latch", (0, 0, 0), (36, 1.5, 80)), box("frame", (38, -5, 0), (60, 5, 80))
+        shut = lambda **k: [gc.Motion("d", ["door/*"], (1, 0, 0), travel=40, expect=[gc.Expect("door/latch", "frame*", "sits in the strike", **k)])]
+        self.fails(run(latch, frame, motions=shut()), "motion", "needs max_volume")
+        self.fails(run(latch, frame, motions=shut(max_volume=5)), "motion", "door/latch hits frame", "5 was expected")
+
     def test_an_expected_contact_that_never_happens(self):
-        m = gc.Motion("open", ["panel"], (-1, 0, 0), travel=36, expect=[gc.Expect("panel", "jamb", "weatherstrip")])
+        m = gc.Motion("open", ["panel"], (-1, 0, 0), travel=36, expect=[gc.Expect("panel", "jamb", "weatherstrip", max_volume=1)])
         r = run(self.jamb(), self.panel(), motions=[m], strict=True)
         self.assertFalse(r.ok)
         self.assertIn("never happens", r.text())
@@ -298,6 +406,12 @@ class LedgerRules(Base):
 
     def test_grown(self):
         self.fails(run(self.wall(), self.shelf(2), ledger=[self.entry()]), "overlap", "60 in3", "allows 30, so it has grown")
+
+    def test_grown_deeper_but_not_bigger(self):
+        lap = lambda d, w: box("lap", (4 - d, 10, 40), (15, 10 + w, 41))
+        e = self.entry(a="lap", max_volume=3, max_depth=0.15)
+        self.passes(run(self.wall(), lap(0.1, 30), ledger=[e]))
+        self.fails(run(self.wall(), lap(0.3, 10), ledger=[e]), "overlap", "allows 0.15 in deep, so it has grown")
 
     def test_known_is_printed_every_time(self):
         r = run(self.wall(), self.shelf(), ledger=[self.entry(kind="known", reason="bracket not modelled")])
@@ -328,7 +442,10 @@ class LedgerRules(Base):
 
     def test_bad_entries_are_refused(self):
         for bad, words in ((self.entry(reason=" "), "needs reason"), (self.entry(kind="ok"), "intended or known"), (self.entry(a="*", b="*"), "excuses everything"),
-                           (self.entry(a="material:*", b="**"), "excuses everything"), (self.entry(max_volume=None), "needs a limit"),
+                           (self.entry(a="material:*", b="**"), "excuses everything"),
+                           (self.entry(a="*/*", b="*/*"), "excuses everything"), (self.entry(a="*#*", b="*"), "excuses everything"),
+                           (self.entry(a="group:*/*", b="*"), "excuses everything"), (self.entry(max_volume=None, max_area=1, max_depth=1), "goes with max_volume"),
+                           (self.entry(max_volume=None), "needs a limit"),
                            (self.entry(max_volume="lots"), "must be a number"), (self.entry(max_vol=3), "unknown key")):
             with self.assertRaises(gc.InputError) as e:
                 gc.Ledger([bad])
@@ -345,7 +462,7 @@ class Files(Base):
         jamb, panel = Sweep.jamb(), Sweep.panel(material="oak", attached_to={"to": "jamb", "max_gap": 1})
         f = self.dir / "p.npz"
         gc.save_pieces(f, [GROUND, jamb, panel], "in", name="door", min_pieces=3,
-                       motions=[gc.Motion("open", ["panel"], (1, 0, 0), travel=36, expect=[gc.Expect("panel", "nothing", "x")])],
+                       motions=[gc.Motion("open", ["panel"], (1, 0, 0), travel=36, expect=[gc.Expect("panel", "nothing", "x", max_volume=1)])],
                        clearances=[gc.Clearance("jamb", "panel", 0, "none")])
         s = gc.load_pieces(f)
         self.assertEqual([p.id for p in s.pieces], ["ground", "jamb", "panel"])
@@ -368,8 +485,39 @@ class Files(Base):
         f.write_bytes(b"nope")
         self.assertEqual(gc.main([str(f)]), 2)
         self.assertEqual(gc.main([str(self.dir / "missing.npz")]), 2)
+        good = self.glb("good.glb").read_bytes()
+        for i, data in enumerate((b"glTF" + b"\0" * 3, good[:30], good[:300], good[:-20])):
+            f = self.dir / f"cut{i}.glb"
+            f.write_bytes(data)
+            self.assertEqual(gc.main([str(f)]), 2, f"{len(data)} bytes")
+        f = self.dir / "p.npz"
+        gc.save_pieces(f, [GROUND, Sweep.panel()])
+        self.assertEqual(gc.main([str(f)]), 0)
+        self.assertEqual(gc.main([str(f), "--min-volume", "nan"]), 2)
+        for row in ("travel: .nan", "travel: 9, step: 0", "travel: 9, speed: 3"):
+            m = self.dir / "m.yaml"
+            m.write_text("- {name: d, moves: [panel], axis: [1, 0, 0], " + row + "}\n")
+            self.assertEqual(gc.main([str(f), "--motions", str(m)]), 2, row)
+        led = self.dir / "typo.yaml"
+        led.write_text("entry:\n- {a: x}\n")
+        self.assertEqual(gc.main([str(f), "--ledger", str(led)]), 2)
 
-    def glb(self, name, **doc):
+    def test_files_this_reader_would_misplace(self):
+        """Valid GLBs whose parts a plain reader puts somewhere else, without an error."""
+        doc = lambda **k: self.glb("odd.glb", **k)
+        for words, kw in (("EXT_mesh_gpu_instancing", dict(extensionsUsed=["EXT_mesh_gpu_instancing"])),
+                          ("KHR_mesh_quantization", dict(extensionsRequired=["KHR_mesh_quantization"])),
+                          ("VENDOR_moves_things", dict(extensionsRequired=["VENDOR_moves_things"])),
+                          ("sparse", dict(patch=lambda d: [a.update(sparse={"count": 1}) for a in d["accessors"]])),
+                          ("aren't floats", dict(patch=lambda d: [a.update(componentType=5122, normalized=True) for a in d["accessors"] if a["type"] == "VEC3"])),
+                          ("skinned", dict(patch=lambda d: [n.update(skin=0) for n in d["nodes"]])),
+                          ("morph", dict(patch=lambda d: [m.update(weights=[1.0]) for m in d["meshes"]]))):
+            with self.assertRaises(gc.InputError, msg=words) as e:
+                gc.load_glb(doc(**kw))
+            self.assertIn(words, str(e.exception))
+        self.assertEqual(len(gc.load_glb(doc(extensionsUsed=["KHR_materials_unlit"], extensionsRequired=["KHR_materials_unlit"])).pieces), 2)
+
+    def glb(self, name, patch=None, **doc):
         import trimesh
         s = trimesh.Scene()
         for i in (0, 1):   # two unit cubes that share an edge, in one node, as a merge by material leaves them
@@ -379,9 +527,11 @@ class Files(Base):
         data = trimesh.Scene({"pair": m}).export(file_type="glb")
         n = struct.unpack("<I", data[12:16])[0]
         head = {**json.loads(data[20:20 + n]), **doc}
+        if patch:
+            patch(head)
         body = json.dumps(head).encode()
         body += b" " * (-len(body) % 4)
-        out = data[:8] + struct.pack("<II", 20 + len(body) + len(data) - 20 - n, len(body)) + b"JSON" + body + data[20 + n:]
+        out = data[:8] + struct.pack("<II", len(body) + len(data) - n, len(body)) + b"JSON" + body + data[20 + n:]
         (self.dir / name).write_bytes(out)
         return self.dir / name
 
@@ -389,6 +539,7 @@ class Files(Base):
         s = gc.load_glb(self.glb("a.glb"), ground=["pair#1"])
         self.assertEqual([p.id for p in s.pieces], ["pair#1", "pair#2"])
         self.assertEqual(s.units, "m")
+        s.size_ft = (0, 20)
         self.passes(gc.check(s))
 
     def test_packed_glb_is_refused(self):
@@ -427,6 +578,45 @@ class ExampleHouse(Base):
             s = self.scene(door=door)
             s.motions[0].axis = (1, 0, 0)
             self.fails(gc.check(s, self.ledger()), "motion", "door_open: door/door.operable/", "hits door/frame")
+
+    def test_a_door_that_lost_its_motion(self):
+        """Nothing swept and nothing hit look the same, so a door with no motion has to stop the run."""
+        build, made = self.g.build, self.g.build.door_part
+        self.addCleanup(setattr, build, "door_part", made)
+
+        def renamed(*a):
+            part, travel = made(*a)
+            part.nodes = {f"{k}-old": v for k, v in part.nodes.items()}
+            return part, travel
+
+        for broken, words in ((renamed, "no node 'door.operable'"), (lambda *a: (made(*a)[0], 0.0), "no travel")):
+            build.door_part = broken
+            with self.assertRaises(gc.InputError) as e:
+                self.g.House().scene("test", self.choice)
+            self.assertIn(words, str(e.exception))
+
+    def test_a_file_that_isnt_what_was_checked(self):
+        """The built door, 5 m up: the same solids and the same volume, in the wrong place."""
+        if not (self.g.build.SITE / "model/house.glb").exists():
+            self.skipTest("needs model/build.py to have run")
+        house = self.g.House()
+        house.scene("test", self.choice)
+        report = gc.Report(scenes=1)
+        self.g.exported(house, report)
+        self.assertEqual(report.by("fail"), [])
+        read = gc.load_glb
+
+        def lifted(path, **k):
+            s = read(path, **k)
+            for p in s.pieces if "door-" in str(path) else ():
+                p.verts = p.verts + [0, 0, 5]
+            return s
+
+        self.addCleanup(setattr, gc, "load_glb", read)
+        gc.load_glb = lifted
+        self.g.exported(house, report)
+        self.assertEqual([f.a for f in report.by("fail")], ["options/door-andersen200.glb"])
+        self.assertIn("in another place", report.text())
 
     def test_a_panel_on_the_wrong_track(self):
         s = self.scene()

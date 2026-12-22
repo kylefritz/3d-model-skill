@@ -24,6 +24,8 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "model"), str(ROOT / "tools")]
 import build  # noqa: E402
@@ -100,6 +102,9 @@ class House:
             if travel and f["node"] in part.nodes:
                 full = travel * f["max"] / 100
                 motions.append(gc.Motion(k, [f"door/{f['node']}/*"], axis, travel=full, start=f["min"] / f["max"], **motion))
+            elif self.doors[c["door"]].get("unit"):   # no motion means nothing swept, and that reads as "it opens"
+                raise gc.InputError(f"{c['door']} is a door that opens, but its part has "
+                                    + (f"no node {f['node']!r}" if travel else "no travel") + f", so {k} would move nothing")
         return gc.Scene(gc.unique_ids(pieces), "in", name, motions, min_pieces=MIN_PIECES)
 
 
@@ -133,14 +138,26 @@ def scenes(house) -> list:
 
 
 def exported(house, report):
-    """The pieces above are the generators' own. This opens each GLB the viewer will load and counts
-    the solids and their volume, so a piece lost or turned inside out on the way to the file shows."""
+    """The pieces above are the generators' own. This opens each GLB the viewer will load and looks for
+    each of them there: same material, same place to a thousandth of an inch, same total volume. So a
+    piece lost, moved, or turned inside out on the way to the file shows."""
     rels = {("house",): "model/house.glb"}
     for (slot, *key) in house.parts:
         if slot != "house":
             names = {"cladding": ["cladding"], "porch": ["porch_pitch", "rail_height", "porch_depth"]}.get(slot, ["door", "cladding"])
             rels[slot, *key] = house.opts["slots"][slot].format(**dict(zip(names, key)))
     size = lambda pieces, units: sum(x.man.volume() for x in gc.validate(gc.Scene(pieces, units))[0])
+
+    def boxes(pieces, scale):
+        out = {}
+        for x in pieces:
+            out.setdefault(x.material, []).append(np.concatenate([x.verts.min(0), x.verts.max(0)]) * scale)
+        return {m: np.array(b) for m, b in out.items()}
+
+    def astray(a, b):
+        """How many boxes of a have no box of b in the same place."""
+        return sum(int((np.abs(b[m][None] - v[:, None]).max(2).min(1) > 0.001).sum()) if m in b else len(v) for m, v in a.items())
+
     done = set()
     for key, rel in rels.items():
         path = build.SITE / rel
@@ -148,7 +165,7 @@ def exported(house, report):
             continue   # a door is one file whatever the cladding around it
         done.add(rel)
         part = house.parts[key][0] if key[0] in ("rear", "door") else house.parts[key]
-        made = [gc.Piece(f"{i}", m.vertices, m.faces) for i, (_, _, m) in enumerate(x for q in (part, *part.nodes.values()) for x in q.pieces)]
+        made = [gc.Piece(f"{i}", m.vertices, m.faces, material=mat) for i, (_, mat, m) in enumerate(x for q in (part, *part.nodes.values()) for x in q.pieces)]
         if not path.exists():
             report.findings.append(gc.Finding("input", rel, "", f"{rel} isn't built: run model/build.py"))
             continue
@@ -156,6 +173,11 @@ def exported(house, report):
         a, b = size(made, "in"), size(read, "m")
         if len(made) != len(read) or abs(a - b) > 1e-4 * a:
             report.findings.append(gc.Finding("input", rel, "", f"{rel} holds {len(read)} solids, {b:.6g} in3; the generators make {len(made)}, {a:.6g} in3"))
+            continue
+        ours, theirs = boxes(made, 1), boxes(read, gc.INCHES["m"])
+        lost = max(astray(ours, theirs), astray(theirs, ours))
+        if lost:
+            report.findings.append(gc.Finding("input", rel, "", f"{rel} has {lost} of its {len(read)} solids in another place, or in another material, than the generators put them"))
     return len(done)
 
 
@@ -180,7 +202,7 @@ def main() -> int:
     Path(a.json).parent.mkdir(parents=True, exist_ok=True)
     Path(a.json).write_text(json.dumps(report.to_json(), indent=1) + "\n")
     print(report.text())
-    print(f"     {files} built GLBs hold the same solids" if not any(f.a.endswith(".glb") for f in report.findings) else "     the built GLBs don't match")
+    print(f"     {files} built GLBs hold the same solids in the same places" if not any(f.a.endswith(".glb") for f in report.findings) else "     the built GLBs don't match")
     return 0 if report.ok else 1
 
 

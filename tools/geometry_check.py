@@ -32,7 +32,7 @@ import re
 import struct
 import sys
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -70,8 +70,11 @@ class Piece:
 
     ground       it is the ground, or is fixed to something outside the model
     attached_to  for a thing hung across a real air gap: {"to": "wall*", "max_gap": 2.0} (inches).
-                 A bare pattern allows 1".
-    sheet        an open surface on purpose (terrain, a decal). Not tested as a solid, and listed."""
+                 A pattern on its own allows 1". Listed on every run.
+    sheet        an open surface on purpose (terrain, a decal). Not tested as a solid, and listed.
+
+    A piece made of several loose bodies is checked body by body: "fence (body 2)" has to stand on
+    something too. A pattern that matches the piece matches its bodies."""
     id: str
     verts: np.ndarray
     faces: np.ndarray
@@ -81,17 +84,19 @@ class Piece:
     ground: bool = False
     attached_to: object = None
     sheet: bool = False
+    part_of: str = ""   # set by validate(): the piece a loose body came from
 
 
 @dataclass
 class Expect:
-    """A contact a motion is allowed to make. `reason` says why; `kind` "known" is a real defect
-    that isn't fixed yet and is printed every run."""
+    """A contact a motion is allowed to make, up to max_volume: without the limit, "the latch sits in
+    the strike" would also excuse the whole door going through the frame. `reason` says why; `kind`
+    "known" is a real defect that isn't fixed yet and is printed every run."""
     a: str
     b: str
     reason: str
     kind: str = "intended"
-    max_volume: float | None = None   # in3
+    max_volume: float | None = None   # in3, required
 
 
 @dataclass
@@ -124,7 +129,7 @@ class Clearance:
 class Tol:
     """Inches, square inches, cubic inches."""
     volume: float = 0.01       # an overlap needs more than this much volume...
-    thickness: float = 1 / 16  # ...and to be deeper than this
+    thickness: float = 1 / 16  # ...and to be deeper than this, or than half of the thinner part
     contact: float = 1 / 16    # closer than this counts as touching
     plane: float = 0.01        # two faces this close to one plane flicker
     area: float = 0.5          # and it takes this much of them to see it
@@ -138,8 +143,9 @@ class Scene:
     name: str = ""
     motions: list = field(default_factory=list)
     clearances: list = field(default_factory=list)
-    ground_z: object = None    # a height, or f(xyz Nx3) -> heights, in run units: what reaches down to it is standing on it
+    ground_z: object = None    # a height, or f(xyz Nx3) -> heights, in run units: what meets it is standing on it
     min_pieces: int = 1        # fewer solids than this means the export broke
+    size_ft: tuple = (6, 1200) # how long its longest side can be. Outside that, the units are probably wrong
 
 
 def unique_ids(pieces):
@@ -157,7 +163,7 @@ def unique_ids(pieces):
 
 # ---------------------------------------------------------------- files
 
-def save_pieces(path, pieces, units="in", *, name="", motions=(), clearances=(), ground_z=None, min_pieces=1):
+def save_pieces(path, pieces, units="in", *, name="", motions=(), clearances=(), ground_z=None, min_pieces=1, size_ft=Scene.size_ft):
     """Write pieces to one .npz: flat vertex and face arrays, and a JSON string for the rest. Needs
     only numpy, so a Blender script can call it and leave the checking to uv."""
     if units not in INCHES:
@@ -168,7 +174,7 @@ def save_pieces(path, pieces, units="in", *, name="", motions=(), clearances=(),
     V = [np.asarray(p.verts, float).reshape(-1, 3) for p in pieces]
     F = [np.asarray(p.faces, np.int64).reshape(-1, 3) for p in pieces]
     meta = {
-        "format": "geometry-check-1", "units": units, "name": name, "ground_z": ground_z, "min_pieces": min_pieces,
+        "format": "geometry-check-1", "units": units, "name": name, "ground_z": ground_z, "min_pieces": min_pieces, "size_ft": list(size_ft),
         "motions": [asdict(m) for m in motions], "clearances": [asdict(c) for c in clearances],
         "pieces": [{"id": p.id, "material": p.material, "layer": p.layer, "group": p.group, "ground": bool(p.ground),
                     "attached_to": _attach(p.attached_to), "sheet": bool(p.sheet), "nv": len(v), "nf": len(f)}
@@ -196,7 +202,8 @@ def load_pieces(path) -> Scene:
         pieces.append(Piece(verts=verts[v0:v0 + nv], faces=faces[f0:f0 + nf], **m))
         v0, f0 = v0 + nv, f0 + nf
     return Scene(pieces, meta["units"], meta["name"], motions_from(meta["motions"]),
-                 [Clearance(**c) for c in meta["clearances"]], meta["ground_z"], meta["min_pieces"])
+                 [Clearance(**c) for c in meta["clearances"]], meta["ground_z"], meta["min_pieces"],
+                 tuple(meta.get("size_ft", Scene.size_ft)))
 
 
 def motions_from(rows) -> list:
@@ -213,6 +220,30 @@ def motions_from(rows) -> list:
 _PACKED = {"KHR_draco_mesh_compression": "Draco", "EXT_meshopt_compression": "meshopt", "KHR_meshopt_compression": "meshopt"}
 
 
+# Extensions a file can require without moving a vertex. Any other one is refused: this reader would
+# skip it, and place, count or scale the parts wrong without a word.
+_LOOKS_ONLY = ("KHR_materials_", "KHR_texture_", "EXT_texture_", "KHR_lights_punctual")
+
+
+def _refuse_misread(path, doc):
+    """What a plain reader loads without an error, in the wrong place."""
+    used, required = doc.get("extensionsUsed", []), doc.get("extensionsRequired", [])
+    moves = sorted({e for e in required if not e.startswith(_LOOKS_ONLY)} | ({"EXT_mesh_gpu_instancing", "KHR_mesh_quantization"} & set(used)))
+    prims = [p for m in doc.get("meshes", []) for p in m["primitives"]]
+    read = [doc["accessors"][i] for p in prims for i in (p["attributes"]["POSITION"], p.get("indices")) if i is not None]
+    if any("sparse" in a for a in read):
+        moves.append("sparse accessors")
+    if any(doc["accessors"][p["attributes"]["POSITION"]]["componentType"] != 5126 for p in prims):
+        moves.append("positions that aren't floats")
+    if any("skin" in n and "mesh" in n for n in doc.get("nodes", [])):
+        moves.append("skinned meshes")
+    if any(any(w or []) for w in (x.get("weights") for x in [*doc.get("nodes", []), *doc.get("meshes", [])])):
+        moves.append("morph weights")
+    if moves:
+        raise InputError(f"{path}: uses {', '.join(moves)}, which this reader would misplace without an error. "
+                         "Check the plain GLB, before that step")
+
+
 def load_glb(path, *, ground=(), sheets=(), z_up=False, min_pieces=1) -> Scene:
     """Pieces from a GLB, in meters, turned Z up (z_up=True if the file already is). Ids are node
     names; a node holding several separate bodies becomes name#1, name#2...  A second best: a file
@@ -220,11 +251,23 @@ def load_glb(path, *, ground=(), sheets=(), z_up=False, min_pieces=1) -> Scene:
     data = Path(path).read_bytes()
     if data[:4] != b"glTF":
         raise InputError(f"{path}: not a GLB" + (" (a Git LFS pointer: run git lfs pull)" if data.startswith(b"version https://git-lfs") else ""))
+    try:
+        return _read_glb(path, data, ground, sheets, z_up, min_pieces)
+    except InputError:
+        raise
+    except Exception as e:  # noqa: BLE001  a damaged file fails somewhere in the parsing, and that isn't a finding
+        raise InputError(f"{path}: can't be read ({type(e).__name__}: {e})") from e
+
+
+def _read_glb(path, data, ground, sheets, z_up, min_pieces):
+    if len(data) < 20 or struct.unpack("<I", data[8:12])[0] != len(data):
+        raise InputError(f"{path}: cut short, or damaged: it is {len(data)} bytes and its header says otherwise")
     doc = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
     packed = {_PACKED[e] for e in [*doc.get("extensionsUsed", []), *doc.get("extensionsRequired", [])] if e in _PACKED}
     if packed:
         raise InputError(f"{path}: {' and '.join(sorted(packed))}-compressed, which this reader can't decode. "
                          "Check the uncompressed GLB, before the packing step (or: npx @gltf-transform/cli copy in.glb out.glb)")
+    _refuse_misread(path, doc)
     try:
         import trimesh
     except ImportError as e:
@@ -271,8 +314,9 @@ def _bodies(v, f):
     k = _m3d()
     try:
         sewn = k.Mesh64(vert_properties=np.ascontiguousarray(v), tri_verts=np.ascontiguousarray(f.astype(np.uint64))).merge()
-        meshes = [b.to_mesh64() for b in k.Manifold(sewn).decompose()]
-        if meshes:
+        whole = k.Manifold(sewn)
+        meshes = [b.to_mesh64() for b in whole.decompose()]
+        if meshes and _all_there(v, f, whole):
             return [(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts, np.int64)) for m in meshes]
     except k.ManifoldError:   # some body in here isn't closed: split by shared corners, and let validate() say which
         pass
@@ -283,6 +327,13 @@ def _bodies(v, f):
         used, idx = np.unique(f[label == c], return_inverse=True)
         out.append((v[used], idx.reshape(-1, 3)))
     return out or [(v, f)]
+
+
+def _all_there(v, f, man):
+    """The kernel drops a flap with no thickness without saying so: its area goes missing."""
+    t = v[f]
+    area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2
+    return abs(area - man.surface_area()) <= 1e-6 * area
 
 
 def _components(n, edges):
@@ -317,23 +368,36 @@ def _glob(pattern):
 def matches(piece, pattern) -> bool:
     """`*` and `?` match an id; prefix material:, layer: or group: to match that instead."""
     m = re.match(r"(material|layer|group):(.*)", pattern, re.S)
-    return bool(_glob(m[2]).fullmatch(getattr(piece, m[1])) if m else _glob(pattern).fullmatch(piece.id))
+    if m:
+        return bool(_glob(m[2]).fullmatch(getattr(piece, m[1])))
+    g = _glob(pattern)
+    return bool(g.fullmatch(piece.id) or (piece.part_of and g.fullmatch(piece.part_of)))
 
 
 def _bare(pattern):
-    return not re.sub(r"^(material|layer|group):", "", pattern).strip("*?")
+    """Names nothing: `*`, but also `*/*` and `*#*`, which match every piece just the same."""
+    return not re.search(r"\w", re.sub(r"^(material|layer|group):", "", pattern))
+
+
+def _number(v, what, least=0.0):
+    """NaN compares false with everything, so one in a limit turns a check off without a word."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, np.number)) or not math.isfinite(v) or v < least:
+        raise InputError(f"{what} must be a number" + (f", {least:g} or more" if least > -math.inf else "") + f"; got {v!r}")
+    return float(v)
 
 
 def _attach(a):
     if not a:
         return None
     if isinstance(a, str):
-        return {"to": a, "max_gap": 1.0}
+        a = {"to": a, "max_gap": 1.0}
     if isinstance(a, (tuple, list)):
         a = dict(zip(("to", "max_gap"), a))
-    if set(a) != {"to", "max_gap"} or not isinstance(a["max_gap"], (int, float)) or a["max_gap"] < 0:
+    if not isinstance(a, dict) or set(a) != {"to", "max_gap"} or not isinstance(a["to"], str):
         raise InputError(f"attached_to is a name, or {{'to': name, 'max_gap': inches}}; got {a!r}")
-    return dict(a)
+    if _bare(a["to"]):
+        raise InputError(f"attached_to {a['to']!r} would hang it from anything; name what holds it")
+    return {"to": a["to"], "max_gap": _number(a["max_gap"], "attached_to max_gap")}
 
 
 LIMITS = {"max_volume": "overlap", "max_area": "coplanar", "max_gap": "support"}
@@ -348,6 +412,7 @@ class Entry:
     max_volume: float | None = None   # in3, excuses an overlap up to this big
     max_area: float | None = None     # in2, excuses faces in one plane
     max_gap: float | None = None      # in, excuses a floating part this far from what should hold it
+    max_depth: float | None = None    # in, with max_volume: no deeper than this either
     same_group: bool = False          # only where both pieces are in one group (a window's own corner)
     used: dict = field(default_factory=dict)   # limit -> how many findings it excused
 
@@ -365,7 +430,7 @@ class Ledger:
             at = f"{source} entry {i}"
             if not isinstance(r, dict):
                 raise InputError(f"{at}: expected a mapping, got {r!r}")
-            extra = set(r) - {"a", "b", "kind", "reason", "same_group", *LIMITS}
+            extra = set(r) - {"a", "b", "kind", "reason", "same_group", "max_depth", *LIMITS}
             if extra:
                 raise InputError(f"{at}: unknown key {', '.join(sorted(extra))}")
             for k in ("a", "b", "reason"):
@@ -378,9 +443,12 @@ class Ledger:
             limits = {k: r[k] for k in LIMITS if r.get(k) is not None}
             if not limits:
                 raise InputError(f"{at} ({r['a']} x {r['b']}): needs a limit: {', '.join(LIMITS)}")
+            if r.get("max_depth") is not None:
+                if "max_volume" not in limits:
+                    raise InputError(f"{at} ({r['a']} x {r['b']}): max_depth goes with max_volume")
+                limits["max_depth"] = r["max_depth"]
             for k, v in limits.items():
-                if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
-                    raise InputError(f"{at} ({r['a']} x {r['b']}): {k} must be a number, got {v!r}")
+                _number(v, f"{at} ({r['a']} x {r['b']}): {k}")
             self.entries.append(Entry(**r))
 
     def judge(self, f, a, b, limit, size):
@@ -393,12 +461,13 @@ class Ledger:
             if not ((matches(a, e.a) and matches(b, e.b)) or (matches(a, e.b) and matches(b, e.a))):
                 continue
             e.used[limit] = e.used.get(limit, 0) + 1
-            if size <= allowed + 0.01:   # room for the ledger's own rounding
+            deep = limit == "max_volume" and e.max_depth is not None and (f.thickness or 0) > e.max_depth + 0.001
+            if size <= allowed + 0.01 and not deep:   # room for the ledger's own rounding
                 f.status, f.reason = e.kind, e.reason
                 return
-            over = max(over or 0, allowed)
+            over = over or (f"{e.max_depth:g} in deep" if deep else f"{allowed:g}")
         if over is not None:
-            f.message += f"; {self.source} allows {over:g}, so it has grown"
+            f.message += f"; {self.source} allows {over}, so it has grown"
 
     def stale(self):
         return [f"{e.label()}: {k} {getattr(e, k):g} matches nothing any more ({e.reason})"
@@ -425,7 +494,9 @@ def _read(path):
 def load_ledger(path) -> Ledger:
     """A YAML or JSON list of entries (or a mapping with `entries:`)."""
     doc = _read(path)
-    rows = doc.get("entries") if isinstance(doc, dict) else doc
+    if isinstance(doc, dict) and set(doc) != {"entries"}:
+        raise InputError(f"{path}: expected a list, or a mapping with `entries:`; got {', '.join(map(str, doc))}")
+    rows = doc["entries"] if isinstance(doc, dict) else doc
     if rows is not None and not isinstance(rows, list):
         raise InputError(f"{path}: expected a list of entries")
     return Ledger(rows, Path(path).name)
@@ -454,7 +525,9 @@ class Finding:
 class Report:
     findings: list = field(default_factory=list)
     skipped: list = field(default_factory=list)   # open sheets: seen, not tested as solids
+    hung: list = field(default_factory=list)      # held up only by an attached_to, with the gap
     stale: list = field(default_factory=list)     # ledger entries that excuse nothing now
+    size: tuple = (0.0, 0.0, 0.0)                 # feet, x y z: the quickest way to see the units are right
     small: int = 0                                # overlaps under tolerance
     solids: int = 0
     scenes: int = 0
@@ -482,7 +555,7 @@ class Report:
         for status, tag in (("fail", "FAIL"), ("known", "KNOWN"), ("note", "note")):
             folded = {}
             for f in self.by(status):
-                stem = lambda s: re.sub(r"#\d+", "", s)
+                stem = lambda s: re.sub(r"#\d+| \(body \d+\)", "", s)
                 folded.setdefault((f.check, stem(f.a), stem(f.b)), []).append(f)
             rows = list(folded.values())
             for fs in rows[:limit]:
@@ -496,6 +569,9 @@ class Report:
         if self.skipped:
             shown = ", ".join(self.skipped[:8]) + (f" and {len(self.skipped) - 8} more" if len(self.skipped) > 8 else "")
             out.append(f"skipped, open sheets not tested as solids: {shown}")
+        if self.hung:
+            out.append("hung across air: " + ", ".join(self.hung[:8]) + (f" and {len(self.hung) - 8} more" if len(self.hung) > 8 else ""))
+        out.append("size " + " x ".join(f"{x:.3g}" for x in self.size) + " ft (x, y, z)")
         out.append(f"{'ok  ' if self.ok else 'FAILED'} {self.solids} solids in {self.scenes} scene{'s' * (self.scenes != 1)}"
                    + (f", {self.poses} motion poses" if self.poses else "") + f": {len(self.by('fail'))} failing, "
                    f"{len(self.by('known'))} known, {len(self.by('intended'))} intended, {len(self.stale)} stale, "
@@ -511,7 +587,14 @@ class _Solid:
     def __init__(self, piece, verts, man, key):
         self.piece, self.verts, self.man, self.key = piece, verts, man, key
         self.lo, self.hi = verts.min(0), verts.max(0)
-        self._convex = self._tris = None
+        self._convex = self._tris = self._thick = None
+
+    @property
+    def thick(self):
+        """How thick it is at its thickest, as an overlap is measured."""
+        if self._thick is None:
+            self._thick = _measure(self.man)[1]
+        return self._thick
 
     @property
     def convex(self):
@@ -563,7 +646,8 @@ def validate(scene, report=None, cache=None):
         raise InputError(f"units must be one of {sorted(INCHES)}, got {scene.units!r}")
     s = INCHES[scene.units]
     bad = lambda pid, msg: report.findings.append(Finding("input", pid, "", f"{pid}: {msg}" if pid else msg, scene=scene.name))
-    solids, sheets, ids = [], [], set()
+    size = _number(scene.size_ft[0], "size_ft"), _number(scene.size_ft[1], "size_ft")
+    solids, sheets, ids, whole, corners = [], [], set(), 0, []
     for p in scene.pieces:
         if p.id in ids:
             bad(p.id, "two pieces have this id, so a ledger entry could mean either (unique_ids() numbers them)")
@@ -583,27 +667,42 @@ def validate(scene, report=None, cache=None):
         key = hashlib.sha1(v.tobytes() + f.tobytes()).hexdigest()
         if key not in cache:
             cache[key] = _solid_or_reason(v, f)
-        man, why = cache[key]
+        bodies, why = cache[key]
+        corners += [v.min(0), v.max(0)]
         if p.sheet:
-            if man is not None:
+            if bodies:
                 bad(p.id, "marked sheet=True but it is a closed solid: a sheet isn't tested, so take the mark off")
                 continue
             report.skipped.append(p.id)
             sheets.append(_Solid(p, v, None, key))
-        elif man is None:
+        elif not bodies:
             bad(p.id, why)
         else:
-            solids.append(_Solid(p, v, man, key))
+            whole += 1
+            if len(bodies) == 1:
+                solids.append(_Solid(p, v, bodies[0], key))
+                continue
+            for i, b in enumerate(bodies, 1):   # each on its own: a good post would hide the one beside it that floats
+                m = b.to_mesh64()
+                bv, bf = np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts, np.int64)
+                q = replace(p, id=f"{p.id} (body {i})", verts=bv / s, faces=bf, group=p.group or p.id, part_of=p.id)
+                solids.append(_Solid(q, bv, b, f"{key}/{i}"))
     if not scene.pieces:
         bad("", "no pieces at all: the export or the reader broke")
     elif not solids:
         bad("", "no solid to check: every piece is a sheet or broken")
-    if len(solids) < scene.min_pieces:
-        bad("", f"{len(solids)} solids, expected at least {scene.min_pieces}: part of the model is missing")
+    if whole < _number(scene.min_pieces, "min_pieces"):
+        bad("", f"{whole} solids, expected at least {scene.min_pieces}: part of the model is missing")
+    if corners:
+        report.size = tuple(round(float(x), 3) for x in np.ptp(corners, axis=0) / 12)
+        if not size[0] <= max(report.size) <= size[1]:
+            bad("", f"the model is {' x '.join(f'{x:.3g}' for x in report.size)} ft, and its longest side should be {size[0]:g} to {size[1]:g}: "
+                    f"are its numbers really in {scene.units!r}? If it is that size, set size_ft")
     return solids, sheets
 
 
 def _solid_or_reason(v, f):
+    """([one solid per loose body], "") or ([], what is wrong)."""
     man = None
     for vv, ff in ((v, f), _weld(v, f)):   # as given, then sewn: exporters repeat a vertex for each face
         try:
@@ -612,15 +711,15 @@ def _solid_or_reason(v, f):
         except _m3d().ManifoldError:
             continue
     if man is None or man.is_empty():
-        return None, _why_open(v, f)
+        return [], _why_open(v, f)
     bodies = man.decompose()
     if any(b.volume() <= 0 for b in bodies):
-        return None, "inside out: its volume is negative, so its faces are wound inward"
+        return [], "inside out: its volume is negative, so its faces are wound inward"
     if man.volume() < 1e-9:
-        return None, "has no volume"
-    if len(bodies) > 1:   # overlapping bodies in one piece would count their shared volume twice
-        man = _m3d().Manifold.batch_boolean(bodies, _m3d().OpType.Add)
-    return (man, "")
+        return [], "has no volume"
+    if not _all_there(v, f, man):
+        return [], "part of it is flat, two faces back to back with nothing between them: give it a thickness, or make it a sheet"
+    return ([man] if len(bodies) == 1 else bodies), ""
 
 
 def _near(lo, hi, lo2=None, hi2=None, pad=0.0):
@@ -650,9 +749,10 @@ def _near(lo, hi, lo2=None, hi2=None, pad=0.0):
 
 
 def _measure(inter):
-    """(volume, thickness, middle) of an intersection. Thickness is that of its thickest body: the
-    narrowest way across, over the directions its own faces look, capped by 6V/S so a thin shell
-    that wraps a corner isn't called as thick as the corner. Both bounds err on the thick side."""
+    """(volume, depth, where) of an intersection. Depth is taken at its thickest place, never as an
+    average: a panel that skims a wall and has one peg deep in it is as deep as the peg. For a convex
+    body that is the narrowest way across it. For any other it is the biggest ball that fits, so a
+    thin shell round a corner reads as thin."""
     best, at = 0.0, None
     for b in inter.decompose():
         m = b.to_mesh64()
@@ -660,13 +760,104 @@ def _measure(inter):
         t = v[np.asarray(m.tri_verts, np.int64)]
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         size = np.linalg.norm(n, axis=1)
-        n = np.unique(np.round(n[size > 1e-12] / size[size > 1e-12, None], 4), axis=0)[:256]
-        n = np.concatenate([np.eye(3), n])
-        width = np.ptp(v @ n.T, axis=0).min()
-        thick = min(width, 6 * abs(b.volume()) / max(b.surface_area(), 1e-12))
+        t, n = t[size > 1e-12], n[size > 1e-12] / size[size > 1e-12, None]
+        if not len(t):
+            continue
+        faces = np.unique(np.round(n, 4), axis=0)
+        where = (v.min(0) + v.max(0)) / 2
+        if len(t) <= 2000 and _is_convex(v, t, n):
+            thick = np.ptp(v @ np.vstack([np.eye(3), faces]).T, axis=0).min()
+        else:
+            thick, where = _ball(v, t, n)
         if at is None or thick > best:
-            best, at = thick, (v.min(0) + v.max(0)) / 2
-    return inter.volume(), float(best), at
+            best, at = float(thick), where
+    return inter.volume(), best, at
+
+
+def _is_convex(v, t, n):
+    off = (t[:, 0] * n).sum(1)
+    return bool((v @ n.T - off <= 1e-6 * max(1.0, np.ptp(v, axis=0).max())).all())
+
+
+def _nearest(x, t):
+    """The closest point of the triangles t to each x: (distance, point)."""
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    h = ((x[:, None] - t[None, :, 0]) * n).sum(2)
+    flat = x[:, None] - h[..., None] * n
+    inside = np.ones(h.shape, bool)
+    points, dist = [flat], [None]
+    for k in range(3):
+        a, e = t[:, k], t[:, (k + 1) % 3] - t[:, k]
+        inside &= (np.cross(e, flat - a) * n).sum(2) >= 0
+        along = np.clip(((x[:, None] - a) * e).sum(2) / (e * e).sum(1), 0, 1)
+        points.append(a + along[..., None] * e)
+        dist.append(np.linalg.norm(x[:, None] - points[-1], axis=2))
+    dist[0] = np.where(inside, np.abs(h), np.inf)
+    dist, points = np.stack(dist), np.stack(points)          # 4 kinds of nearest point x N x M
+    k, j = np.unravel_index(np.argmin(dist.transpose(1, 0, 2).reshape(len(x), -1), axis=1), (4, len(t)))
+    i = np.arange(len(x))
+    return dist[k, i, j], points[k, i, j]
+
+
+def _walk(at, best, t):
+    """Move a ball that fits to where it can grow. A step is less than its own radius, so it can't
+    leave the solid."""
+    ways = np.array([[x, y, z] for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if x or y or z], float)
+    ways /= np.linalg.norm(ways, axis=1)[:, None]
+    step = best * 0.9
+    for _ in range(100):
+        if step <= best * 0.01 or not best:
+            break
+        gap, _hit = _nearest(at + step * ways, t)
+        if gap.max() > best * (1 + 1e-6):
+            at, best = at + step * ways[gap.argmax()], float(gap.max())
+        else:
+            step /= 2
+    return best, at
+
+
+def _ball(v, t, n):
+    """(diameter, middle) of about the biggest ball inside a closed mesh. From points on every face,
+    push a ball inward until it touches another face; then walk the best one to where it fits best."""
+    p = np.concatenate([t.mean(1), *((t[:, k] + t[:, (k + 1) % 3]) / 2 for k in range(3))])
+    m = np.tile(n, (4, 1))
+    # no vertex can be inside the ball, which bounds it from above: the hopeless starts are never tried
+    some, bound = v[::max(1, len(v) // 512)], np.empty(len(p))
+    for i in range(0, len(p), 4096):
+        w = p[i:i + 4096, None] - some
+        down = (w * m[i:i + 4096, None]).sum(2)
+        bound[i:i + 4096] = np.where(down > 1e-9, (w * w).sum(2) / np.maximum(2 * down, 1e-12), np.inf).min(1)
+    bound = np.minimum(bound, np.ptp(v, axis=0).min() / 2)
+    order, best, at = np.argsort(-bound, kind="stable"), 0.0, v.mean(0)
+    for i in range(0, len(order), 32):
+        k = order[i:i + 32]
+        k = k[bound[k] > best * 1.02]
+        if not len(k):
+            break
+        q, d, r = p[k], m[k], bound[k].copy()
+        for _ in range(40):
+            live = np.flatnonzero(r > best)   # a ball already smaller than the best one is no use
+            if not len(live):
+                break
+            gap, hit = _nearest(q[live] - r[live, None] * d[live], t)
+            w = q[live] - hit
+            down = (w * d[live]).sum(1)
+            smaller = (gap < r[live] * (1 - 1e-6)) & (down > 0)
+            if not smaller.any():
+                break
+            r[live] = np.where(smaller, np.minimum(r[live], (w * w).sum(1) / np.maximum(2 * down, 1e-12)), r[live])
+        if r.max() > best:
+            best, at = _walk(q[r.argmax()] - r.max() * d[r.argmax()], float(r.max()), t)
+    return 2 * best, at
+
+
+def _counts(vol, deep, a_vol, b_vol, a, b, tol):
+    """Is an overlap more than a skim? 1/16" is nothing to a wall and all there is of a sheet of
+    glass, so for a thin part it is half its own thickness. One part inside another always counts."""
+    if vol >= 0.999 * min(a_vol, b_vol):
+        return True
+    return vol > tol.volume and (deep > tol.thickness or deep > min(a.thick, b.thick) / 2)
 
 
 def _pair(cache, a, b):
@@ -699,7 +890,7 @@ def overlaps(scene, solids, sheets, report, ledger, tol, cache):
         vol, thick, at = _pair(cache, a, b)
         if vol <= 1e-7:
             continue
-        if vol > tol.volume and thick > tol.thickness:
+        if _counts(vol, thick, a.man.volume(), b.man.volume(), a, b, tol):
             f = Finding("overlap", a.piece.id, b.piece.id,
                         f"{a.piece.id} runs into {b.piece.id}: {vol:.4g} in3, {thick:.3g} in deep{_spot(at, s, scene.units)}",
                         volume=round(vol, 4), thickness=round(thick, 4), at=_where(at, s), scene=scene.name)
@@ -746,10 +937,11 @@ def _coplanar(scene, a, b, solids, lo, hi, report, ledger, tol, cache):
     if area <= tol.area:
         return
     s = INCHES[scene.units]
-    same = bool(a.piece.material) and a.piece.material == b.piece.material
+    one = bool(a.piece.part_of) and a.piece.part_of == b.piece.part_of   # two bodies of one piece look alike
+    same = one or (bool(a.piece.material) and a.piece.material == b.piece.material)
     f = Finding("coplanar", a.piece.id, b.piece.id,
                 f"{a.piece.id} and {b.piece.id} have {area:.4g} in2 of face in one plane"
-                + (f", both {a.piece.material}" if same else ", so they flicker") + _spot(at, s, scene.units),
+                + (f", both {a.piece.material or 'one piece'}" if same else ", so they flicker") + _spot(at, s, scene.units),
                 area=round(area, 3), at=_where(at, s), scene=scene.name)
     if same:   # one color over itself doesn't show; it is still a joint nobody thought about
         f.status = "note"
@@ -815,26 +1007,33 @@ def support(scene, solids, report, ledger, tol, cache):
         if cache[key]:
             edges.append((i, j))
     fail = lambda a, b, msg, **kw: report.findings.append(Finding("support", a, b, msg, scene=scene.name, **kw))
-    for i, x in enumerate(solids):   # hung things: an edge across a gap someone declared
-        want = _attach(x.piece.attached_to)
-        if not want:
-            continue
-        targets = [j for j, y in enumerate(solids) if j != i and matches(y.piece, want["to"])]
+    hung = {}   # an edge across a gap someone declared. One for the piece: a lamp's shade hangs, its bulb is in the shade
+    for i, x in enumerate(solids):
+        if x.piece.attached_to:
+            hung.setdefault(x.piece.part_of or x.piece.id, []).append(i)
+    for name, own in hung.items():
+        want = _attach(solids[own[0]].piece.attached_to)
+        targets = [j for j, y in enumerate(solids) if j not in own and matches(y.piece, want["to"])]
         if not targets:
-            fail(x.piece.id, want["to"], f"{x.piece.id} is attached to {want['to']}, which isn't in the model")
+            fail(name, want["to"], f"{name} is attached to {want['to']}, which isn't in the model")
             continue
         reach = want["max_gap"] + 12
-        gap, j = min((x.man.min_gap(solids[j].man, reach), j) for j in targets)
+        gap, i, j = min((solids[i].man.min_gap(solids[j].man, reach), i, j) for i in own for j in targets)
         if gap <= want["max_gap"] + 1e-6:
             edges.append((i, j))
+            if gap >= tol.contact:
+                report.hung.append(f"{name} {gap:.3g} in from {solids[j].piece.id}")
         else:
-            fail(x.piece.id, solids[j].piece.id, f"{x.piece.id} is {'over ' if gap >= reach else ''}{gap:.3g} in from "
+            fail(name, solids[j].piece.id, f"{name} is {'over ' if gap >= reach else ''}{gap:.3g} in from "
                  f"{solids[j].piece.id}; its attached_to allows {want['max_gap']:g}", gap=round(gap, 4))
     grounded = np.array([x.piece.ground for x in solids])
     if scene.ground_z is not None:
-        for i, x in enumerate(solids):
-            z = scene.ground_z(x.verts / s) * s if callable(scene.ground_z) else scene.ground_z * s
-            grounded[i] |= bool((x.verts[:, 2] <= z + tol.contact).any())
+        for i, x in enumerate(solids):   # it has to meet the surface: a lamp in a cellar is below grade and held up by nothing
+            z = np.asarray(scene.ground_z(x.verts / s), float) * s if callable(scene.ground_z) else _number(scene.ground_z, "ground_z", -math.inf) * s
+            up = x.verts[:, 2] - z
+            if not np.isfinite(up).all():
+                raise InputError(f"ground_z has no height under {x.piece.id}")
+            grounded[i] |= bool(up.min() <= tol.contact and up.max() >= -tol.contact)
     if not grounded.any():
         fail("", "", "nothing is marked as ground (ground=True on a piece, or ground_z), so everything floats")
         return
@@ -866,6 +1065,7 @@ def support(scene, solids, report, ledger, tol, cache):
 def clearances(scene, solids, report):
     """Gaps someone asked for. Nothing else in this file looks at how close is too close."""
     for c in scene.clearances:
+        _number(c.min_gap, f"clearance {c.a} to {c.b}: min_gap")
         A, B = [x for x in solids if matches(x.piece, c.a)], [x for x in solids if matches(x.piece, c.b)]
         if not A or not B:
             report.findings.append(Finding("clearance", c.a, c.b, f"clearance {c.a} to {c.b} names nothing in the model", scene=scene.name))
@@ -921,7 +1121,16 @@ def sweep(scene, motion, solids, report, tol):
     if slide == (m.angle is not None) or (not slide and m.point is None) or not np.linalg.norm(m.axis) > 0:
         fail("needs an axis, and travel (a slide) or point and angle (a hinge)")
         return
+    for v, what in ((m.step, "step"), (m.start, "start"), *((x, "axis") for x in m.axis),
+                    *(((m.travel, "travel"),) if slide else ((m.angle, "angle"), *((x, "point") for x in m.point)))):
+        _number(v, f"motion {m.name}: {what}", 0 if what in ("step", "start") else -math.inf)
+    if not m.step or m.start > 1:
+        raise InputError(f"motion {m.name}: step has to be more than 0, and start is a fraction of the travel")
     for e in m.expect:
+        if e.max_volume is None:
+            fail(f"expected contact {e.a} x {e.b} needs max_volume (in3), or it would excuse any collision between them")
+            return
+        _number(e.max_volume, f"motion {m.name}: expected contact {e.a} x {e.b}: max_volume")
         if not e.reason.strip() or e.kind not in ("intended", "known") or (_bare(e.a) and _bare(e.b)):
             fail(f"expected contact {e.a} x {e.b} needs a reason, a kind of intended or known, and a name on at least one side")
             return
@@ -958,10 +1167,10 @@ def sweep(scene, motion, solids, report, tol):
     def test(x, body, box, t, posed):
         for j in np.flatnonzero(((lo <= box[1] + 0.01) & (hi >= box[0] - 0.01)).all(1)):
             inter = body ^ still[j].man
-            if inter.volume() <= tol.volume:
+            if inter.volume() <= 1e-7:
                 continue
             vol, thick, at = _measure(inter)
-            if thick <= tol.thickness:
+            if not _counts(vol, thick, body.volume(), still[j].man.volume(), x, still[j], tol):
                 continue
             key = (x.piece.id, still[j].piece.id)
             w = worst.setdefault(key, {"t": t, "posed": posed, "vol": 0, "thick": 0, "at": at, "x": x, "y": still[j]})
@@ -993,7 +1202,7 @@ def sweep(scene, motion, solids, report, tol):
         for i, e in enumerate(m.expect):
             if (matches(a, e.a) and matches(b, e.b)) or (matches(a, e.b) and matches(b, e.a)):
                 expected_used.add(i)
-                if e.max_volume is None or w["vol"] <= e.max_volume + 0.01:
+                if w["vol"] <= e.max_volume + 0.01:
                     f.status, f.reason = e.kind, e.reason
                     break
                 f.message += f"; {e.max_volume:g} was expected"
@@ -1012,6 +1221,8 @@ def check(scenes, ledger=None, tol=None, strict=False) -> Report:
     t0 = time.time()
     scenes = [scenes] if isinstance(scenes, Scene) else list(scenes)
     ledger, tol, cache = ledger or Ledger(), tol or Tol(), {}
+    for k, v in asdict(tol).items():
+        _number(v, f"tolerance {k}")
     total = Report(strict=strict)
     if not scenes:
         total.findings.append(Finding("input", "", "", "no scenes to check"))
@@ -1032,6 +1243,8 @@ def check(scenes, ledger=None, tol=None, strict=False) -> Report:
         for line in r.stale:
             stale[line] = stale.get(line, 0) + 1
         total.skipped += [x for x in r.skipped if x not in total.skipped]
+        total.hung += [x for x in r.hung if x not in total.hung]
+        total.size = tuple(max(a, b) for a, b in zip(total.size, r.size))
         total.small += r.small
         total.solids += len(solids)
         total.poses += r.poses
@@ -1053,11 +1266,12 @@ def main(argv=None) -> int:
     ap.add_argument("file", help="a pieces .npz from save_pieces(), or a .glb")
     ap.add_argument("--ledger", help="YAML or JSON list of exceptions")
     ap.add_argument("--motions", help="YAML or JSON list of motions, added to the ones in the file")
-    ap.add_argument("--ground-z", type=float, help="ground height in the file's units: what reaches it is standing on it")
+    ap.add_argument("--ground-z", type=float, help="ground height in the file's units: what meets it is standing on it")
     ap.add_argument("--ground", action="append", default=[], metavar="PATTERN", help="pieces that are the ground (repeatable)")
     ap.add_argument("--sheet", action="append", default=[], metavar="PATTERN", help="pieces that are open surfaces on purpose (repeatable)")
     ap.add_argument("--z-up", action="store_true", help="the GLB is already Z up")
     ap.add_argument("--min-pieces", type=int, help="fail with fewer solids than this")
+    ap.add_argument("--size-ft", type=float, nargs=2, metavar=("MIN", "MAX"), help="how long the longest side can be (default %g %g); outside it the units are wrong" % Scene.size_ft)
     ap.add_argument("--min-volume", type=float, default=Tol.volume, help="in3 (default %(default)s)")
     ap.add_argument("--min-thickness", type=float, default=Tol.thickness, help="in (default %(default)s)")
     ap.add_argument("--contact", type=float, default=Tol.contact, help="in; closer than this touches (default %(default)s)")
@@ -1078,11 +1292,13 @@ def main(argv=None) -> int:
             scene.ground_z = a.ground_z
         if a.min_pieces is not None:
             scene.min_pieces = a.min_pieces
+        if a.size_ft is not None:
+            scene.size_ft = tuple(a.size_ft)
         if a.motions:
             scene.motions += motions_from(_read(a.motions) or [])
         ledger = load_ledger(a.ledger) if a.ledger else None
         report = check(scene, ledger, Tol(a.min_volume, a.min_thickness, a.contact), a.strict)
-    except (InputError, OSError, TypeError) as e:   # TypeError: a motion or clearance with a key that isn't one
+    except (InputError, OSError, TypeError, ValueError) as e:   # TypeError: a motion or clearance with a key that isn't one
         print(f"geometry_check: {e}", file=sys.stderr)
         return 2
     if a.json:

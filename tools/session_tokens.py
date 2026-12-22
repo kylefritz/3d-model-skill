@@ -38,10 +38,14 @@ PROJECTS = Path(os.path.expanduser("~/.claude/projects"))
 FIELDS = (("input", "input_tokens"), ("cache_write", "cache_creation_input_tokens"),
           ("cache_read", "cache_read_input_tokens"), ("output", "output_tokens"))
 
-# Dollars per million tokens. Goes stale: re-check before trusting a total.
-PRICES_AS_OF = "2026-11-03"
+# Dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing.
+# Goes stale: re-check before trusting a total. Haiku 5.5 costs 5x this for a prompt over
+# 100,000 tokens, and a 1-hour cache write costs 2x input, not 1.25x: both come out low here.
+PRICES_AS_OF = "2026-12-22"
 PRICES = {
     "claude-fable-5-2": {"input": 8.00, "output": 40.00, "cache_read": 0.20},
+    "claude-opus-5-6": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
+    "claude-sonnet-5-6": {"input": 2.00, "output": 10.00, "cache_read": 0.10},
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
     "claude-sonnet-5-5": {"input": 2.00, "output": 10.00, "cache_read": 0.10},
     "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01},

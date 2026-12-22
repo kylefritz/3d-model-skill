@@ -35,12 +35,13 @@ def find(folder, name):
     raise SystemExit(f"no still {name!r} in {folder}")
 
 
-def sheet(paths, out):
+def sheet(paths, out, pairs=False):
+    """`pairs`: the stills are before/after or photo/model couples, so keep an even number across."""
     images = [Image.open(p).convert("RGB") for p in paths]
     n = len(images)
     aspect = images[0].width / images[0].height
     # The column count whose sheet comes out closest to square.
-    cols = min(range(1, n + 1), key=lambda c: abs(math.log((c * aspect) / (math.ceil(n / c) * (1 + LABEL_H / 400)))))
+    cols = min(range(2, n + 1, 2) if pairs and n > 1 else range(1, n + 1), key=lambda c: abs(math.log((c * aspect) / (math.ceil(n / c) * (1 + LABEL_H / 400)))))
     rows = math.ceil(n / cols)
     tile_w = min((MAX_SIDE - GAP * (cols + 1)) // cols, images[0].width)
     tile_h = round(tile_w / aspect)

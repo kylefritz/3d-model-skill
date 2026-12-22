@@ -70,6 +70,77 @@ Name files for what they saw and when (`2026-09-11-rear-yard.glb`), and keep the
 If they live in git, use [Git LFS](https://git-lfs.com) and a `SHA256SUMS` file so a
 changed scan is obvious.
 
+## An app that logs its poses
+
+Scaniverse stays the default. Some apps also save what the phone knew at each frame: where the
+camera was, its lens, and the depth it saw. That's worth having when photos matter as much as
+walls, since every keyframe is a reference photo whose camera is already solved. Polycam's raw
+data and Record3D are two; [Nerfstudio's
+list](https://docs.nerf.studio/quickstart/custom_dataset.html) has more and says which need LiDAR.
+
+What a good bundle holds. Check for it before you leave the house:
+
+| In the bundle | Why |
+| --- | --- |
+| **Keyframes**: full-size JPEGs, each with intrinsics (`fl_x`, `fl_y`, `cx`, `cy`, `w`, `h`) and a pose | The lens moves with focus, so per frame, not once |
+| **`transforms.json`** in [Nerfstudio's layout](https://docs.nerf.studio/quickstart/data_conventions.html): `frames[]` with `file_path` and a 4x4 `transform_matrix`, camera to world | Splat trainers and most scripts read it as it is |
+| **Depth** per keyframe in meters, with **confidence** | Throw out low confidence before measuring. Nerfstudio reads depth PNGs as millimeters: set `depth_unit_scale_factor` if yours aren't |
+| **Planes**, classed (wall, floor, ceiling, door, window) with their extents | A first guess at the walls, and the floor to level on |
+| **Coverage**: what was seen, how often, and what never was | A hole in the scan and a missing wall look the same later |
+| **Points or a mesh**, in the same frame | For `register_scan.py` and the scan sheets |
+
+With no textured GLB in the bundle, "export both files" becomes points plus keyframes: read what a
+thing is off the photo, and where it is off the points.
+
+**Axes.** Every one of these is a sign flip that still looks nearly right:
+
+| From | Convention | To this repo |
+| --- | --- | --- |
+| ARKit world | right-handed, meters, +Y up | the model is Z up: (x, y, z) -> (x, -z, y), as Blender's glTF importer does |
+| ARKit and Nerfstudio camera | OpenGL: x right, y up, looks along -z; poses are camera to world | as it is |
+| COLMAP camera | x right, y down, looks along +z; poses are **world to camera** | `inverse(c2w @ diag(1, -1, -1, 1))` |
+
+`from_pose()` and `colmap_pose()` in `tools/solve_camera.py` do these, and `check_refs.py` puts
+200 random poses through both and through a hand-worked camera: the same pixel every time. ARKit's
+matrices are stored by column, so one read by row comes out transposed; `from_pose()` refuses it.
+One it can't catch: a transposed pose with the camera at the world's origin, usually a scan's first
+frame, is still a valid rotation. Test on a later frame.
+The image is in the sensor's orientation (landscape). Turn a portrait picture upright and you must
+turn its intrinsics and its pose with it. Nerfstudio's own world is Z up and some exporters turn it
+for you, so find which way is down in the points before you apply the first row.
+
+**Keyframes as reference photos.** Register the points as usual, then move the poses with the same
+transform:
+
+```python
+import json
+import numpy as np
+from solve_camera import Y_UP_TO_Z_UP, from_pose     # run from tools/
+
+shot = json.load(open("transforms.json"))
+fit = np.array(json.load(open("out/rear.json"))["transform"])   # register_scan.py's: raw scan to the GLB, both Y up
+to_model = Y_UP_TO_Z_UP @ fit                        # then the GLB to the model's own Z up
+for f in shot["frames"]:
+    lens = {**shot, **f}                             # per-frame intrinsics win over the shared ones
+    cam = from_pose(np.array(f["transform_matrix"]), to_model)
+    print(f["file_path"], cam, "fpx", lens["fl_x"], "width", lens["w"])
+```
+
+Those go into `model/refs/<part>.yaml` as `at`, `heading`, `pitch`, `roll`, `fpx` and `width`.
+Still measure `fit_px`, against a few known corners in each picture: the pose drifts along a scan,
+and the viewer's camera has the lens dead center while `cx`, `cy` are some pixels off. Pick one
+sharp keyframe per wall, not all 300, and leave out any with people in it.
+
+**With known poses, have COLMAP triangulate first.** The poses go in as a model with an empty
+`points3D.txt`, with image ids that match the database; then features, matches and
+`point_triangulator`, and then dense stereo, which uses those points to choose neighbors and
+depth ranges. You can skip the points, but then you set each image's neighbors and depth range by hand ([COLMAP's FAQ](https://colmap.github.io/faq.html)). It gives you more points, not a
+new scale: the scale is the phone's.
+
+**Without LiDAR**, a phone still tracks its own motion in meters, but nothing checks that scale.
+Tape one length of 3 m (10 ft) or more that the scan can see end to end, and compare. A short
+length hides the error: 2% is 3/4 in on a door and 5 in across a 20 ft room.
+
 ## Register scans to one frame
 
 Pick an origin that won't move: the outside face of a masonry wall at finished floor is

@@ -521,14 +521,24 @@ def shell(spec, p) -> Part:
     grounded(part, "interior.wall", 0, T, T, D - T, soil, roof, "party-wall")
     grounded(part, "interior.wall", W - T, W, T, D, soil, roof, "party-wall")
     grounded(part, "interior.wall", W - T, W, D, p["wy1"] - T, soil, p["wing_roof"], "party-wall")
-    # rear wall of the main block behind the wing: a wide opening downstairs, solid above
+    # rear wall of the main block behind the wing: a wide opening downstairs, a doorway to the study above
     grounded(part, "interior.wall", p["wx0"], p["wx0"] + T, D - T, D, soil, f1, "back-wall")
-    part.add("interior.wall", box(p["wx0"], W - T, D - T, D, f1, roof), "back-wall")
+    way = spec["wing"]["study_doorway"]
+    a, b, head = way["x"], way["x"] + way["width"], f1 + way["height"]
+    part.add("interior.wall", box(p["wx0"], a, D - T, D, f1, roof), "back-wall")
+    part.add("interior.wall", box(b, W - T, D - T, D, f1, roof), "back-wall")
+    part.add("interior.wall", box(a, b, D - T, D, head, roof), "back-wall")
+    for y0, y1 in ((D - T - 0.75, D - T), (D, D + 0.75)):   # cased on both sides, or white on white nobody sees a doorway
+        for x0, x1, z0, z1 in ((a - 3.5, a, f1, head), (b, b + 3.5, f1, head), (a - 3.5, b + 3.5, head, head + 3.5)):
+            part.add("interior.trim", box(x0, x1, y0, y1, z0, z1), "doorway-casing")
     # floors: a finish layer on top, ceiling below
     for z in (0, f1):
         for x0, x1, y0, y1 in ((T, W - T, T, D - T), (p["wx0"] + T, W - T, D - T, p["wy1"] - T)):
             part.add("interior.floor", box(x0, x1, y0, y1, z - 1, z), "floor")
             part.add("interior.wall", box(x0, x1, y0, y1, z - fd, z - 1), "ceiling")
+    # upstairs the ceiling hangs under the roof: without it, looking up shows the dark side of the roof deck
+    for x0, x1, y0, y1, z in ((T, W - T, T, D - T, roof), (p["wx0"] + T, W - T, D, p["wy1"] - T, p["wing_roof"])):
+        part.add("interior.wall", box(x0, x1, y0, y1, z - 1, z), "ceiling")
     # roofs: main and wing, with a parapet coping
     part.add("roof", box(0, W, T, D, roof, roof + 3), "roof")   # behind the front parapet
     part.add("roof", box(p["wx0"], p["wx1"], D, p["wy1"], p["wing_roof"], p["wing_roof"] + 3), "roof")
@@ -577,6 +587,8 @@ def porch(part, spec, p):
         x1 = min(W, x0 + 24)
         part.add("roof.metal", pitched(x0, x1, -d - 6, 0, under, lambda y: under(y) + 1), "roof")
         part.add("roof.metal", pitched(x1 - 0.5, x1, -d - 6, 0, lambda y: under(y) + 1, lambda y: under(y) + 2.2), "seam")
+    for x in (0.25, W - 1.25):   # a cheek closes each end, from the ceiling to the slope; set in 1/4", out of the corner board's plane
+        part.add("porch.trim", pitched(x, x + 1, -d + 7, 0, ceiling + 0.75, under), "cheek")
     part.add("porch.trim", box(0, W, -d - 7, -d - 6, eave - 6, eave + 1), "fascia")
     for a, b in rail_runs(spec, p):
         rail(part, a, b, fl, pc)
@@ -666,6 +678,11 @@ def rear(spec, p, door, cladding, seed):
         for a, b in ((m0, r0), (r1, m1)):
             part.add("paint.trim", wall.solid(a, b, 0, rh, -p["T"], -o["setback"]), "buck")
         part.add("paint.trim", wall.solid(m0, m1, rh, mh, -p["T"], -o["setback"]), "buck")
+        # the shim space around the unit, foamed and sealed: left empty, daylight shows beside the door
+        (n0, n1, _, nh), (t0, t1) = o["unit"], (-o["setback"] - door["jamb_depth"] + 0.25, -o["setback"] - 0.25)
+        for c in ((r0, n0, 0, rh), (n1, r1, 0, rh), (n0, n1, nh, rh)):
+            part.add("paint.trim", wall.solid(*c, t0, t1), "shim-space")
+        part.add("door.frame", wall.solid(m0, m1, 0, 0.5, -o["setback"], 0.5), "sill-pan")   # it covers the cut brick in front of the frame
     CLADDING[cladding](part, wall, spec, seed)
     return part, wall
 
@@ -752,7 +769,7 @@ def write_glb(scene, path: Path):
 
 
 BASE_COLORS = {
-    "interior.wall": "#F2EFE8", "interior.floor": "#A9825A", "roof": "#5B5E60", "roof.metal": "#6E7376",
+    "interior.wall": "#F2EFE8", "interior.floor": "#A9825A", "interior.trim": "#8A6A48", "roof": "#5B5E60", "roof.metal": "#6E7376",
     "concrete": "#BDB8AE", "street": "#4A4C4E", "ground": "#7E9460", "fence": "#9C7B55",
     "context": "#CFC9C0", "context.trim": "#E6E2DA", "glass": "#A9C7D6", "hardware": "#2B2B2B",
     "cladding.brick": "#8C4A36",

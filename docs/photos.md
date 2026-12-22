@@ -167,6 +167,9 @@ it projects known points through a known camera and gets the camera back (lens h
 free, with pixel noise, with roll, with no heading to start from), and checks the weak cases
 are flagged.
 
+A capture app that logs its poses has solved each keyframe's camera already:
+[capture.md](capture.md#an-app-that-logs-its-poses) turns them into entries. Measure `fit_px` all the same.
+
 ## Compare and fix
 
 With the camera solved, what disagrees between photo and model is the model's error. Fix it

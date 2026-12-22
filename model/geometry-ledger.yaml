@@ -60,6 +60,13 @@
   max_depth: 1
   max_area: 1.4
 
+- a: porch/cheek*
+  b: cladding/corner-board*
+  kind: intended
+  reason: As the roof. The board that closes each end of the porch roof runs into the corner board; its height depends on the pitch.
+  max_volume: 44.7
+  max_depth: 1
+
 - a: porch/seam*
   b: cladding/*
   kind: intended

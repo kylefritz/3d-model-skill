@@ -8,18 +8,21 @@
 // (each edge is clipped against each triangle in front of it), so the lines are good for DXF and for
 // snapping dimensions to, not just for looking at.
 //
-//   hiddenLine({tris, ids}, {bounds, far, eps, crease, feature}) -> {caps, lines, stats}
+//   hiddenLine({tris, ids}, {bounds, far, eps, crease, group, only, solidCaps}) -> {caps, lines, stats}
 //     tris     Float64Array or Float32Array, 9 numbers a triangle: u, v, w of each corner
 //     ids      Uint32Array, one a triangle: which thing it belongs to
 //     bounds   [u0, v0, u1, v1]: ignore what falls outside (optional)
-//     far      ignore what is wholly further than this (optional)
+//     far      leave out lines further than this (optional); what is there still hides and is hidden
 //     eps      how much nearer a surface must be to hide a line (default 0.03)
 //     crease   degrees: a fold flatter than this is a curve, not an edge (default 30)
 //     group    (id) => key: edges between flush faces of one group are seams, not lines (default: the id;
 //              walls want one key per material, or a joint shows where two walls meet)
+//     only     (id) => true to look for lines of these things only; the rest still hide them (default: everything)
 //     solidCaps  extra regions the cut goes through, [{loops: [[[u, v], ...], ...]}], that hide what is behind
 //   caps:  [{id, loops: [[[u, v], ...], ...]}]    fill with the NONZERO rule; loops may overlap
 //   lines: [{a: [u, v], b: [u, v], w, id, weight}]   weight 'profile' | 'object' | 'fine'
+//
+//   regions(parts, keep) joins, subtracts or intersects filled outlines (the caps of one wall into one shape).
 //
 // What a drafter leaves out, it leaves out: the seam where two boxes of one wall meet, the far edge
 // that lies exactly behind a near one, the same line drawn twice.
@@ -27,14 +30,14 @@
 const PROFILE = 12, OBJECT = 0.4;   // how far the drawing steps back across an edge, in inches: its weight
 
 // ---------------------------------------------------------------- clipping at the cut
-function clip(T, I, bounds, far) {
+function clip(T, I, bounds) {
   const n = I.length, out = [], ids = [];
   const [u0, v0, u1, v1] = bounds || [-Infinity, -Infinity, Infinity, Infinity];
   const p = new Float64Array(12);
   for (let i = 0; i < n; i++) {
     const o = i * 9;
     const a = T[o + 2], b = T[o + 5], c = T[o + 8];
-    if ((a < 1e-6 && b < 1e-6 && c < 1e-6) || Math.min(a, b, c) > far) continue;
+    if (a < 1e-6 && b < 1e-6 && c < 1e-6) continue;
     if (Math.max(T[o], T[o + 3], T[o + 6]) < u0 || Math.min(T[o], T[o + 3], T[o + 6]) > u1) continue;
     if (Math.max(T[o + 1], T[o + 4], T[o + 7]) < v0 || Math.min(T[o + 1], T[o + 4], T[o + 7]) > v1) continue;
     if (a >= 0 && b >= 0 && c >= 0) { for (let k = 0; k < 9; k++) out.push(T[o + k]); ids.push(I[i]); continue; }
@@ -81,7 +84,12 @@ export function sliceTriangles(T, I) {
 
 function chain(segs, q = 256) {
   const key = (x, y) => Math.round(x * q) + ',' + Math.round(y * q);
-  const from = new Map();
+  const from = new Map(), pair = new Map();
+  segs = segs.filter(s => {   // two boxes of one wall, flush: where they meet the two sides cancel
+    const a = key(s[0], s[1]), b = key(s[2], s[3]), back = pair.get(b + '>' + a);
+    if (back?.length) { back.pop().off = true; s.off = true; } else { const l = pair.get(a + '>' + b); if (l) l.push(s); else pair.set(a + '>' + b, [s]); }
+    return true;
+  }).filter(s => !s.off);
   segs.forEach((s, i) => { const k = key(s[0], s[1]); const l = from.get(k); if (l) l.push(i); else from.set(k, [i]); });
   const used = new Uint8Array(segs.length), loops = [];
   for (let i = 0; i < segs.length; i++) {
@@ -153,7 +161,7 @@ function featureEdges(T, I, N, crease) {
 export function hiddenLine({tris, ids}, o = {}) {
   const eps = o.eps ?? 0.03, far = o.far ?? Infinity, group = o.group || (id => id);
   const caps = sliceTriangles(tris, ids);
-  const {T, I} = clip(tris, ids, o.bounds, far), n = I.length;
+  const {T, I} = clip(tris, ids, o.bounds), n = I.length;
   const stats = {triangles: n, edges: 0};
   if (!n) return {caps, lines: [], stats};
 
@@ -241,6 +249,7 @@ export function hiddenLine({tris, ids}, o = {}) {
   const raw = [];
   let hid = [];
   for (let e = 0; e < E.length; e++) {
+    if ((o.only && !o.only(E[e][6])) || Math.min(E[e][2], E[e][5]) > far) continue;
     const [au, av, aw, bu, bv, bw, id] = E[e], du = bu - au, dv = bv - av, dw = bw - aw;
     hid.length = 0;
     for (const {s, b} of blocks) {   // behind what the cut goes through
@@ -358,10 +367,104 @@ export function joinLines(lines, tol = 0.03) {
         if (HEAVY[p.s.weight] > HEAVY[cur.s.weight] && p.t1 - p.t0 > (cur.t1 - cur.t0) * 0.5) cur.s = {...cur.s, weight: p.s.weight};
         cur.t1 = Math.max(cur.t1, p.t1); continue;
       }
-      if (cur) out.push({...cur.s, a: at(cur.t0), b: at(cur.t1)});
+      if (cur && p.t0 < cur.t1) { if (HEAVY[p.s.weight] > HEAVY[cur.s.weight]) cur.t1 = p.t0; else p.t0 = cur.t1; }   // no stretch is drawn twice
+      if (cur && cur.t1 - cur.t0 > tol) out.push({...cur.s, a: at(cur.t0), b: at(cur.t1)});
       cur = {...p, s: p.s};
     }
     if (cur) out.push({...cur.s, a: at(cur.t0), b: at(cur.t1)});
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- filled outlines, joined and subtracted
+// parts: [{loops: [[[u, v], ...], ...], tag, set}]   NONZERO loops; set 0 (default) or 1; tag comes back on the edges it gave
+// keep:  (in0, in1) => boolean, what the answer holds (default: either)
+// -> [{pts: [[u, v], ...], tags: [...]}]   closed loops, inside on the left (outsides counterclockwise, holes
+//    clockwise), tags[i] on the edge pts[i] -> pts[i + 1] (null: a gap
+//    closed straight across, fill it but don't draw it). Shared edges are gone and nothing overlaps.
+export function regions(parts, keep = (a, b) => a || b) {
+  const Q = 1024, TOL = 1.6 / Q, D = 0.004, r = x => Math.round(x * Q) / Q;
+  const E = [], out = [];
+  // an outline nothing else comes near (a picket, a baluster) is already its own answer
+  const all = parts.flatMap(({loops, tag, set = 0}) => loops.map(l => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of l) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } return {l, tag, set, b}; }));
+  all.sort((a, b) => a.b[1] - b.b[1]);
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length && all[j].b[1] <= all[i].b[3] + 0.01; j++) if (all[j].b[0] <= all[i].b[2] + 0.01 && all[j].b[2] >= all[i].b[0] - 0.01) all[i].met = all[j].met = true;
+  for (const {l, tag, set, met} of all) if (!met && l.length < 9 && new Set(l.map(p => r(p[0]) + ',' + r(p[1]))).size === l.length) {
+    if (!keep(set === 0, set === 1)) continue;
+    let s = 0; for (let i = 0, j = l.length - 1; i < l.length; j = i++) s += l[j][0] * l[i][1] - l[i][0] * l[j][1];
+    out.push({pts: s < 0 ? [...l].reverse() : l, tags: l.map(() => tag)});
+  } else for (let i = 0; i < l.length; i++) {
+    const p = l[i], q = l[(i + 1) % l.length], e = [r(p[0]), r(p[1]), r(q[0]), r(q[1])];
+    if (e[0] !== e[2] || e[1] !== e[3]) E.push({e, tag, set, cuts: null, u0: Math.min(e[0], e[2]), u1: Math.max(e[0], e[2]), v0: Math.min(e[1], e[3]), v1: Math.max(e[1], e[3])});
+  }
+  if (!E.length) return out;
+  // sweep along whichever way the edges are spread out more, so a row of things in line isn't compared all with all
+  const spread = (a, b) => { let lo = Infinity, hi = -Infinity, s = 0; for (const e of E) { lo = Math.min(lo, e[a]); hi = Math.max(hi, e[b]); s += e[b] - e[a] + 0.1; } return s / (hi - lo || 1); };
+  const [k0, k1, j0, j1] = spread('u0', 'u1') <= spread('v0', 'v1') ? ['u0', 'u1', 'v0', 'v1'] : ['v0', 'v1', 'u0', 'u1'];
+  E.sort((a, b) => a[k0] - b[k0]);
+  const cut = (s, x, y) => { const e = s.e; if ((x !== e[0] || y !== e[1]) && (x !== e[2] || y !== e[3])) (s.cuts ||= []).push([x, y]); };
+  const on = ({e: [x0, y0, x1, y1]}, x, y) => {   // is the point on the line between its ends?
+    const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy), t = ((x - x0) * dx + (y - y0) * dy) / l;
+    return t > -TOL && t < l + TOL && Math.abs((x - x0) * dy - (y - y0) * dx) / l < TOL;
+  };
+  for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length && E[j][k0] <= E[i][k1] + TOL; j++) {
+    const a = E[i], b = E[j];
+    if (b[j0] > a[j1] + TOL || b[j1] < a[j0] - TOL) continue;
+    let met = false;
+    for (const [s, t] of [[a, b], [b, a]]) for (const k of [0, 2]) if (on(s, t.e[k], t.e[k + 1])) { cut(s, t.e[k], t.e[k + 1]); met = true; }
+    if (met) continue;
+    const [ax, ay, bx, by] = a.e, [cx, cy, dx, dy] = b.e, den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den, s = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+    if (t <= 0 || t >= 1 || s <= 0 || s >= 1) continue;
+    const x = r(ax + (bx - ax) * t), y = r(ay + (by - ay) * t);
+    cut(a, x, y); cut(b, x, y);
+  }
+  // rows of edges by height, to count how often a spot is wound round
+  const lo = Math.min(...E.map(s => s.v0)), hi = Math.max(...E.map(s => s.v1)), n = Math.max(1, Math.min(512, E.length >> 1)), k = n / (hi - lo || 1);
+  const row = v => Math.max(0, Math.min(n - 1, Math.floor((v - lo) * k))), rows = Array.from({length: n}, () => []);
+  for (const s of E) for (let i = row(s.v0); i <= row(s.v1); i++) rows[i].push(s);
+  const inside = (u, v) => {
+    const w = [0, 0];
+    for (const {e, set, u1} of rows[row(v)]) if (e[1] > v !== e[3] > v && u1 >= u && u < e[0] + (v - e[1]) * (e[2] - e[0]) / (e[3] - e[1])) w[set] += e[3] > e[1] ? 1 : -1;
+    return keep(w[0] !== 0, w[1] !== 0);
+  };
+  const key = (x, y) => Math.round(x * Q) + ',' + Math.round(y * Q), from = new Map(), seen = new Set(), P = [];
+  for (const s of E) {
+    const [x0, y0, x1, y1] = s.e, pts = [[x0, y0], ...(s.cuts || []).sort((p, q) => (p[0] - q[0]) * (x1 - x0) + (p[1] - q[1]) * (y1 - y0)), [x1, y1]];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = pts.slice(i, i + 2), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l < 0.5 / Q) continue;
+      const nx = -(b[1] - a[1]) / l * D, ny = (b[0] - a[0]) / l * D, mu = (a[0] + b[0]) / 2, mv = (a[1] + b[1]) / 2;
+      const left = inside(mu + nx, mv + ny), right = inside(mu - nx, mv - ny);
+      if (left === right) continue;
+      const [p, q] = left ? [a, b] : [b, a], id = key(...p) + '>' + key(...q);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const o = {p, q, tag: s.tag}, at = key(...p); P.push(o);
+      const l2 = from.get(at); if (l2) l2.push(o); else from.set(at, [o]);
+    }
+  }
+  for (const first of P) {
+    if (first.used) continue;
+    const pts = [], tags = [];
+    for (let o = first; o && !o.used;) {
+      o.used = true; pts.push(o.p); tags.push(o.tag);
+      const next = from.get(key(...o.q))?.filter(x => !x.used) || [];
+      // where outlines touch at a corner, turn as sharply left as possible: two shapes, not a figure of eight
+      const turn = x => { const ax = o.q[0] - o.p[0], ay = o.q[1] - o.p[1], bx = x.q[0] - x.p[0], by = x.q[1] - x.p[1]; return Math.atan2(ax * by - ay * bx, ax * bx + ay * by); };
+      const q = o.q; o = next.length > 1 ? next.reduce((m, x) => turn(x) > turn(m) ? x : m) : next[0];
+      if (!o && key(...q) !== key(...first.p)) {   // slanted outlines that nearly touch can leave a hair between two ends: step over it
+        const near = P.filter(x => !x.used && Math.abs(x.p[0] - q[0]) < 0.05 && Math.abs(x.p[1] - q[1]) < 0.05)[0];
+        if (near) o = near; else if (Math.hypot(q[0] - first.p[0], q[1] - first.p[1]) > 0.05) { pts.push(q); tags.push(null); }
+      }
+    }
+    if (pts.length < 3) continue;
+    const m = pts.length, stay = pts.map((p, i) => {   // drop points on a straight run of one thing
+      const a = pts[(i + m - 1) % m], b = pts[(i + 1) % m], x1 = p[0] - a[0], y1 = p[1] - a[1], x2 = b[0] - p[0], y2 = b[1] - p[1];
+      return tags[i] !== tags[(i + m - 1) % m] || Math.abs(x1 * y2 - y1 * x2) > 2e-3 * (Math.hypot(x1, y1) + Math.hypot(x2, y2)) || x1 * x2 + y1 * y2 < 0;
+    });
+    if (stay.filter(Boolean).length > 2) out.push({pts: pts.filter((_, i) => stay[i]), tags: tags.filter((_, i) => stay[i])});
   }
   return out;
 }

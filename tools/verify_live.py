@@ -17,6 +17,7 @@ query and a failed file is retried for up to `--wait` seconds.
 
 import argparse
 import hashlib
+import http.client
 import json
 import sys
 import time
@@ -54,6 +55,9 @@ def main():
             except urllib.error.HTTPError as e:
                 problems[f] = f"HTTP {e.code}"
                 continue
+            except (OSError, http.client.HTTPException) as e:   # no answer, a timeout, a cut connection
+                problems[f] = f"no answer ({e})"
+                continue
             if hashlib.sha256(live).digest() != hashlib.sha256(f.read_bytes()).digest():
                 problems[f] = f"differs ({len(live)} bytes live, {f.stat().st_size} built)"
         pending = list(problems)
@@ -74,8 +78,8 @@ def main():
     if not fp_ok:
         print(f"FAIL live controls.json was built from {live_fp[:12] if live_fp else 'nothing'}, this build from {built_fp[:12]}")
     if built_fp != want:
-        print(f"note: this tree was built from {built_fp[:12]}, the sources here are {want[:12]} (rebuild before comparing)")
-    if problems or not fp_ok:
+        print(f"FAIL this tree was built from {built_fp[:12] if built_fp else 'nothing'}, the sources here are {want[:12]}: rebuild, then compare")
+    if problems or not fp_ok or built_fp != want:
         sys.exit(1)
     print(f"ok   {len(files)} files live and identical; sources {want[:12]}")
 

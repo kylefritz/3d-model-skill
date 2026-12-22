@@ -81,7 +81,7 @@ uses those.
 A file can also be a mapping, to say things about all of its photos:
 
 ```yaml
-private: true                    # these photos are served only by a build that asks for them
+private: true                    # served only by a build that asks for them; also works on one photo
 never: [birthday-0005, kitchen-0012]   # ids (or file names) that must never be served
 photos:
   - id: ...

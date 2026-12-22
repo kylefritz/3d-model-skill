@@ -16,7 +16,7 @@ data leaves the machine) and returns the list model/build.py writes into control
 What is never served, whatever a refs file says:
   - an entry marked `people: true` (a photo that shows people is not a reference photo);
   - an id on any file's `never:` list;
-  - a photo from a file marked `private: true`, unless the build was asked for them
+  - a photo marked `private: true`, on its own entry or for its whole file, unless the build was asked for them
     (--private-photos, or build.py --private-photos). Private photos belong only on a site
     that is served behind sign-in; the default build is the one a public host gets.
 
@@ -62,14 +62,23 @@ def entries(refs: Path = REFS, root: Path = ROOT, private=False):
             never[slug(pid)] = f.name
         files.append((f, rows, bool(meta.get("private"))))
 
+    # a photo marked private on its own entry is private in every file that lists it, by id or by picture
+    marked = set()
+    for _, rows, _ in files:
+        for r in rows:
+            if isinstance(r, dict) and r.get("private"):
+                marked |= {slug(str(r["id"]))} if r.get("id") else set()
+                marked |= {(root / str(r["file"])).resolve()} if r.get("file") else set()
+
     seen, out = {}, []
-    for f, rows, is_private in files:
+    for f, rows, file_private in files:
         for r in rows:
             if not isinstance(r, dict) or not r.get("id") or not r.get("file"):
                 notes.append(f"{f.name}: an entry without id or file; skipped")
                 continue
             pid, src = str(r["id"]), (root / str(r["file"])).resolve()
             key = slug(pid)
+            is_private = file_private or key in marked or src in marked
             if r.get("people"):
                 notes.append(f"{f.name}: {pid} shows people; refused")
                 continue

@@ -18,8 +18,8 @@ small Worker and a free D1 database ([comments.md](comments.md)).
 ## GitHub Pages
 
 This repo deploys itself with `.github/workflows/pages.yml`: on every push to `main` it
-runs `make build` and `make check`, then publishes `site/`. Pull requests build and
-check without deploying.
+builds the site, runs the checks in that file, then publishes `site/`. Pull requests
+build and check without deploying.
 
 For your own copy:
 

@@ -19,10 +19,10 @@ and the viewer page links to agents.md and the kit.
 handoff.json (paths are relative to its folder unless they start with "/", which means the repo root):
 
     {
-      "slug": "loch-raven",                    names the zip
-      "title": "Loch Raven Warehouse",
+      "slug": "corner-house",                  names the zip
+      "title": "Corner House",
       "summary": "one or two sentences",       goes at the top of llms.txt
-      "url": "https://lrw.kylefritz.co",       where the site is served
+      "url": "https://model.example.com",      where the site is served
       "public": false,                         true: the site has no login, so the kit is scanned
                                                for email addresses and phone numbers too
       "site": "site",                          the folder that is uploaded

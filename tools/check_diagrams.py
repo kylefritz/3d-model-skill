@@ -313,7 +313,9 @@ def phone(p, browser, base, data, shots):
     pg.ok(pg.p.locator(".dg-loupe").is_visible(), "a finger down shows the magnifier")
     pg.shot("magnifier")
     pg.lift()
+    pg.p.wait_for_timeout(400)     # as a person would: 50 ms after a drag, Chrome on Linux takes the touch and gives no click
     pg.press("Set", ".dg-tool")
+    pg.ok("second end" in pg.p.inner_text(".dg-tool"), "Set takes the corner under the crosshair")
     pg.p.touchscreen.tap(*[v + 4 for v in pg.at(x1, y1)])
     pg.p.wait_for_timeout(200)
     pg.ok("Drag it" in pg.p.inner_text(".dg-tool"), f"the second tap sets the other end {'' if 'Drag it' in pg.p.inner_text('.dg-tool') else pg.p.evaluate(HANDS)} {pg.errors}")

@@ -74,6 +74,105 @@ def check_details(browser, base):
     page.close()
 
 
+def check_tour_and_loading(page):
+    """Settings survive a tour, the and the last option picked wins."""
+    # a tour with an option as a number, the way YAML writes one: one rebuild, then none
+    page.evaluate("viewer.set('rail_height', '36')")
+    page.wait_for_function("viewer.slots().porch.includes('-36-')", timeout=20000)
+    page.evaluate("""() => {
+      window.rebuilds = 0;
+      new MutationObserver(() => rebuilds++).observe(document.querySelector('#panel-body'), {childList: true});
+      const k = viewer.contract.tours[0].keys;
+      window.savedKeys = structuredClone(k);
+      k[0].set = {...k[0].set, rail_height: 42};
+      k.at(-1).at = 600;
+    }""")
+    page.click("#tour")
+    page.wait_for_function("viewer.settings().rail_height === '42'", timeout=20000)
+    page.wait_for_timeout(500)
+    first = page.evaluate("rebuilds")
+    page.wait_for_timeout(1500)
+    later = page.evaluate("rebuilds")
+    check(later == first, f"a tour rebuilds the panel only when an option changes ({first} then {later})")
+    page.click("#tour")
+    check(page.evaluate("viewer.settings().rail_height") == "36", "stopping a tour gives your settings back")
+    # switching to Existing mid-tour shows the measured house, not the settings the tour gives back
+    page.click("#tour")
+    page.wait_for_function("viewer.settings().rail_height === '42'", timeout=20000)
+    page.evaluate("viewer.setState('existing')")
+    check(page.evaluate("viewer.settings().door") == "none" and page.inner_text("#tour") == "Tour", "Existing stops a tour and stays Existing")
+    page.evaluate("viewer.setState('proposed')")
+    check(page.evaluate("viewer.settings().rail_height") == "36", "and Proposed still has your settings")
+    page.evaluate("viewer.contract.tours[0].keys.splice(0, Infinity, ...savedKeys)")
+    page.wait_for_function("viewer.slots().porch.includes('-36-')", timeout=20000)
+
+    # two quick picks, both slow, arriving in the order they were picked: the second one stays
+    held = {}
+    page.route("**/porch-*-38-*.glb", lambda r: held.setdefault(r.request.url.rsplit("-", 1)[1], r))
+    # void: evaluate would otherwise wait for the very download this holds back
+    page.evaluate("void (viewer.set('rail_height', '38'), viewer.set('porch_depth', '6'), viewer.set('porch_depth', '7'))")
+    for _ in range(50):
+        if "7.glb" in held and len(held) >= 2:
+            break
+        page.wait_for_timeout(100)
+    last = held.pop("7.glb", None)
+    check(last is not None and held, f"both picks were loading ({sorted(held)} and 7)")
+    for r in list(held.values()):
+        r.continue_()
+    page.wait_for_timeout(1500)
+    if last:
+        last.continue_()
+    try:
+        page.wait_for_function("viewer.slots().porch.endsWith('-38-7.glb')", timeout=20000)
+    except Exception:
+        pass
+    shown = page.evaluate("viewer.slots().porch")
+    check(shown.endswith("-38-7.glb"), f"the last option picked is the one shown ({shown})")
+    page.unroute("**/porch-*-38-*.glb")
+
+
+def check_held_keys(browser, base):
+    """Ctrl or Cmd pressed while walking doesn't leave W held."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(base + "?view=back-yard")
+    page.wait_for_function("window.viewer", timeout=60000)
+    page.keyboard.press("g")
+    for mod in ("Control", "Meta"):
+        c0 = cam(page)
+        page.keyboard.down("w")
+        page.wait_for_function("c => Math.hypot(viewer.camera.position.x - c[0], viewer.camera.position.z - c[2]) > 0.02", arg=c0, timeout=20000)
+        page.keyboard.down(mod)
+        if mod == "Control":
+            page.keyboard.up("w")
+        page.keyboard.up(mod)   # macOS sends no keyup for the letter while Cmd is down
+        page.wait_for_timeout(400)
+        c1 = cam(page)
+        page.wait_for_timeout(1200)
+        c2 = cam(page)
+        on = dist([c1[0], c1[2]], [c2[0], c2[2]])   # over the ground: the eye may still be settling to walking height
+        check(on < 0.02, f"W let go with {mod} stops walking ({on:.3f} m on)")
+        page.keyboard.up("w")
+    page.close()
+
+
+def check_retry(browser, base):
+    """A download that fails says so, leaves the rest of the house working, and loads on the next pick."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base)
+    page.wait_for_function("window.viewer", timeout=60000)
+    pattern = "**/porch-*-42-*.glb"
+    page.route(pattern, lambda r: r.abort())
+    page.evaluate("viewer.set('rail_height', '42')")
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('retry')", timeout=20000)
+    page.unroute(pattern)
+    page.evaluate("viewer.set('rail_height', '42')")
+    page.wait_for_function("viewer.slots().porch.includes('-42-')", timeout=20000)
+    check(not errors, f"a failed download is reported and can be retried {errors[:2]}")
+    page.close()
+
+
 def main(base):
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
@@ -155,6 +254,8 @@ def main(base):
         page.click("#tour")
         check(page.evaluate("viewer.orbit.enabled"), "stopping the tour gives orbit back")
 
+        check_tour_and_loading(page)
+
         # walk keeps the view (from a known spot: the tour left the camera somewhere).
         # Wait on state, not time: headless WebGL can run at 5 fps, and the viewer caps each
         # frame's step, so a 0.6 s flight can take seconds of wall clock.
@@ -206,6 +307,8 @@ def main(base):
 
         check(not errors, f"no page errors {errors[:2]}")
         check_details(browser, base)
+        check_retry(browser, base)
+        check_held_keys(browser, base)
         browser.close()
     if failures:
         sys.exit(1)

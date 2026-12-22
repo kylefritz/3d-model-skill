@@ -544,7 +544,13 @@ export function mountControls(o) {
     const x = extra.find(x => x.key === k);
     if (x && !e.repeat) { x.run(e); e.preventDefault(); }
   });
-  on(window, 'keyup', e => { run = e.shiftKey; const id = ACTION.get(keyOf(e)); if (id) held.delete(id); });
+  on(window, 'keyup', e => {
+    run = e.shiftKey;
+    // macOS sends no keyup for a letter let go while ⌘ is down, so letting go of ⌘ lets go of everything.
+    if (e.key === 'Meta') { held.clear(); return; }
+    const id = ACTION.get(keyOf(e).replace(/^Ctrl\+(?=.)/, ''));   // W let go with Ctrl still down is still W
+    if (id) held.delete(id);
+  });
   on(window, 'blur', () => { held.clear(); run = false; resetStick(); });   // a key can stick down across an alt-tab
 
   // ------------------------------------------------ per frame

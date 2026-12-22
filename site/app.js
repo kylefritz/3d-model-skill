@@ -297,6 +297,7 @@ let state = 'proposed', proposedSettings = null;
 const proposed = () => state === 'existing' ? proposedSettings : settings;
 async function setState(st) {
   if (st === state) return;
+  if (touring) playTour(null);   // stopping puts settings back, so stop before changing them
   if (st === 'existing') { proposedSettings = {...settings}; settings = fix({...settings, ...contract.existing}); }
   else { settings = proposedSettings; proposedSettings = null; }
   state = st;
@@ -310,17 +311,24 @@ async function setState(st) {
 // A slot's file name is a template over the settings. rear-{door}-{cladding}.glb reloads
 // when either changes; everything else stays put.
 function load(url) {
-  if (!cache.has(url)) cache.set(url, loader.loadAsync(url).then(g => g.scene));
+  // A failed download isn't kept, so picking the option again tries again.
+  if (!cache.has(url)) cache.set(url, loader.loadAsync(url).then(g => g.scene, e => { cache.delete(url); throw e; }));
   return cache.get(url);
 }
+const slotURL = id => contract.slots[id].replace(/\{(\w+)\}/g, (_, k) => settings[k]);
 async function applySlots() {
-  const jobs = Object.entries(contract.slots).map(async ([id, template]) => {
-    const url = template.replace(/\{(\w+)\}/g, (_, k) => settings[k]);
-    const slot = slots.get(id);
-    if (slot?.url === url) return;
-    const model = await load(url);
+  const jobs = Object.keys(contract.slots).map(async id => {
+    const url = slotURL(id);
+    if (slots.get(id)?.url === url) return;
+    let model;
+    try { model = await load(url); }
+    catch (e) {
+      console.error(`couldn't load ${url}`, e);
+      if (slotURL(id) === url) toast("That option didn't load. Pick it again to retry.");
+      return;                                            // the rest of the house still updates
+    }
     const now = slots.get(id);
-    if (now && now.url !== slot?.url) return;           // a newer choice won the race
+    if (slotURL(id) !== url || now?.url === url) return;  // the choice moved on while it loaded, or it's already in
     if (now) root.remove(now.group);
     const group = model.clone(true);                     // clone: materials stay per-instance
     group.traverse(o => { if (o.isMesh) { o.material = [].concat(o.material).map(m => m.clone())[0]; o.castShadow = o.receiveShadow = true; } });
@@ -617,6 +625,7 @@ async function loadChoices(file) {
   if (!file) return;
   try {
     const d = JSON.parse(await file.text());
+    if (touring) playTour(null);
     if (state === 'existing') await setState('proposed');
     Object.assign(settings, d.choices || {});
     Object.assign(display, d.display || {});
@@ -651,6 +660,7 @@ function note(f) {
 }
 async function set(id, value) {
   settings[id] = value;
+  if (touring) touring.settings[id] = value;   // your pick outlives the tour
   fix(settings);
   buildPanel();
   applyColors();
@@ -1027,6 +1037,7 @@ async function loadNotes(openList) {
 }
 async function goThere(link) {
   const q = new URL(link, location.href).searchParams;
+  if (touring) playTour(null);
   refs?.leave();
   readQuery(q);
   refs?.setPins(display.pins);
@@ -1079,10 +1090,12 @@ function tourSettings(tour, t) {
 async function tourFrame(tour, t, live = false) {
   const want = tourSettings(tour, t);
   let swap = false;
-  for (const [id, v] of Object.entries(want)) {
+  for (const [id, raw] of Object.entries(want)) {
+    // Compare in the type fix() keeps, or a number in the YAML never matches and rebuilds the panel every frame.
+    const {kind} = fields.get(id), v = kind === 'range' ? raw : kind === 'toggle' ? raw === true || raw === '1' || raw === 'true' : String(raw);
     if (settings[id] === v) continue;
-    settings[id] = fields.get(id).kind === 'range' ? v : String(v);
-    if (fields.get(id).kind !== 'range') swap = true;
+    settings[id] = v;
+    if (kind !== 'range') swap = true;
   }
   if (swap) { fix(settings); await applySlots(); buildPanel(); } else { applyRanges(); }
   if (live && touring?.tour !== tour) return;   // stopped while a model was loading: don't move the camera after Stop
@@ -1095,7 +1108,11 @@ function playTour(tour) {
   controls.walk.stop();
   if (tour) refs?.leave();
   if (tour && state === 'existing') setState('proposed');
-  touring = tour ? {tour, start: performance.now(), busy: false} : null;
+  const was = touring;
+  // A tour sets options and flies through what a plan view cuts away; both come back when it stops.
+  touring = tour ? {tour, start: performance.now(), busy: false, settings: was?.settings ?? {...settings}, clip: was ? was.clip : clip} : null;
+  if (tour) { clip = null; applyClip(); }
+  else if (was) { settings = fix(was.settings); clip = was.clip; buildPanel(); applyColors(); applySlots(); }
   $('tour').textContent = touring ? 'Stop' : 'Tour';
   orbit.enabled = !touring;
   refs?.hide(!!touring);   // no photo pins in a tour

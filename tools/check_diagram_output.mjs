@@ -8,7 +8,9 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {LAYERS, PAPERS, SCALES, defaultLayers} from '../site/diagrams/contract.js';
+import {LAYERS, PAPERS, SCALES, defaultLayers, isEstimate} from '../site/diagrams/contract.js';
+import {loadModel} from '../site/diagrams/model.js';
+import {drawView} from '../site/diagrams/project.js';
 import {areaText, boxesTouch, dimBox, dimLines, feet, fitDims, layoutDims, layoutText, levelMarks, makeDim, moveDim, parseFeet, resnap, segHitsBox, snapPoints, snapTo, visible} from '../site/diagrams/dims.js';
 import {legend, pickScale, pxPerInAt, sheetSize, toSVG} from '../site/diagrams/svg.js';
 import {exportDXF, exportPDF, exportSVG, fileName, pagePlan, pngWithDpi, winAnsi} from '../site/diagrams/export.js';
@@ -154,6 +156,41 @@ test('after the cut moves, ends follow what they were on and the rest say so', (
   assert.deepEqual([r.dims[0].a, r.dims[0].b, r.loose], [[0.25, 0.25], [100.25, 0.25], 1]);
   near(r.dims[0].a[1] + r.dims[0].off, 10);
 });
+const HOUSE = loadModel(JSON.parse(readFileSync(new URL('../site/data/diagram.json', import.meta.url))));
+test('your own dimension says \u00b1 wherever the automatic one does', () => {
+  const own = (d, a, b, axis) => layoutDims(d, {layers: ALL, pxPerIn: 4, mine: [{a, b, off: 0, ...(axis ? {axis} : {})}]}).dims.find(x => x.mine === 0);
+  const kitchen = drawView(HOUSE, {kind: 'plan', storey: 'first'}), along = own(kitchen, [180, 372], [180, 540], 'v'), across = own(kitchen, [72, 540], [180, 540], 'h');
+  assert.deepEqual([along.text, along.basis, across.text, across.basis], [`\u00b114'-0"`, 'estimated', `9'-0"`, 'measured'], 'it just stops at one end; its side walls were measured');
+  assert.equal(own(kitchen, [72, 372], [180, 540], 'free').text, `\u00b116'-7 3/4"`, 'nor any surer slantwise, though a measured pier ends there too');
+  assert.equal(own(kitchen, [0, 0], [192, 0], 'h').text, `16'-0"`, 'the house is measured there, though a guessed porch is as wide');
+  // every automatic dimension in every view, laid again by hand from the same point to the same point
+  const views = [{kind: 'plan', storey: 'first'}, {kind: 'plan', storey: 'second'}, {kind: 'section'}, ...HOUSE.sides.map(s => ({kind: 'side', side: s.id})), ...HOUSE.rooms.flatMap(r => [{kind: 'plan', rooms: [r.id]}, {kind: 'section', rooms: [r.id]}, ...r.poly.map((_, wall) => ({kind: 'wall', rooms: [r.id], wall}))])];
+  let n = 0, plain = 0;
+  for (const v of views) {
+    let d; try { d = drawView(HOUSE, v); } catch { continue; }      // an open edge has no wall to look at
+    for (const c of d.chains) for (let i = 1; i < c.stops.length; i++) {
+      const [a, b] = [c.stops[i - 1], c.stops[i]], got = own(d, a.p, b.p, Math.abs(c.dir[0]) > 0.999 ? 'h' : Math.abs(c.dir[1]) > 0.999 ? 'v' : 'free'); if (!got) continue;
+      n++; if (isEstimate(a.basis) || isEstimate(b.basis)) assert.ok(isEstimate(got.basis) && got.text.startsWith('\u00b1'), `${JSON.stringify(v)} ${c.layer} ${a.id} to ${b.id}: ${got.text}`); else if (!isEstimate(got.basis)) plain++;
+    }
+  }
+  assert.ok(n > 300 && plain > 100, `${n} compared, ${plain} plain`);
+});
+test('on a phone a section keeps its numbers off the windows and says how many it left out', () => {
+  const d = drawView(HOUSE, {kind: 'section'}), layers = START(d), small = fitDims(d, {layers, width: 390, height: 300}), big = fitDims(d, {layers, width: 1000, height: 800});
+  assert.deepEqual(levelMarks(d, layers, small.pxPerIn, small.dims).map(m => m.text), ['Ground', '1st', 'Ceiling', '2nd', 'Ceiling', 'Top']);
+  assert.ok(levelMarks(d, layers, big.pxPerIn, big.dims).some(m => m.text.startsWith('2nd ceiling  \u00b1')));
+  assert.ok(small.dropped > big.dropped && small.dims.length < big.dims.length);
+  const glass = d.prims.filter(p => p.layer === 'openings' && p.t === 'line').flatMap(p => p.pts.map((a, i) => [a, p.pts[(i + 1) % p.pts.length]]));
+  for (const x of small.dims.filter(x => x.layer === 'dims-rooms')) for (const [a, b] of glass) assert.ok(!segHitsBox(a, b, dimBox(x, small.pxPerIn)), x.text);
+});
+test('two numbers on one line keep a digit\u2019s width apart', () => {
+  for (const [name, d] of [...Object.entries(FIX), ['rear', drawView(HOUSE, {kind: 'side', side: 'rear'})]]) for (const [width, height] of [[390, 400], [740, 700]]) {
+    const {dims, pxPerIn: k} = fitDims(d, {layers: ALL, width, height}), box = dims.map(x => ({x, b: dimBox(x, k)}));
+    for (const p of box) for (const q of box) if (p !== q && p.x.layer === q.x.layer && !p.x.short && p.b.a === q.b.a && p.x.la && Math.abs((p.b.c[0] - q.b.c[0]) * Math.sin(p.b.a * Math.PI / 180) - (p.b.c[1] - q.b.c[1]) * Math.cos(p.b.a * Math.PI / 180)) * k < 1) {
+      const gap = Math.hypot(p.b.c[0] - q.b.c[0], p.b.c[1] - q.b.c[1]) * k - (p.b.w + q.b.w) / 2 * k; assert.ok(gap > 3, `${name} ${width}: "${p.x.text}" and "${q.x.text}" are ${gap.toFixed(1)} px apart`);
+    }
+  }
+});
 test('one way to draw a dimension', () => {
   const {lines, ticks, text} = dimLines({a: [0, 0], b: [0, 50], la: [-20, 0], lb: [-20, 50], text: `4'-2"`}, 2);
   assert.equal(lines.length, 3); assert.equal(ticks.length, 2);
@@ -172,6 +209,10 @@ test('the svg: balanced, a group a layer, ids to tap, nothing from a layer that 
   }
   const s = toSVG(FIX['room-kitchen'], {layers: START(FIX['room-kitchen']), pxPerIn: 3, selected: ['kitchen']});
   assert.ok(s.includes('data-id="kitchen"') && s.includes('--dg-pick'));
+});
+test('a word out of a data file never becomes markup', () => {
+  const evil = '"/><image href=x onerror=alert(1)>', d = drawing({title: evil, prims: [{t: 'fill', layer: 'walls', id: evil, basis: 'measured', fill: evil, loops: [[[0, 0], [9, 0], [9, 9]]]}, ln([0, 0], [50, 0], {id: evil, w: evil})]});
+  const s = toSVG(d, {layers: ALL, pxPerIn: 4}); assert.ok(!/<image/.test(s), 'escaped or left out'); assert.ok(!s.includes('fill=""'));
 });
 test('the legend lists only what is on the page', () => {
   const kinds = (d, layers) => legend(d, {layers}).map(l => l.swatch);
@@ -243,6 +284,10 @@ test('PDF: a scale too big for the paper runs to several sheets that lap', () =>
   d.text.forEach((t, i) => assert.ok(t.includes(`Sheet ${i + 1} of ${d.pages}`)));
   const [x0, y0, x1, y1] = sheetSize(PAPERS.letter, p.portrait).area, k = p.pxPerIn;
   assert.ok(p.cols * (x1 - x0) - (p.cols - 1) * 48 >= (p.bounds[2] - p.bounds[0]) * k && p.rows * (y1 - y0) - (p.rows - 1) * 48 >= (p.bounds[3] - p.bounds[1]) * k, 'and between them hold all of it');
+});
+test('PDF: a mistake that would take thousands of sheets is refused, in words', async () => {
+  const d = drawView(HOUSE, {kind: 'plan'}), far = [{a: [0, 0], b: [9999, 9999], off: 0, axis: 'free'}];
+  await assert.rejects(async () => exportPDF(d, {mine: far, scale: '1', layers: ALL}), /sheets and 40 is the most\. Pick a smaller scale/);
 });
 test('DXF: audits clean, true inches, estimates on their own dashed layer', () => {
   for (const f of ['wall', ...Object.keys(FIX)]) assert.deepEqual([opened(`${f}.dxf`).bad, opened(`${f}.dxf`).units], [[], 1], f);

@@ -217,6 +217,7 @@ def phone(p, browser, base, data, shots):
     kitchen = next(r for r in data["rooms"] if r["id"] == "kitchen")
     x0, y0, x1, y1 = bbox(kitchen["poly"])
     pg.ok(pg.view()["kind"] == "plan" and not pg.view()["rooms"], f"opens on a floor plan ({pg.title()})")
+    pg.ok("Tap a room" in pg.p.inner_text(".dg-sub"), "it says to tap a room until one has been picked")
     pg.shot("floor")
     readable(pg, "floor plan")
     sideways(pg)
@@ -226,6 +227,7 @@ def phone(p, browser, base, data, shots):
     pg.p.touchscreen.tap(*pg.at((x0 + x1) / 2, (y0 + y1) / 2 + 30))
     pg.settle()
     pg.ok(pg.view()["rooms"] == ["kitchen"] and pg.view()["detail"] == "room", f"a tap on the kitchen picks it ({pg.title()})")
+    pg.ok("Tap a room" not in pg.p.inner_text(".dg-sub"), "and then stops saying so")
     texts = pg.p.evaluate(TEXTS)
     for side in (x1 - x0, y1 - y0):
         pg.ok(any(t.lstrip("±") == feet(side) for t in texts), f"the kitchen shows {feet(side)}")
@@ -248,7 +250,7 @@ def phone(p, browser, base, data, shots):
     pg.press("Fit")
     pg.ok(abs(pg.p.evaluate(wide) / k0 - 1) < 0.02 and "z=" not in pg.p.url, "Fit brings the whole room back")
 
-    small = pg.p.evaluate("""() => [...document.querySelectorAll('.dg button, .dg select, .dg a')].filter(b => b.offsetParent && !b.closest('[hidden]')).map(b => [b.textContent || b.ariaLabel, b.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5 || r.width < 43.5).map(([t, r]) => `${t} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`)""")
+    small = pg.p.evaluate("""() => [...document.querySelectorAll('.dg button, .dg select, .dg a, .dg summary')].filter(b => b.offsetParent && !b.closest('[hidden]')).map(b => [b.textContent || b.ariaLabel, b.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5 || r.width < 43.5).map(([t, r]) => `${t} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`)""")
     pg.ok(not small, f"every button is 44 px {small[:4]}")
 
     pg.press("Profile")
@@ -261,13 +263,22 @@ def phone(p, browser, base, data, shots):
     pg.shot("wall")
 
     pg.press("Section")
-    pg.press("Rooms & layers")
+    pg.press("Rooms, layers, save")
     pg.press("Whole floor", ".dg-sheet")
     pg.press("Done")
     before, svg = pg.view(), pg.p.evaluate(SVG)
     pg.ok(before["kind"] == "section" and pg.p.locator(".dg-knob").is_visible(), "a section shows its cut on a little plan")
     pg.shot("section")
     readable(pg, "section")
+    where = pg.p.evaluate("""() => { const k = document.querySelector('.dg-knob').getBoundingClientRect(), c = [k.x + k.width / 2, k.y + k.height / 2];
+      return {on: [...document.querySelectorAll('.dg-room, .dg-lab')].filter(r => { const b = r.getBoundingClientRect(); return b.left < c[0] && b.right > c[0] && b.top < c[1] && b.bottom > c[1]; }).length, read: document.querySelector('.dg-read').textContent}; }""")
+    pg.ok(not where["on"], "the handle of the cut is off the house and its names")
+    pg.press('+1"', ".dg-strip")
+    c1 = pg.view()["cut"]
+    pg.ok(abs(sum(abs(a - b) for p0, p1 in zip(before["cut"][:1], c1[:1]) for a, b in zip(p0, p1)) - 1) < 1e-6 and pg.p.inner_text(".dg-read") != where["read"] and " from the " in where["read"],
+          f"+1 moves it an inch and says where it is: {where['read']}, then {pg.p.inner_text('.dg-read')}")
+    pg.press('−1"', ".dg-strip")
+    pg.ok(pg.view()["cut"] == before["cut"], '−1" puts it back')
     drag_cut(pg, 16, 16)
     after = pg.view()
     pg.ok(after["cut"] != before["cut"] and pg.p.evaluate(SVG) != svg, f"a thumb drags the cut and the drawing follows ({before['cut'][0]} to {after['cut'][0]})")
@@ -277,7 +288,7 @@ def phone(p, browser, base, data, shots):
     frames(pg)
 
     pg.press("Bird's eye")
-    pg.press("Rooms & layers")
+    pg.press("Rooms, layers, save")
     pg.shot("sheet-pick")
     sideways(pg)
     pg.press("Living", ".dg-chips") if pg.p.locator(".dg-chips button", has_text=re.compile("^Living$")).count() else pg.press("Living room", ".dg-chips")
@@ -305,6 +316,38 @@ def phone(p, browser, base, data, shots):
     readable(pg, "roof and site")
     pg.shot("above")
 
+    pg.press("Share")
+    pg.shot("share")
+    readable(pg, "behind the share card")
+    pg.ok(pg.p.locator(".dg-pop [data-save]").count() == 4, "Share has the four files as well as the link")
+    for kind in ("pdf", "png", "svg", "dxf"):
+        with pg.p.expect_download(timeout=20000) as dl:
+            pg.p.locator(f".dg-pop [data-save={kind}]").tap()
+        pg.ok(Path(dl.value.path()).stat().st_size > 3000, f"Share also saves {dl.value.suggested_filename}")
+    said = pg.p.evaluate("() => { const t = document.querySelector('.dg-toast').getBoundingClientRect(), h = document.querySelector('.dg-head').getBoundingClientRect(); return [t.top, h.bottom, t.width]; }")
+    pg.ok(said[2] > 0 and said[0] > said[1], "a message sits at the foot of the drawing, not on its title")
+    pg.press("Close", ".dg-pop")
+    pg.press("?")
+    pg.ok(pg.p.inner_text(".dg-pop dt") == "Tap a room", "? puts what a finger does first")
+    pg.shot("help")
+    pg.press("Close", ".dg-pop")
+
+    # corner to corner, slantwise: across, up or straight, by button
+    pg.p.goto("about:blank")
+    pg.open(base + "diagrams/#r=kitchen&off=dr,dw,do")
+    pg.press("+ Dimension")
+    pg.p.touchscreen.tap(*pg.at(x0, y0))
+    pg.p.wait_for_timeout(200)
+    pg.p.touchscreen.tap(*pg.at(x1, y1))
+    pg.p.wait_for_timeout(200)
+    pg.shot("which-way")
+    for way, want in (("Across", x1 - x0), ("Up", y1 - y0), ("Straight", ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5)):
+        pg.press(way, ".dg-tool")
+        got = pg.p.text_content(".dg-ghost text") if pg.p.locator(".dg-ghost text").count() else ""
+        pg.ok(got == ("" if way == "Across" else "±") + feet(want), f"{way}: {got}, sure only where the automatic one is")
+    sideways(pg)
+    pg.press("Done", ".dg-tool")
+
     # a dimension with a thumb: tap a corner, tap the other, drag the line, done
     pg.p.goto("about:blank")
     pg.open(base + "diagrams/#r=kitchen&off=dr,dw,do")
@@ -326,7 +369,7 @@ def phone(p, browser, base, data, shots):
     mine = pg.p.evaluate("diagrams.get().mine")
     dims = next(iter(mine.values()), [])
     texts = pg.p.evaluate(TEXTS)
-    pg.ok(len(dims) == 1 and any(t.lstrip("±") == feet(x1 - x0) for t in texts), f"two taps and a drag make a dimension that reads {feet(x1 - x0)} {dims} {texts[:6]}")
+    pg.ok(len(dims) == 1 and any(t == feet(x1 - x0) for t in texts), f"two taps and a drag make a dimension that reads {feet(x1 - x0)} {dims} {texts[:6]}")
     pg.shot("mine")
     if dims:
         url, want = pg.p.url, pg.p.evaluate(SVG)
@@ -460,7 +503,7 @@ def desktop(p, browser, base, data, shots):
     size = feet(x1 - x0)
     for kind in ("pdf", "png", "svg", "dxf"):
         with page.expect_download(timeout=20000) as dl:
-            page.click(f"[data-save={kind}]")
+            page.click(f".dg-right [data-save={kind}]")
         path = dl.value.path()
         body = Path(path).read_bytes()
         good = {"pdf": body.startswith(b"%PDF"), "png": body.startswith(b"\x89PNG"), "svg": b"<svg" in body[:400], "dxf": b"SECTION" in body[:200]}[kind]

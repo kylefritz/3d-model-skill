@@ -201,7 +201,51 @@ test('corners a hair apart on a skewed wall do not make a chain of slivers', () 
   for (const {stops, dir} of c) stops.slice(1).forEach((s, i) => { const n = (s.p[0] - stops[i].p[0]) * dir[0] + (s.p[1] - stops[i].p[1]) * dir[1]; assert.ok(n > 3, `a ${n.toFixed(2)}" dimension`); });
 });
 
-// ---------------------------------------------------------------- 7. what the example hasn't got
+// ---------------------------------------------------------------- 7. what was wrong once
+test('a side of the house names only the openings in the walls you see', () => {
+  const front = new Set(M.openings.filter(o => o.wall === 'front').map(o => o.id)), back = new Set(M.openings.filter(o => o.wall === 'rear-main' || o.wall === 'wing-rear').map(o => o.id));
+  for (const [side, own] of [['front', front], ['rear', back]]) {
+    const d = draw(M, {kind: 'side', side}), drawn = new Set(d.prims.filter(p => p.layer === 'openings' || p.layer === 'tags').map(p => p.id)), said = new Set(d.chains.flatMap(c => c.stops.map(s => s.id)).filter(id => M.openings.some(o => o.id === id)));
+    for (const id of [...drawn, ...said]) assert.ok(own.has(id), `${side} shows ${id}`);
+    assert.ok(said.size > 2 && drawn.size > 3, `${side}: ${[...said]}`);
+  }
+  const heads = draw(M, {kind: 'side', side: 'front'}).chains.find(c => c.layer === 'dims-heights' && c.out[0] === -1).stops.map(s => s.p[1]); assert.ok(!heads.includes(90), 'the back window\u2019s head is not on the front');
+  // through an open archway you do see the door behind it, but it is not dimensioned as the front's
+  const j = copy(json); j.walls.push({id: 'screen', type: 'exterior', line: [[0, -60], [192, -60]], t: 6, z: [-24, 110], basis: 'measured'}); j.openings.push({id: 'arch', type: 'opening', wall: 'screen', u: [10, 182], z: [-24, 105], basis: 'measured'});
+  const a = draw(loadModel(j), {kind: 'side', side: 'front'}); assert.ok(a.prims.some(p => p.id === 'front-door') && !a.chains.some(c => c.stops.some(s => s.id === 'front-door')));
+});
+test('one field can be less sure than the rest, and that shows everywhere it is used', () => {
+  const thin = copy(json); for (const w of thin.walls) w.basis_of = {t: 'estimated'};
+  const t = loadModel(thin), sure = (m, v, layer) => draw(m, v).chains.filter(c => c.layer === layer).flatMap(c => c.stops.map(s => s.basis));
+  for (const v of [{kind: 'plan', storey: 'first'}, {kind: 'section'}]) { const c = draw(t, v).chains.filter(c => c.layer === 'dims-overall' && c.dir[0]); assert.ok(c.length && c.every(c => c.stops.every(s => isEstimate(s.basis))), `${v.kind}: the outside faces depend on the thickness`); }
+  assert.ok(draw(t, {kind: 'plan'}).prims.filter(p => p.t === 'fill' && p.fill === 'poche').every(p => p.basis === 'estimated')); assert.ok(sure(t, {kind: 'plan', rooms: ['living']}, 'dims-rooms').includes('measured'), 'a room is between the inside faces: its own outline says');
+  const loose = copy(json); loose.rooms.find(r => r.id === 'study').basis_of = {poly: 'estimated'}; const l = loadModel(loose), s = l.by.rooms.get('study');
+  assert.equal(roomSize(l, 'study').basis, 'estimated'); assert.ok(sure(l, {kind: 'plan', rooms: ['study']}, 'dims-rooms').every(isEstimate) && sure(l, {kind: 'section', rooms: ['study']}, 'dims-rooms').every(isEstimate)); assert.equal(roomWalls(l, 'study')[1].basis, 'estimated');
+  assert.equal(s.basis_of.floor, 'measured', 'its heights are as sure as they were');
+  for (const [k, f] of [['walls', 'line'], ['rooms', 'size'], ['openings', 'z'], ['items', 'z'], ['storeys', 'cut'], ['stairs', 'width']]) { const j = copy(json); j[k][0].basis_of = {[f]: 'estimated'}; assert.ok(checkModel(j).some(p => p.level === 'error' && p.text.includes(`can't name "${f}"`)), `${k}: ${f}`); }
+});
+test('what the example only guessed is marked as a guess', () => {
+  const est = (id, f) => { const t = [...json.storeys, ...json.rooms, ...json.openings, ...json.items].find(t => t.id === id); return isEstimate(t.basis_of?.[f] || t.basis); };
+  for (const [id, f] of [['second', 'ceiling'], ['front-bedroom', 'ceiling'], ['study', 'ceiling'], ['wing-rear-win-12', 'u'], ['rear-door', 'u'], ['rear-door', 'head'], ['coping', '']]) assert.ok(est(id, f), `${id} ${f}`);
+  assert.ok(!est('first', 'ceiling') && !est('rear-door', 'sill')); assert.equal(json.rooms.find(r => r.id === 'kitchen').source, 'scan');
+  const top = draw(M, {kind: 'section'}).levels.find(l => l.name === 'Top of the building'); assert.equal(top.basis, 'estimated'); assert.equal(top.short, 'Top');
+  assert.ok(draw(M, {kind: 'plan', rooms: ['kitchen']}).notes.some(n => n.startsWith('Good to about 1"') && n.includes('Kitchen')), 'how good a scan is, said'); assert.ok(!draw(M, {kind: 'plan', rooms: ['living']}).notes.some(n => n.startsWith('Good to about') && n.includes('Living')));
+});
+test('a number that is not there, or not a number, is an error and never a crash', () => {
+  const wrong = (change, at, words) => { const j = copy(json); change(j); const got = checkModel(j); assert.ok(got.some(p => p.level === 'error' && p.at === at && p.text.includes(words)), `${at}: ${words}, got ${JSON.stringify(got.slice(0, 3))}`); };
+  const R = json.rooms[0].id, O = json.openings[0].id, W = json.walls[0].id;
+  wrong(j => { j.rooms[0].poly[1] = null; }, `rooms/${R}`, 'missing or not a number'); wrong(j => { j.rooms[0].poly[1][0] = null; }, `rooms/${R}`, 'missing or not a number');
+  wrong(j => { j.walls[0].t = -12; }, `walls/${W}`, 'more than 0'); wrong(j => { delete j.walls[0].line; }, `walls/${W}`, 'two points'); wrong(j => { delete j.openings[0].u; }, `openings/${O}`, '"u"'); wrong(j => { j.openings[0].z = [0, '80']; }, `openings/${O}`, '"z"');
+  wrong(j => { j.items[0].shapes = [{poly: [[0, 0], [1, null], [1, 1]], z: [0, 1]}]; }, `items/${json.items[0].id}`, 'not a number'); wrong(j => { j.stairs[0].path = []; }, `stairs/${json.stairs[0].id}`, 'path'); wrong(j => { j.storeys[0].z = null; }, 'storeys/first', 'not a number');
+  wrong(j => { j.linework = [{view: {kind: 'plan'}, prims: [{t: 'fill', layer: 'walls', fill: '"/><script>', loops: [[[0, 0], [1, 0], [1, 1]]]}]}]; }, 'linework/0', 'not in the form'); wrong(j => { j.linework = [{view: {kind: 'plan'}, prims: [{t: 'line', layer: 'x"><img>', pts: [[0, 0], [1, 1]]}]}]; }, 'linework/0', 'No layer');
+});
+test('a room with slanted walls has no number that depends on where the line is', () => {
+  const j = {format: 'diagram', version: 1, id: 'x', title: 'x', units: 'in', storeys: [{id: 'a', name: 'A', z: 0, ceiling: 96, basis: 'measured'}], rooms: [{id: 'tri', name: 'Attic nook', storey: 'a', poly: [[0, 0], [200, 0], [0, 150]], basis: 'measured'}, {id: 'box', name: 'Box', storey: 'a', poly: [[0, -120], [200, -120], [200, -10], [0, -10]], basis: 'measured'}]};
+  const d = draw(loadModel(j), {kind: 'plan'}), said = d.chains.filter(c => c.layer === 'dims-rooms'); assert.deepEqual([...new Set(said.flatMap(c => c.stops.map(s => s.id)))], ['box']); assert.ok(d.notes.some(n => n.includes('Attic nook') && !n.includes('Box')));
+  assert.deepEqual(draw(loadModel(j), {kind: 'plan', rooms: ['tri']}).chains.filter(c => c.layer === 'dims-rooms').map(c => Math.round(sizes(c)[0])).sort((a, b) => a - b), [150, 200, 250], 'picked, every wall has its length');
+});
+
+// ---------------------------------------------------------------- 8. what the example hasn't got
 const box = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], K = {basis: 'measured', source: 'made up'}, SQ = Math.SQRT1_2;
 const barn = {
   format: 'diagram', version: 1, id: 'barn', title: 'Barn', units: 'in', frame: {turn: 0, up_bearing: 0},
@@ -239,6 +283,11 @@ test('stairs: the risers in the data, up to the break and dashed beyond, down fr
   assert.ok(draw(B, {kind: 'section'}).notes.some(n => n.endsWith('not in the data: Stair')));
   assert.ok(g.some(p => p.text === 'Up 15') && g.some(p => p.dash === 'overhead')); assert.ok(u.some(p => p.text === 'Down 15') && !u.some(p => p.dash)); assert.ok(!draw(M, {kind: 'plan', storey: 'second'}).prims.some(p => p.id === 'porch-stair'));
 });
+test('a section says how many risers a stair has and how big, and which of it is a guess', () => {
+  const step = i => ({poly: [[9, 130 + i * 10], [45, 130 + i * 10], [45, 140 + i * 10], [9, 140 + i * 10]], z: [0, (i + 1) * 7.2]}), with_ = more => { const j = copy(barn); Object.assign(j.stairs[0], {path: [[27, 130], [27, 270]], shapes: Array.from({length: 14}, (_, i) => step(i)), ...more}); return draw(loadModel(j), {kind: 'section', cut: [[60, -12], [60, 372]], look: 'left'}).prims.filter(p => p.t === 'text' && p.layer === 'stairs'); };
+  const [a] = with_({}); assert.equal(a.text, `15 risers at 7 3/16", 10" treads`); assert.equal(a.basis, 'measured');
+  assert.equal(with_({basis_of: {tread: 'estimated'}})[0].text, `15 risers at 7 3/16", \u00b110" treads`); assert.equal(with_({basis: 'estimated'})[0].text, `\u00b115 risers at \u00b17 3/16", \u00b110" treads`);
+});
 test('outlines join, subtract and keep who drew them', () => {
   const sq = (x, y, s) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]], sum = r => r.reduce((s, l) => s + area([l.pts]) * (l.pts.reduce((t, p, i) => { const q = l.pts[(i + 1) % l.pts.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0) > 0 ? 1 : -1), 0);
   near(sum(regions([{loops: [sq(0, 0, 10)], tag: 'a'}, {loops: [sq(10, 0, 10)], tag: 'b'}])), 200, 1e-6); near(sum(regions([{loops: [sq(0, 0, 10)]}, {loops: [sq(5, 5, 10)]}])), 175, 1e-6);
@@ -264,7 +313,7 @@ test('the drawer gives only the newest request', async () => {
   assert.equal(JSON.stringify(w.drawNow({kind: 'plan'})), JSON.stringify(drawView(M, {kind: 'plan'}))); const p = w.draw({kind: 'plan'}); w.destroy(); assert.equal(await p, null);
 });
 
-// ---------------------------------------------------------------- 8. fast enough (this machine is shared: the best of a few)
+// ---------------------------------------------------------------- 9. fast enough (this machine is shared: the best of a few)
 const best = (f, n = 7) => { let b = Infinity; for (let i = 0; i < n; i++) { const t = performance.now(); f(); b = Math.min(b, performance.now() - t); } return b; };
 test('fast enough', t => {
   for (const [n, v] of Object.entries(FIXTURES)) { const a = best(() => drawView(M, v)), q = best(() => drawView(M, v, {quick: true})); t.diagnostic(`${n}: ${a.toFixed(0)} ms, quick ${q.toFixed(1)} ms`); assert.ok(a < 60 && q < 10, `${n} took ${a.toFixed(0)} ms, quick ${q.toFixed(1)}`); }

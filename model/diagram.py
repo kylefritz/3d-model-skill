@@ -40,6 +40,12 @@ def known(source, **more):
     return {**BASIS[source], "source": source, **more}
 
 
+def guessed(source, *fields, why):
+    """A thing whose YAML source is good, but for these fields: build.py worked them out from an allowance or a rule
+    of thumb that is not in the YAML, so they are estimates and are drawn as such."""
+    return known(source, basis_of={f: "estimated" for f in fields}, note=why)
+
+
 def n(v):
     """A tidy number: thousandths of an inch, and no 3.0."""
     r = round(float(v), 3)
@@ -143,13 +149,16 @@ def walls_and_openings(spec, p, doors, door_id, has):
                              ("wing-west", wing_west, wing_west.openings, spec["rear"]["source"]), ("wing-rear", rear, rear.openings[1:], spec["rear"]["source"])):
         for o in sorted(ops, key=lambda o: (o[2], o[0])):
             k += 1
+            if wid == "wing-rear":     # build.rear_wall puts this one in by eye; house.yaml has no line for it
+                src = "estimate"
             openings.append(window_of(f"{wid}-win-{k}", f"W{k}", wid, w, o, src))
     way = spec["wing"]["study_doorway"]
     openings.append({"id": "study-doorway", "tag": "O1", "name": "Doorway to the study", "type": "opening", "wall": "back-wall",
                      "u": [n(way["x"] - p["wx0"]), n(way["x"] + way["width"] - p["wx0"])], "z": [n(p["f1"]), n(p["f1"] + way["height"])], **known("estimate")})
     # the back of the wing: the window that is there, and the door that replaces it
     old = B.rear_opening(spec, p, doors["none"])["mo"]
-    openings.append(window_of("wing-rear-window", "W0", "wing-rear", B.rear_wall(spec, p, old), old, spec["rear"]["source"], name="Window the door replaces", eras=["existing"]))
+    openings.append(window_of("wing-rear-window", "W0", "wing-rear", B.rear_wall(spec, p, old), old, spec["rear"]["source"], name="Window the door replaces", eras=["existing"],
+                              basis_of={"u": "estimated"}, note="Its size is read off the scan; that it is in the middle of the wall is not recorded."))
     door = doors[door_id]
     r = B.rear_opening(spec, p, door)
     wall = B.rear_wall(spec, p, r["mo"])
@@ -158,7 +167,8 @@ def walls_and_openings(spec, p, doors, door_id, has):
     openings.append({"id": "rear-door", "tag": "D2", "name": f"{door['label']} sliding door", "type": "door", "works": "slide", "wall": "wing-rear",
                      "u": [n(u[0]), n(u[1])], "z": [n(u[2]), n(u[3])], "unit": [n(door["unit"]["width"]), n(door["unit"]["height"])],
                      "rough": [n(door["rough_opening"]["width"]), n(door["rough_opening"]["height"])], "url": door["url"],
-                     "shapes": [shape_of(m) for m in pieces(part, "frame", "panel", "glass", "handle")], **known(door["source"]), "eras": ["proposed"]})
+                     "shapes": [shape_of(m) for m in pieces(part, "frame", "panel", "glass", "handle")],
+                     **guessed(door["source"], "u", "head", why="The hole in the brick: the maker's rough opening plus an estimated buck, centred in the wall by choice."), "eras": ["proposed"]})
     return walls, openings
 
 
@@ -173,9 +183,9 @@ def shell_items(spec, p):
     out = [
         item("floor-first", "First floor", "slab", [m for m in slabs if low(m) < 0], main),
         item("floor-second", "Second floor", "slab", [m for m in slabs if 0 <= low(m) < p["f1"]], main),
-        item("ceiling-upper", "Upstairs ceiling", "ceiling", [m for m in slabs if low(m) > p["f1"] + 12], main),
+        item("ceiling-upper", "Upstairs ceiling", "ceiling", [m for m in slabs if low(m) > p["f1"] + 12], "estimate"),   # an inch thick because build.shell says so
         item("roof", "Roof", "roof", pieces(s, "roof"), main),
-        item("coping", "Parapet coping", "roof", pieces(s, "coping"), main),
+        item("coping", "Parapet coping", "roof", pieces(s, "coping"), "estimate"),     # and two inches of coping
         item("cornice", "Cornice", "cornice", pieces(s, "cornice", "bracket"), spec["front"]["source"]),
         item("study-doorway-casing", "Doorway casing", "trim", pieces(s, "doorway-casing"), "estimate"),
         item("landing", "Rear landing and steps", "step", pieces(s, "landing", "landing-step"), site),
@@ -262,12 +272,16 @@ def rooms_of(spec, p, walls):
         for r in spec["rooms"][storey]:
             (x0, x1), (y0, y1) = r["x"], r["y"]
             poly = [xy((x0, y0)), xy((x1, y0)), xy((x1, y1)), xy((x0, y1))]
-            top = ceil[storey] if storey == "first" or r["id"] != "study" else p["wing_roof"] - 1
+            wing = r["y"][1] > p["D"]       # behind the main block: its walls are the wing's, read off the scan
+            top = ceil[storey] if storey == "first" or not wing else p["wing_roof"] - 1
+            src = spec["wing" if wing else "main"]["source"]
+            words = "Between the inside faces of the walls. Edges with no wall are where the furniture divides the space."
             openings = [i for i in range(4) if not has_wall(poly[i], poly[(i + 1) % 4], z[storey] + 48)]
             out.append({"id": r["id"], "name": r["name"], **({"label": r["label"]} if r.get("label") else {}), "storey": storey, "poly": poly,
                         "ceiling": n(top - z[storey]), **({"open": openings} if openings else {}),
                         # the walls are taped or scanned; where one room stops and the next starts is a choice
-                        **known(spec["main"]["source"], note="Between the inside faces of the walls. Edges with no wall are where the furniture divides the space.")})
+                        # upstairs the ceiling is drawn an inch below the roof deck, and nobody measured that inch
+                        **(guessed(src, "ceiling", why=words) if storey == "second" else known(src, note=words))})
     d, W = spec["porch"]["depth"], p["W"]
     out.append({"id": "porch", "name": "Front porch", "label": "Porch", "storey": "first", "outdoor": True, "floor": n(-spec["porch"]["floor_below_threshold"]),
                 "ceiling": n(spec["porch"]["ceiling"]), "poly": [xy((0, -d)), xy((W, -d)), xy((W, 0)), xy((0, 0))], "open": [0, 1, 3], **known(spec["porch"]["source"])})
@@ -286,7 +300,8 @@ def diagram():
     fd, T, W = spec["main"]["floor_depth"], p["T"], p["W"]
     storeys = [
         {"id": "first", "name": "First floor", "short": "1st", "z": 0, "ceiling": n(p["f1"] - fd), "cut": 48, **known(spec["main"]["source"])},
-        {"id": "second", "name": "Second floor", "short": "2nd", "z": n(p["f1"]), "ceiling": n(p["f2"] - 1), "cut": 48, **known(spec["main"]["source"])},
+        {"id": "second", "name": "Second floor", "short": "2nd", "z": n(p["f1"]), "ceiling": n(p["f2"] - 1), "cut": 48,
+         **guessed(spec["main"]["source"], "ceiling", why="The ceiling is drawn an inch below the roof deck, which was measured; the inch was not.")},
     ]
     mid = (p["wx0"] + p["wx1"]) / 2
     return {

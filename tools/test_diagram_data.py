@@ -98,6 +98,14 @@ class Building(unittest.TestCase):
                 D.write(good, Path(t) / "b.json")
             self.assertFalse((Path(t) / "b.json").exists())
 
+    def test_a_wrong_field_is_refused(self):
+        house = json.loads((Path(__file__).resolve().parent.parent / "site/data/diagram.json").read_text())
+        for change, words in ((lambda d: d["walls"][0].update(basis_of={"thick": "estimated"}), "thick"), (lambda d: d["walls"][0].update(t=-12), "t"), (lambda d: d["rooms"][0]["poly"].__setitem__(1, None), "poly")):
+            d = json.loads(json.dumps(house))
+            change(d)
+            errors = [p for p in D.check(d) if p["level"] == "error"]
+            self.assertTrue(errors, words)
+
     def test_the_command(self):
         f = ROOT / "site" / "data" / "diagram.json"
         if f.exists():

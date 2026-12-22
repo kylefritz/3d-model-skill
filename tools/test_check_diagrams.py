@@ -36,6 +36,8 @@ BREAKS = {
     "a quick tap is lost": ("phone", "diagrams/diagrams.js", "catch { /* gone already */ }", "finally { /* gone already */ }", "a tap too quick to hold"),
     "a layer won't turn off": ("phone", "diagrams/state.js", "yes ? on.add(id) : on.delete(id)", "on.add(id)", "a layer turns off"),
     "a link forgets dimensions": ("phone", "diagrams/state.js", "(mine[key] ||= []).push(", "[].push(", "the link opens the same drawing"),
+    "your own dimension hides a guess": ("phone", "diagrams/dims.js", "basis = chainSays(drawing, ...ends, way) ?? worst(...ends.map(q => sureAlong(drawing, q, way)));", "basis = ends[0].basis;", "sure only where the automatic one is"),
+    "no files on a phone": ("phone", "diagrams/diagrams.js", "files = [h('b', {}, 'Or a file'), fileButtons()];", "files = [];", "Share has the four files"),
     "keys leak into the viewer": ("panel", "diagrams/diagrams.js", "e.stopPropagation();   // a viewer's keys", ";   // a viewer's keys", "are not heard by the viewer"),
     "no button in the viewer": ("viewer", "index.html", 'id="plans" href="diagrams/"', 'id="plans" href="#"', "the button is a link"),
     "it opens on the wrong room": ("viewer", "app.js", "return {at: controls.walk.on ? [x * k, -z * k,", "return {at: controls.walk.on ? [x * k, z * k,", "opens on the room you stand in"),

@@ -96,10 +96,12 @@ export function loadModel(json) {
   m.storeys = J.storeys.map(s => ({...known(s), ceiling: s.ceiling ?? null, cut: s.cut ?? 48, short: s.short || s.name}));
   m.rooms = J.rooms.filter(r => r.poly?.length > 2).map(r => {
     const t = {...known(r), label: r.label || r.name, holes: r.holes || [], open: r.open || []}, n = r.poly.length;
+    // from here on a room's basis is its outline's; its heights keep the room's own unless the data says otherwise
+    if (r.basis_of?.poly) { t.basis_of = {floor: t.basis, ceiling: t.basis, ...r.basis_of}; t.basis = r.basis_of.poly; }
     if (signedArea(r.poly) < 0) { t.poly = [...r.poly].reverse(); t.open = t.open.map(i => (2 * n - 2 - i) % n); }   // edge i ran poly[i] -> poly[i+1]
     return t;
   });
-  m.walls = J.walls.filter(w => dist2(...w.line) > 1e-6).map(w => ({...known(w), ...frameOf(w.line)}));
+  m.walls = J.walls.filter(w => dist2(...w.line) > 1e-6).map(w => { const t = known(w); return {...t, ...frameOf(w.line), face: worst(t.basis, basisOf(t, 't'))}; });   // face: how sure its two faces are, the line it stands on and its thickness together
   m.by = Object.fromEntries([['storeys', m.storeys], ['rooms', m.rooms], ['walls', m.walls]].map(([k, l]) => [k, new Map(l.map(t => [t.id, t]))]));
   m.openings = J.openings.map(known).filter(o => m.by.walls.has(o.wall) || (o.line && o.t));
   m.stairs = J.stairs.map(known);
@@ -164,6 +166,8 @@ export function facing(m, d) {
   return s ? s.name.replace(/\s+(side|elevation|front view)$/i, '') : compass(m, d);
 }
 export const basisOf = (t, field) => t.basis_of?.[field] || t.basis;
+// The fields `basis_of` may name, for each list. checkModel refuses the rest: a word nothing reads would look honoured.
+export const BASIS_FIELDS = {storeys: ['ceiling'], rooms: ['poly', 'floor', 'ceiling'], walls: ['t'], openings: ['u', 'sill', 'head'], stairs: ['risers', 'tread'], items: []};
 
 // A room's heights: floor and top are z; ceiling is a height or null when nobody recorded one (top is then a stand-in).
 export function roomZ(m, r) {
@@ -221,7 +225,7 @@ export function solids(m) {
       const ops = m.openings.filter(o => o.wall === w.id && eraOf(o, e)), k = ops.map(o => o.id).join(' ');
       (sets.get(k) || sets.set(k, {ops, only: []}).get(k)).only.push(e);
     }
-    for (const {ops, only} of sets.values()) thing({id: w.id, kind: 'wall', layer: 'walls', basis: w.basis, ref: w, group: `walls/${w.material || ''}`, only: sets.size > 1 ? only : null}, () => wallSolid(w, ops, prism));
+    for (const {ops, only} of sets.values()) thing({id: w.id, kind: 'wall', layer: 'walls', basis: w.face, ref: w, group: `walls/${w.material || ''}`, only: sets.size > 1 ? only : null}, () => wallSolid(w, ops, prism));
   }
   for (const o of m.openings) {
     const t = {id: o.id, kind: 'opening', layer: 'openings', ref: o};
@@ -364,8 +368,37 @@ export function capabilities(m, {storey, rooms = [], era = m.era} = {}) {
 }
 
 // ---------------------------------------------------------------- checking a file
+// Every coordinate a number and there: anything else would throw, or draw nonsense, further on.
+function checkNumbers(json, bad) {
+  const num = Number.isFinite, xy = p => Array.isArray(p) && p.length === 2 && p.every(num), line = l => Array.isArray(l) && l.length === 2 && l.every(xy), range = xy, poly = p => Array.isArray(p) && p.every(xy);
+  const need = (at, ok, text) => { if (!ok) bad(at, text); }, height = v => v == null || num(v);
+  const surface = z => num(z) || (Array.isArray(z) && z.length === 3 && z.every(num));
+  const shape = s => s && (s.v ? Array.isArray(s.v) && s.v.length % 3 === 0 && s.v.every(num) && Array.isArray(s.f) && s.f.every(Number.isInteger) : poly(s.poly) && s.poly.length > 2 && (s.holes || []).every(poly) && Array.isArray(s.z) && s.z.length === 2 && s.z.every(surface));
+  const each = (k, f) => { if (json[k] == null) return; if (!Array.isArray(json[k])) return bad(k, 'This should be a list'); for (const t of json[k]) { if (!t || typeof t !== 'object') bad(k, 'Something in this list is not a thing'); else f(t, `${k}/${t.id}`); } };
+  each('storeys', (s, at) => { need(at, num(s.z), 'Its floor height "z" is not a number'); need(at, height(s.ceiling) && height(s.cut), 'Its ceiling or cut height is not a number'); });
+  each('rooms', (r, at) => { need(at, poly(r.poly) && (r.holes || []).every(poly), 'A corner of its outline is missing or not a number'); need(at, height(r.floor) && height(r.ceiling), 'Its floor or ceiling height is not a number'); });
+  each('walls', (w, at) => { need(at, line(w.line), 'Its line needs two points, each two numbers'); need(at, num(w.t) && w.t > 0, 'Its thickness "t" has to be more than 0'); need(at, range(w.z), 'Its bottom and top "z" need two numbers'); need(at, (w.top == null || poly(w.top)) && (w.poly == null || poly(w.poly)), 'A point of its top or outline is missing or not a number'); });
+  each('openings', (o, at) => {
+    need(at, range(o.u), 'Its two ends "u" along the wall are missing or not numbers'); need(at, range(o.z), 'Its sill and head "z" are missing or not numbers'); need(at, o.transom == null || num(o.transom), 'Its transom is not a number');
+    if (o.wall == null) need(at, line(o.line) && num(o.t) && o.t > 0, 'It is in no wall, so it needs its own "line" and a thickness "t" of more than 0');
+    need(at, (o.shapes || []).every(shape), 'A corner of its shapes is missing or not a number');
+  });
+  each('stairs', (s, at) => { need(at, poly(s.path) && s.path.length > 1, 'Its path needs two points or more, each two numbers'); need(at, s.z == null || range(s.z), 'Its heights "z" need two numbers'); need(at, num(s.width) && s.width > 0 && num(s.risers) && s.risers >= 1 && (s.tread == null || (num(s.tread) && s.tread > 0)), 'Its width, risers and tread have to be more than 0'); need(at, (s.shapes || []).every(shape), 'A corner of its shapes is missing or not a number'); });
+  each('items', (i, at) => need(at, Array.isArray(i.shapes) && i.shapes.length && i.shapes.every(shape), 'It has no shape, or a corner that is not a number'));
+  each('sides', (s, at) => need(at, xy(s.look) && Math.hypot(...s.look) > 1e-6, 'Which way it looks is not a direction'));
+  each('cuts', (c, at) => need(at, line(c.line), 'Its line needs two points, each two numbers'));
+  for (const [k, list] of Object.entries(BASIS_FIELDS)) each(k, (t, at) => { for (const [f, b] of Object.entries(t.basis_of || {})) { need(at, list.includes(f), `"basis_of" can't name "${f}" here${list.length ? `: ${list.join(', ')}` : ', only the thing as a whole has a basis'}`); need(at, BASIS.includes(b), `"${b}" is not one of ${BASIS.join(', ')}`); } });
+  const fills = ['poche', 'room', 'glass', 'thing', 'ground'], ids = new Set(LAYERS.map(l => l.id));
+  for (const [i, l] of (Array.isArray(json.linework) ? json.linework : []).entries()) for (const p of l?.prims || []) {
+    const at = `linework/${i}`;
+    if (!ids.has(p?.layer)) { bad(at, `No layer "${String(p?.layer).slice(0, 40)}"`); break; }
+    if (!(p.t === 'fill' ? fills.includes(p.fill) && Array.isArray(p.loops) && p.loops.every(poly) : p.t === 'line' ? poly(p.pts) && p.pts.length > 1 : p.t === 'arc' ? xy(p.c) && num(p.r) && num(p.a0) && num(p.a1) : p.t === 'text' && xy(p.at) && typeof p.text === 'string')) { bad(at, 'A line, area or text in it is not in the form docs/diagrams.md gives'); break; }
+  }
+}
 export function checkModel(json) {
   const out = [], say = (level, at, text) => out.push({level, at, text}), bad = (at, text) => say('error', at, text), odd = (at, text) => say('warning', at, text);
+  if (json && typeof json === 'object') checkNumbers(json, bad);
+  if (out.length) return out;
   let m;
   try { m = loadModel(json); } catch (e) { return [{level: 'error', at: '', text: e.message}]; }
   const eras = new Set(m.eras.map(e => e.id)), nameless = new Set();

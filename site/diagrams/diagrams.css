@@ -94,8 +94,9 @@
 .dg-room { fill: var(--dg-room); fill-rule: evenodd; stroke: #aab2ae; stroke-width: .6; } .dg-room.dg-out { fill: #dcd8cb; } .dg-room.dg-on { fill: var(--dg-accent); }
 @media (hover: hover) { .dg-room:hover { filter: brightness(.94); } }
 .dg-wall { fill: var(--dg-wall); } .dg-gap { fill: #fff; stroke: var(--dg-wall); stroke-width: .5; } .dg-wall, .dg-gap, .dg-lab { pointer-events: none; }
-.dg-lab { font: 11px system-ui, sans-serif; fill: var(--dg-ink); } .dg-lab.dg-on { fill: var(--dg-on-accent); font-weight: 600; }
-.dg-cut { stroke: var(--dg-warm); stroke-width: 2.4; } .dg-cutend { stroke: var(--dg-warm); stroke-width: 2; fill: none; } .dg-stem { stroke: var(--dg-warm); stroke-width: 1.2; }
+.dg-lab { font: 11px system-ui, sans-serif; fill: var(--dg-ink); paint-order: stroke; stroke: var(--dg-room); stroke-width: 3px; stroke-linejoin: round; } .dg-lab.dg-on { stroke: var(--dg-accent); } .dg-lab.dg-on { fill: var(--dg-on-accent); font-weight: 600; }
+.dg-cut { stroke: var(--dg-warm); stroke-width: 2.4; } .dg-cutend { stroke: var(--dg-warm); stroke-width: 2; fill: none; }
+.dg-strip { display: flex; align-items: center; gap: 6px; } .dg-strip > button { flex: none; padding: 0; width: 44px; } .dg-stripmid { flex: 1; min-width: 0; text-align: center; } .dg-read { font-size: 12px; font-weight: 600; }
 .dg-knob { fill: var(--dg-warm); stroke: #fff; stroke-width: 2; } .dg-grip { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; } .dg-cut, .dg-knob { cursor: move; }
 .dg-at { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; font-size: 13px; color: var(--dg-muted); } .dg-at output { color: var(--dg-ink); font-weight: 600; }
 .dg-at input { flex-basis: 100%; accent-color: var(--dg-accent); }
@@ -116,7 +117,7 @@
 .dg-files { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .dg .dg-files button { padding: 0; background: var(--dg-accent); color: var(--dg-on-accent); font-weight: 600; }
 
 /* ---- messages, share, help */
-.dg-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 5; max-width: min(420px, calc(100% - 24px)); padding: 9px 16px; border-radius: 18px; background: rgba(31, 42, 46, .94); color: #fff; text-align: center; pointer-events: none; }
+.dg-toast { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 7; width: max-content; max-width: min(420px, calc(100% - 24px)); padding: 9px 16px; border-radius: 18px; background: rgba(31, 42, 46, .94); color: #fff; text-align: center; pointer-events: none; }
 .dg-pop { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 14px; background: rgba(31, 42, 46, .35); }
 .dg-card { width: min(430px, 100%); max-height: 100%; overflow-y: auto; background: var(--dg-surface); border-radius: var(--dg-radius); padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 40px rgba(0, 0, 0, .25); }
 .dg-cardtop { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
@@ -128,12 +129,13 @@
 .dg[data-size="narrow"] .dg-top { padding: 3px 6px; padding-top: max(3px, env(safe-area-inset-top)); }
 .dg[data-size="narrow"] .dg-redo { display: none; }
 .dg[data-size="narrow"] .dg-head { padding: 6px 12px 2px; }
-.dg[data-size="narrow"] .dg-title { font-size: 16px; } .dg[data-size="narrow"] .dg-title, .dg[data-size="narrow"] .dg-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg[data-size="narrow"] .dg-title { font-size: 16px; } .dg-sub b { color: var(--dg-warm); }
 .dg[data-size="narrow"] .dg-legend { padding: 0 12px; font-size: 11.5px; } .dg[data-size="narrow"] .dg-legend:not(:has([open])) { flex-wrap: nowrap; } .dg[data-size="narrow"] .dg-keys { gap: 0 12px; padding: 7px 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .dg[data-size="narrow"] .dg-keys:has(> :nth-child(4)) { flex-wrap: wrap; padding: 4px 0; }   /* overhead, new, to be removed: a second row, never cut off */
 .dg-top > .dg-name:first-child { padding-left: 8px; }
 .dg-bar .dg-why { display: none; }   /* a greyed button says why when it is tapped */
-.dg[data-size="narrow"] .dg-legend summary { min-height: 30px; padding: 6px 0; }
+.dg[data-size="narrow"] .dg-legend summary { min-height: 44px; min-width: 60px; padding: 13px 0; } .dg[data-size="narrow"] .dg-keys { min-height: 44px; align-items: center; }
+.dg-card summary { cursor: pointer; min-height: 44px; padding: 11px 0; color: var(--dg-accent); font-weight: 600; }
 .dg[data-size="narrow"] .dg-zoom button { width: 44px; min-height: 44px; }
 .dg[data-size="narrow"] .dg-zoom button:not(:last-child), .dg[data-size="narrow"]:not([data-zoomed]) .dg-zoom { display: none; }   /* fingers pinch; Fit gets you back */
 .dg-bar, .dg-sheet { flex: none; background: var(--dg-surface); border-top: 1px solid var(--dg-line); padding: 8px 10px max(8px, env(safe-area-inset-bottom)); }
@@ -141,7 +143,7 @@
 .dg-bar .dg-seg { flex-wrap: nowrap; background: var(--dg-soft); border-radius: 999px; gap: 0; } .dg-bar .dg-seg button { flex: 1 1 0; padding: 0 4px; white-space: nowrap; }
 .dg-bar .dg-seg button:not([aria-pressed="true"]) { background: none; }
 .dg-bar .dg-sub2 { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; } .dg-bar .dg-sub2 button { flex: none; white-space: nowrap; }
-.dg-bar .dg-mapbox { height: 116px; } .dg-bar .dg-pick { cursor: move; }
+.dg-bar .dg-mapbox { height: 84px; } .dg-bar .dg-read { display: block; line-height: 16px; } .dg-bar .dg-pick { cursor: move; }
 .dg-row { display: flex; gap: 8px; margin-top: 8px; } .dg-row button { flex: 1; }
 .dg-sheet { height: 50%; display: flex; flex-direction: column; padding-bottom: 0; }
 .dg-tabs { flex: none; display: flex; gap: 6px; } .dg-tabs [role=tab] { flex: 1; } .dg-tabs [aria-selected="true"] { background: var(--dg-accent); color: var(--dg-on-accent); font-weight: 600; } .dg .dg-done { background: none; color: var(--dg-accent); font-weight: 600; }
@@ -152,9 +154,10 @@
 .dg[data-size="narrow"] input[type=text], .dg[data-size="narrow"] select { font-size: 16px; }   /* smaller, and iOS zooms the page to it */
 .dg[data-size="narrow"] .dg-tool { left: 0; right: 0; bottom: 0; transform: none; border-radius: 0; box-shadow: none; border-top: 1px solid var(--dg-line); padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 14px; z-index: 2; }
 .dg[data-size="narrow"] .dg-tool span { flex: 1; white-space: normal; line-height: 1.2; }
+.dg-axis { flex-wrap: nowrap; } .dg[data-size="narrow"] .dg-tool:has(.dg-axis) { flex-wrap: wrap; } .dg[data-size="narrow"] .dg-tool:has(.dg-axis) span { flex: 1 1 40%; } .dg[data-size="narrow"] .dg-axis { order: 1; flex: 1 1 100%; }
 /* a phone on its side: the same, beside the drawing instead of under it */
 .dg[data-short] .dg-main { flex-direction: row; }
 .dg[data-short] .dg-bar, .dg[data-short] .dg-sheet { width: 330px; height: auto; overflow-y: auto; border-top: 0; border-left: 1px solid var(--dg-line); }
-.dg[data-short] .dg-bar .dg-mapbox { height: 110px; }
+.dg[data-short] .dg-bar .dg-mapbox { height: 80px; }
 .dg[data-short] .dg-tool { left: auto; width: 330px; min-height: 0 !important; }
 @media (prefers-reduced-motion: no-preference) { .dg-host { transition: opacity .15s; } }

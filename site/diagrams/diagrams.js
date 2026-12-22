@@ -26,7 +26,7 @@ import {completeView, moveCut, turnCut} from './project.js';
 import {createDrawer} from './worker.js';
 import {feet, areaText, layoutDims, fitDims, snapPoints, snapTo, makeDim, moveDim, resnap, dimLines} from './dims.js';
 import {toSVG, legend} from './svg.js';
-import {exportSVG, exportPNG, exportPDF, exportDXF, fileName, pagePlan} from './export.js';
+import {SHEETS, exportSVG, exportPNG, exportPDF, exportDXF, fileName, pagePlan} from './export.js';
 import {encodeState, decodeState, freshState, tidyView, layersOn, homeStorey, isOutside} from './state.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -38,6 +38,10 @@ const SHORT = {poche: 'Cut', measured: 'Measured', estimated: 'Estimated ±'};  
 const KEYS = [['1 – 9', 'Floors'], ['P', 'Floor plan'], ['C', 'Ceiling plan'], ['X', 'Section'], ['L', 'Next wall of the room'], ['O', 'Outside, next side'],
   ['F', 'Flip the section'], ['Arrows', 'Move the cut 1" (Shift: 12"), or move the drawing'], ['D', 'Add a dimension: arrows go from corner to corner, Enter sets'],
   ['Delete', 'Remove the chosen dimension'], ['Z', 'Undo (Shift: redo)'], ['+  −  0', 'Zoom in, out, fit'], ['Esc', 'Let go'], ['?', 'This list']];
+
+const TOUCH = [['Tap a room', 'Draw it on its own'], ['Drag, pinch', 'Move the drawing, zoom it. Fit brings it back'], ['+ Dimension', 'Tap two corners, then drag the line where you want it. Hold and slide for a magnifier'],
+  ['Tap a dimension', 'Move or remove one of yours'], ['Profile', 'A section, a wall or a side. Drag the orange handle to move the cut, or press \u22121" and +1"'], ['Rooms, layers, save', 'Add rooms, turn things on and off, paper and scale'], ['Share', 'A link, or a PDF, PNG, SVG or DXF']];
+const FILES = ['pdf', 'png', 'svg', 'dxf'];
 
 // ---------------------------------------------------------------- small DOM helpers
 function h(tag, attrs, ...kids) {
@@ -101,10 +105,11 @@ export function mountDiagrams(o) {
   const mid = h('div', {class: 'dg-mid'}, h('div', {class: 'dg-head'}, h('div', {class: 'dg-titles'}, titleEl, subEl), wholeBtn, north), stage, legendEl, toolbar);
 
   const seg1 = h('div', {class: 'dg-seg dg-seg-big', role: 'group', 'aria-label': 'Which way to look'}), seg2 = h('div', {class: 'dg-seg', role: 'group', 'aria-label': 'Kind of drawing'});
-  const why = h('p', {class: 'dg-why'}), sub = h('div', {class: 'dg-sub2'}), strip = h('div', {class: 'dg-strip'});
+  const why = h('p', {class: 'dg-why'}), sub = h('div', {class: 'dg-sub2'}), readout = h('span', {class: 'dg-read'}), stripMid = h('div', {class: 'dg-stripmid'}, readout);
+  const strip = h('div', {class: 'dg-strip', role: 'group', 'aria-label': 'Where the cut is'}, btn('\u22121"', () => step(-1), {'aria-label': 'Move the cut back 1 inch'}), stripMid, btn('+1"', () => step(1), {'aria-label': 'Move the cut on 1 inch'}));
   const views = h('div', {class: 'dg-views'}, seg1, seg2, why, strip, sub);
   const addBtn = btn('+ Dimension', () => startTool(), {class: 'dg-warm dg-add'});
-  const openBtn = btn('Rooms & layers', () => openSheet(tab ? null : 'pick'), {class: 'dg-open', 'aria-expanded': 'false'});
+  const openBtn = btn('Rooms, layers, save', () => openSheet(tab ? null : 'pick'), {class: 'dg-open', 'aria-expanded': 'false'});
   const bar = h('div', {class: 'dg-bar'});
 
   const floors = h('div', {class: 'dg-seg dg-floors', role: 'group', 'aria-label': 'Floor'});
@@ -132,6 +137,7 @@ export function mountDiagrams(o) {
     live.textContent = ''; live.textContent = text;
     if (quiet) return;
     if (say) return say(text);
+    const a = root.getBoundingClientRect(), b = stage.getBoundingClientRect(); toast.style.bottom = `${Math.max(8, a.bottom - b.bottom + (wide && !toolbar.hidden ? 64 : 10))}px`;   // the foot of the drawing: clear of its title and of the buttons
     toast.textContent = text; toast.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { toast.hidden = true; }, 3200);
   }
   function blank(text, ...actions) { note.replaceChildren(h('p', {}, text), ...actions); note.hidden = false; }
@@ -255,7 +261,25 @@ export function mountDiagrams(o) {
     // right or up on the little plan, whichever way the line runs
     const k = (du * n[0] + dv * n[1] || (du + dv) * Math.sign(n[0] + n[1] || 1)) > 0 ? 1 : -1, d = k * (big ? 12 : 1);
     go(moveCut(model, S.view, [m[0] + n[0] * d, m[1] + n[1] * d]));
-    tell(`Cut moved ${big ? '12"' : '1"'}`, {quiet: true});
+    tell(`Cut moved ${big ? '12"' : '1"'}: ${whereCut()?.text || ''}`, {quiet: true});
+  }
+
+  // The same inch by button: + goes further from the side the readout names.
+  function step(k) {
+    const w = whereCut(); if (!w) return;
+    const [a, b] = S.view.cut, m = [(a[0] + b[0]) / 2 + w.n[0] * k, (a[1] + b[1]) / 2 + w.n[1] * k];
+    go(moveCut(model, S.view, m)); tell(whereCut()?.text || '', {quiet: true});
+  }
+  // How far the cut is from the outside of the house, and from which side: {n: the way it is counted, text}
+  function whereCut() {
+    if (S.view.kind !== 'section' || !S.view.cut) return null;
+    const [a, b] = S.view.cut, L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+    const to = d => model.sides.find(x => x.look[0] * d[0] + x.look[1] * d[1] > 0.9), flat = Math.abs(n[0]) > Math.abs(n[1]) ? 0 : 1; if (n[flat] < 0) n = n.map(v => -v);
+    const near = {v: Infinity, basis: 'estimated'}, side = to(n), put = (p, basis) => { const v = p[0] * n[0] + p[1] * n[1]; if (v < near.v - 0.01) Object.assign(near, {v, basis}); };
+    for (const w of model.walls) if (alive(w)) for (const p of w.poly || wallQuad(w)) put(p, w.face || w.basis);
+    if (near.v === Infinity) for (const [i, j] of [[0, 1], [2, 1], [2, 3], [0, 3]]) put([model.bounds[i], model.bounds[j]], 'estimated');
+    const d = a[0] * n[0] + a[1] * n[1] - near.v, name = side ? /side$/i.test(side.name) ? side.name.toLowerCase() : `${side.name.toLowerCase()} side` : 'near side';
+    return {n, text: `${feet(Math.abs(d), {sign: isEstimate(near.basis) ? '\u00b1' : ''})} ${d < 0 ? 'outside' : 'from'} the ${name}`};
   }
 
   // ---------------------------------------------------------------- drawing
@@ -314,6 +338,8 @@ export function mountDiagrams(o) {
     if (!live2) {
       if (!drawing.prims.some(p => on.has(p.layer))) blank(drawing.prims.length ? 'Every layer in this view is off.' : 'The data has nothing to draw here.', btn('Reset layers', () => commit({layers: {}}), {class: 'dg-primary'}));
       titleEl.textContent = S.title || drawing.title; subEl.textContent = drawing.subtitle || '';
+      if (S.view.rooms.length && !kept.picked) keep({picked: true});
+      if (!wide && !kept.picked && S.view.kind === 'plan' && model.rooms.length) subEl.replaceChildren(h('b', {}, 'Tap a room'), ` to draw it on its own. ${drawing.subtitle || ''}`);
       host.setAttribute('aria-label', sentence());
       footer(on); counts(on); scaleNote();
       const key = `${drawing.key} ${loose}`;
@@ -361,7 +387,7 @@ export function mountDiagrams(o) {
   }
 
   // ---------------------------------------------------------------- what is drawn over the drawing: crosshair, chosen dimension
-  function oneDim(my) { return layoutDims({...drawing, chains: []}, {layers: new Set(['dims-mine', 'estimated']), pxPerIn: cam.px, mine: [my]}).dims[0]; }
+  function oneDim(my) { return layoutDims(drawing, {layers: new Set(['dims-mine', 'estimated']), pxPerIn: cam.px, mine: [my]}).dims[0]; }
   function putDim(d, cls) {
     if (!d) return;
     const g = s('g', {class: cls}), {lines, ticks, text} = dimLines(d, cam.px);
@@ -418,7 +444,12 @@ export function mountDiagrams(o) {
   // Only what the link can carry, at the link's precision, so a reload draws the same thing.
   const n4 = v => Math.round(v * 1e4) / 1e4 || 0;
   const plain = d => ({a: d.a.map(n4), b: d.b.map(n4), off: n4(d.off), axis: d.axis});
-  function placeAt(page) { tool.my = plain(moveDim(tool.my, page)); overlay(); }
+  function placeAt(page) { const d = moveDim(tool.my, page); if (tool.kept && d.axis !== tool.my.axis) return; tool.my = plain(d); overlay(); }
+  // Across, up or straight from end to end: said outright, it stays that way wherever the line is dragged.
+  function setAxis(axis) {
+    const {a, b} = tool.my; tool.my = plain(makeDim(a, b, {axis, off: 26 / cam.px})); tool.kept = true; tool.follow = false; toolbarNow(); overlay(); tell(oneDim(tool.my)?.text || '', {quiet: true});
+  }
+  const slanted = ({a, b}) => Math.abs(a[0] - b[0]) > 1 / 16 && Math.abs(a[1] - b[1]) > 1 / 16;
   // Write down where the line was put. A new one was already one step in the undo list when its second end was set.
   function keepPlace() {
     if (tool?.step !== 'place') return;
@@ -437,9 +468,10 @@ export function mountDiagrams(o) {
   function removeChosen() { const i = tool?.step === 'place' ? tool.index : chosen; if (i == null) return; tool = null; root.classList.remove('dg-measuring'); chosen = null; setMine(mine().filter((_, k) => k !== i)); toolbarNow(); tell('Dimension removed. Undo brings it back'); }
   function toolbarNow() {
     const items = !tool && chosen != null ? [h('span', {}, laid?.dims.find(d => d.mine === chosen)?.text || 'Dimension'), btn('Move', moveChosen), btn('Remove', removeChosen), btn('Done', () => { chosen = null; toolbarNow(); overlay(); }, {class: 'dg-primary'})]
-      : !tool ? [] : tool.step === 'place' ? [h('span', {}, 'Drag it where you want it', wide ? '' : h('small', {}, 'Anywhere on the drawing')), btn('Remove', removeChosen), btn('Done', donePlacing, {class: 'dg-primary'})]
+      : !tool ? [] : tool.step === 'place' ? [h('span', {}, 'Drag it where you want it', wide ? '' : h('small', {}, 'Anywhere on the drawing')),
+          slanted(tool.my) ? h('div', {class: 'dg-seg dg-axis', role: 'group', 'aria-label': 'Which way it measures'}, ...[['h', 'Across'], ['v', 'Up'], ['free', 'Straight']].map(([x, t]) => btn(t, () => setAxis(x), {'aria-pressed': String(tool.my.axis === x)}))) : null, btn('Remove', removeChosen), btn('Done', donePlacing, {class: 'dg-primary'})]
       : [h('span', {}, tool.step === 'a' ? 'Tap the first end' : 'Tap the second end', wide ? '' : h('small', {}, 'Or hold and slide for the magnifier, then Set')), btn('Cancel', cancelTool), btn('Set', setEnd, {class: 'dg-primary'})];
-    toolbar.replaceChildren(...items); toolbar.hidden = !items.length; toolbar.style.minHeight = wide || !bar.offsetHeight ? '' : `${bar.offsetHeight}px`; root.classList.toggle('dg-tooling', !!items.length); addBtn.setAttribute('aria-pressed', String(!!tool));
+    toolbar.replaceChildren(...items.filter(Boolean)); toolbar.hidden = !items.length; toolbar.style.minHeight = wide || !bar.offsetHeight ? '' : `${bar.offsetHeight}px`; root.classList.toggle('dg-tooling', !!items.length); addBtn.setAttribute('aria-pressed', String(!!tool));
   }
   // The next snap point in a direction: near, and not far off to the side.
   function hop(du, dv) {
@@ -487,7 +519,7 @@ export function mountDiagrams(o) {
     if (!grab?.from) return;
     if (!grab.far && Math.hypot(p[0] - grab.from[0], p[1] - grab.from[1]) < (grab.touch ? 8 : 4)) return;
     grab.far = true;
-    if (tool?.step === 'place') return placeAt([grab.line[0] + (p[0] - grab.from[0]) / cam.px, grab.line[1] - (p[1] - grab.from[1]) / cam.px]);
+    if (tool?.step === 'place') { const was = tool.my.axis; placeAt([grab.line[0] + (p[0] - grab.from[0]) / cam.px, grab.line[1] - (p[1] - grab.from[1]) / cam.px]); if (tool.my.axis !== was) toolbarNow(); return; }
     if (tool && grab.touch) { tool.at = near([p[0], p[1] - LIFT], 18); tool.lift = true; return overlay(); }
     cam = {...cam, cu: cam.cu - (p[0] - grab.last[0]) / cam.px, cv: cam.cv + (p[1] - grab.last[1]) / cam.px}; grab.last = p; moved();
   });
@@ -523,29 +555,33 @@ export function mountDiagrams(o) {
   const inStrip = () => !wide && !tab;
   function map() {
     if (!model || !S) return;
-    const st = model.storeys.find(x => x.id === curStorey()), cz = st.z + (st.cut ?? 48), W = mapBox.clientWidth, H = mapBox.clientHeight, sec = S.view.kind === 'section', isStrip = inStrip();
+    const st = model.storeys.find(x => x.id === curStorey()), cz = st.z + (st.cut ?? 48), W = mapBox.clientWidth, H = mapBox.clientHeight, sec = S.view.kind === 'section' && S.view.cut, isStrip = inStrip();
     if (W < 20 || H < 20) return;
     const rs = model.rooms.filter(r => r.storey === st.id && alive(r) && r.poly), ws = (model.walls || []).filter(w => alive(w) && w.z[0] < cz && w.z[1] > cz);
     const pts = [...rs.flatMap(r => r.poly), ...ws.flatMap(w => w.line)]; if (!pts.length) pts.push(model.bounds.slice(0, 2), model.bounds.slice(2));
-    const turn0 = model.frame.turn, pad = isStrip ? 16 : 22;
-    const fit = turn => { const b = boxOf(pts.map(p => rot(p, turn))), k = Math.min((W - 2 * pad) / (b[2] - b[0] || 1), (H - 2 * pad) / (b[3] - b[1] || 1)); return {k, turn, ox: W / 2 - (b[0] + b[2]) / 2 * k, oy: H / 2 + (b[1] + b[3]) / 2 * k}; };
+    const turn0 = model.frame.turn, pad = isStrip ? 11 : 22, R = isStrip ? 9 : 10, room4 = 2 * R + 6;      // room4: the handle sits past the end of the line, off the house and its names
+    const fit = turn => {
+      const b = boxOf(pts.map(p => rot(p, turn))), q = sec && rot([sec[1][0] - sec[0][0], sec[1][1] - sec[0][1]], turn), lies = q && Math.abs(q[0]) > Math.abs(q[1]), r = pad + (q && lies ? room4 : 0), f = pad + (q && !lies ? room4 : 0);
+      const k = Math.min((W - pad - r) / (b[2] - b[0] || 1), (H - pad - f) / (b[3] - b[1] || 1)); return {k, turn, ox: (pad + W - r) / 2 - (b[0] + b[2]) / 2 * k, oy: (pad + H - f) / 2 + (b[1] + b[3]) / 2 * k};
+    };
     pm = fit(turn0); if (isStrip) { const q = fit(turn0 - 90); if (q.k > pm.k * 1.3) pm = q; }   // a long house lies down to fill the strip
     const d = poly => 'M' + poly.map(p => toMap(p).map(v => v.toFixed(1))).join('L') + 'Z', picked = curRooms();
     pmap.setAttribute('viewBox', `0 0 ${W} ${H}`); pmap.replaceChildren();
     for (const r of rs) pmap.append(s('path', {class: `dg-room${picked.includes(r.id) ? ' dg-on' : ''}${r.outdoor ? ' dg-out' : ''}`, 'data-room': r.id, d: d(r.poly) + (r.holes || []).map(d).join('')}));
     for (const w of ws) pmap.append(s('path', {class: 'dg-wall', d: d(w.poly || wallQuad(w))}));
     for (const x of model.openings || []) { const w = ws.find(q => q.id === x.wall); if (w && alive(x) && x.z[0] < cz && x.z[1] > cz) pmap.append(s('path', {class: 'dg-gap', d: d(wallQuad(w, x.u[0], x.u[1], w.t + 1))})); }
-    for (const r of rs) { const b = boxOf(r.poly.map(toMap)), t = r.label || r.name, c = toMap(centre(r.poly)); if (b[2] - b[0] > t.length * 6.2 + 4 && b[3] - b[1] > 14) pmap.append(s('text', {class: `dg-lab${picked.includes(r.id) ? ' dg-on' : ''}`, x: c[0], y: c[1] + 4, 'text-anchor': 'middle'}, t)); }
-    pmap.classList.toggle('dg-cutting', sec);
-    if (!sec || !S.view.cut) return;
-    const [a, b] = S.view.cut.map(toMap), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, e = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], lim = [Infinity, -Infinity];
+    const names = () => { for (const r of rs) { const b = boxOf(r.poly.map(toMap)), t = r.label || r.name, c = toMap(centre(r.poly)); if (b[2] - b[0] > t.length * 6.2 + 4 && b[3] - b[1] > 14) pmap.append(s('text', {class: `dg-lab${picked.includes(r.id) ? ' dg-on' : ''}`, x: c[0], y: c[1] + 4, 'text-anchor': 'middle'}, t)); } };
+    pmap.classList.toggle('dg-cutting', !!sec);
+    if (!sec) { pm.line = null; return names(); }
+    const [a, b] = sec.map(toMap), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, e = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], lim = [Infinity, -Infinity];
     // keep the line on the map, whatever length the cut has
     let t0 = 0, t1 = L; for (const i of [0, 1]) { const max = [W, H][i] - 5; if (Math.abs(e[i]) > 1e-6) { const q = [(5 - a[i]) / e[i], (max - a[i]) / e[i]].sort((x, y) => x - y); t0 = Math.max(t0, q[0]); t1 = Math.min(t1, q[1]); } }
     const P = [a[0] + e[0] * t0, a[1] + e[1] * t0], Q = [a[0] + e[0] * t1, a[1] + e[1] * t1], n = S.view.look === 'left' ? [e[1], -e[0]] : [-e[1], e[0]];
-    const m = [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2], g = isStrip ? 34 : 24, sgn = [m[0] + n[0] * g, m[1] + n[1] * g].every((v, i) => v > 16 && v < [W, H][i] - 16) ? 1 : -1, knob = [m[0] + n[0] * g * sgn, m[1] + n[1] * g * sgn];
+    const s0 = (Math.abs(e[0]) > Math.abs(e[1]) ? e[0] : e[1]) > 0 ? 1 : -1, end = s0 > 0 ? Q : P, far = Math.max(...pts.map(p => { const q = toMap(p); return ((q[0] - a[0]) * e[0] + (q[1] - a[1]) * e[1]) * s0; })) + R + 9;
+    const knob = [0, 1].map(i => clamp(a[i] + e[i] * s0 * Math.min(far, ((end[0] - a[0]) * e[0] + (end[1] - a[1]) * e[1]) * s0), R + 2, [W, H][i] - R - 2));
     const arrow = p => `M${p}L${[p[0] + n[0] * 11, p[1] + n[1] * 11]}M${[p[0] + n[0] * 11 - e[0] * 4 - n[0] * 5, p[1] + n[1] * 11 - e[1] * 4 - n[1] * 5]}L${[p[0] + n[0] * 11, p[1] + n[1] * 11]}L${[p[0] + n[0] * 11 + e[0] * 4 - n[0] * 5, p[1] + n[1] * 11 + e[1] * 4 - n[1] * 5]}`;
-    pmap.append(s('path', {class: 'dg-cut', d: `M${P}L${Q}`}), s('path', {class: 'dg-cutend', d: arrow(P) + arrow(Q)}), s('path', {class: 'dg-stem', d: `M${m}L${knob}`}), s('circle', {class: 'dg-knob', cx: knob[0], cy: knob[1], r: isStrip ? 15 : 9}), s('path', {class: 'dg-grip', d: `M${knob[0] - n[0] * 5 - e[0] * 3},${knob[1] - n[1] * 5 - e[1] * 3}l${n[0] * 10},${n[1] * 10}M${knob[0] - n[0] * 5 + e[0] * 3},${knob[1] - n[1] * 5 + e[1] * 3}l${n[0] * 10},${n[1] * 10}`}));
-    pm.line = [P, Q]; pm.knob = knob;
+    pmap.append(s('path', {class: 'dg-cut', d: `M${P}L${Q}`}), s('path', {class: 'dg-cutend', d: arrow(s0 > 0 ? P : Q) + arrow([knob[0] + n[0] * (R - 1), knob[1] + n[1] * (R - 1)])}), s('circle', {class: 'dg-knob', cx: knob[0], cy: knob[1], r: R}), s('path', {class: 'dg-grip', d: `M${knob[0] - n[0] * 5 - e[0] * 3},${knob[1] - n[1] * 5 - e[1] * 3}l${n[0] * 10},${n[1] * 10}M${knob[0] - n[0] * 5 + e[0] * 3},${knob[1] - n[1] * 5 + e[1] * 3}l${n[0] * 10},${n[1] * 10}`}));
+    names(); pm.line = [P, Q]; pm.knob = knob; readout.textContent = whereCut()?.text || '';
   }
   let pull = null;
   pmap.addEventListener('pointerdown', e => {
@@ -619,7 +655,7 @@ export function mountDiagrams(o) {
   }
   // One little plan, wherever it is needed: the left column, the sheet, or the strip under a section on a phone.
   function place() {
-    const slot = inStrip() ? strip : pickPane.querySelector('.dg-pickrow'); strip.hidden = !(inStrip() && S?.view.kind === 'section');
+    const slot = inStrip() ? stripMid : pickPane.querySelector('.dg-pickrow'); strip.hidden = !((wide || inStrip()) && S?.view.kind === 'section');
     if (mapBox.parentNode !== slot) slot.prepend(mapBox);
   }
 
@@ -669,20 +705,21 @@ export function mountDiagrams(o) {
       };
       F.more = h('details', {class: 'dg-more', open: !wide}, h('summary', {}, 'Paper, scale and title'), h('div', {class: 'dg-two'}, F.paper, F.way), F.scale, F.title, F.by);
       savePane.replaceChildren(h('fieldset', {}, h('legend', {}, 'Save this drawing'),
-        h('div', {class: 'dg-files'}, ...['pdf', 'png', 'svg', 'dxf'].map(x => btn(x.toUpperCase(), () => save(x), {'data-save': x, 'aria-label': `Download ${x.toUpperCase()}`}))), F.set,
+        fileButtons(), F.set,
         F.note, F.more, h('p', {class: 'dg-hint dg-fine'}, 'PDF prints to scale. DXF is in real inches for CAD. ' + DISCLAIMER)));
     }
     if (document.activeElement !== F.title) F.title.value = S.title;
     F.paper.value = S.paper; F.way.value = S.portrait == null ? 'a' : S.portrait ? 'p' : 'l'; F.scale.value = S.scale; F.set.hidden = S.view.rooms.length !== 1 || !caps().wall.ok;
   }
+  const fileButtons = () => h('div', {class: 'dg-files'}, ...FILES.map(x => btn(x.toUpperCase(), () => save(x), {'data-save': x, 'aria-label': `Download ${x.toUpperCase()}`})));
   let noteT = 0;
   function scaleNote() {
-    if (!F || !drawing) return;
+    if (!F || !drawing || !(wide || tab === 'save')) return;
     clearTimeout(noteT);   // laying a sheet out takes a moment on a big drawing, so not while anything moves
     noteT = setTimeout(() => {
       if (gone || !drawing) return;
       const p = pagePlan(drawing, paperwork()), n = p.cols * p.rows, way = S.portrait == null ? p.portrait ? ', portrait' : ', landscape' : '';
-      F.note.textContent = p.fits ? `Prints at ${p.scale.name}${way}` : S.scale === 'fit' ? 'Too big for this paper at any listed scale: pick a bigger sheet' : `At ${p.scale.name} the PDF takes ${n} sheets, with 1/2" to overlap`;
+      F.note.textContent = p.fits ? `Prints at ${p.scale.name}${way}` : S.scale === 'fit' ? 'Too big for this paper at any listed scale: pick a bigger sheet' : n > SHEETS ? `At ${p.scale.name} it would take ${n.toLocaleString('en-US')} sheets, and ${SHEETS} is the most: pick a smaller scale or bigger paper` : `At ${p.scale.name} the PDF takes ${n} sheets, with 1/2" to overlap`;
     }, 160);
   }
   const paperwork = (st = S) => ({layers: layersOn(st), mine: st === S ? mineNow().dims : [], paper: S.paper, portrait: S.portrait, scale: S.scale, title: st === S ? S.title : '', by: kept.by || '', date: new Date().toLocaleDateString('en-CA'), url: link(), model});
@@ -716,7 +753,7 @@ export function mountDiagrams(o) {
   }
   let backTo = null;
   function popup(name, ...kids) {
-    backTo = document.activeElement; pop.setAttribute('aria-label', name);
+    toast.hidden = true; backTo = document.activeElement; pop.setAttribute('aria-label', name);
     pop.replaceChildren(h('div', {class: 'dg-card'}, h('div', {class: 'dg-cardtop'}, h('b', {}, name), btn('Close', closePop, {class: 'dg-quiet'})), ...kids)); pop.hidden = false;
     pop.querySelector('button, input').focus();
   }
@@ -724,13 +761,14 @@ export function mountDiagrams(o) {
   pop.addEventListener('pointerdown', e => { if (e.target === pop) closePop(); });
   function share() {
     if (!S) return;
-    const url = link(); if (!url) return tell('There is no page to link to from here');
+    const url = link(), files = [h('b', {}, 'Or a file'), fileButtons()];
+    if (!url) return popup('Share this drawing', h('p', {class: 'dg-hint'}, 'There is no page to link to from here, so send a file.'), fileButtons());
     const f = h('input', {type: 'text', readonly: true, value: url, 'aria-label': 'Link to this drawing', onfocus: () => f.select()});
     const copy = async () => { try { await navigator.clipboard.writeText(url); tell('Link copied'); } catch { f.focus(); f.select(); tell('Copy the link in the box'); } };
     popup('Share this drawing', h('p', {class: 'dg-hint'}, 'The link holds the view, the layers and your dimensions. It opens for whoever can already open this page.'), f,
-      h('div', {class: 'dg-two'}, btn('Copy link', copy, {class: 'dg-primary'}), navigator.share ? btn('Send…', () => navigator.share({title: `${model.title}: ${drawing?.title || ''}`, url}).catch(() => {})) : null));
+      h('div', {class: 'dg-two'}, btn('Copy link', copy, {class: 'dg-primary'}), navigator.share ? btn('Send…', () => navigator.share({title: `${model.title}: ${drawing?.title || ''}`, url}).catch(() => {})) : null), ...files);
   }
-  function help(on) { if (!on || !pop.hidden) return closePop(); popup('Keys and help', h('dl', {class: 'dg-keys-list'}, ...KEYS.flatMap(([k, t]) => [h('dt', {}, k), h('dd', {}, t)])), h('p', {class: 'dg-hint'}, 'Solid lines are measured or written down. Dashed lines and numbers with ± are estimates. ' + DISCLAIMER)); }
+  function help(on) { if (!on || !pop.hidden) return closePop(); const list = l => h('dl', {class: 'dg-keys-list'}, ...l.flatMap(([k, t]) => [h('dt', {}, k), h('dd', {}, t)])); popup(wide ? 'Keys and help' : 'Help', ...(wide ? [list(KEYS)] : [list(TOUCH), h('details', {}, h('summary', {}, 'With a keyboard'), list(KEYS))]), h('p', {class: 'dg-hint'}, 'Solid lines are measured or written down. Dashed lines and numbers with ± are estimates. ' + DISCLAIMER)); }
 
   // ---------------------------------------------------------------- keys
   root.addEventListener('keydown', () => root.setAttribute('data-keys', ''), true); root.addEventListener('pointerdown', () => root.removeAttribute('data-keys'), true);

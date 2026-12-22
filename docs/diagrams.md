@@ -63,9 +63,9 @@ own source words into a `basis`; `shapes_of()` to turn a closed mesh into prisms
 | --- | --- |
 | `id` | `[A-Za-z0-9_.-]`, unique within its list |
 | `basis` | `measured` (tape, scan, survey), `stated` (a drawing, a maker's sheet, someone's word), `estimated` (off a photo, by eye, by convention), `unknown`. Missing = `unknown` |
-| `basis_of` | `{"ceiling": "estimated"}`: one field is less sure than the rest. Field names as here; an opening's ends are `u`, its sill and head `sill`, `head` |
+| `basis_of` | `{"ceiling": "estimated"}`: one field is less sure than the rest. Storeys: `ceiling`. Rooms: `poly`, `floor`, `ceiling`. Walls: `t`. Openings: `u` (both ends), `sill`, `head`. Stairs: `risers`, `tread`. Any other name is an error, because nothing would read it |
 | `source` | the words your data already has |
-| `tol` | plus or minus, inches, when known |
+| `tol` | plus or minus, inches, when known. The notes say it for measured things: "Good to about 1", however fine the numbers look: Kitchen" |
 | `eras` | the eras it exists in. Missing = all of them |
 
 `unknown` is drawn like `estimated`. Map your own words in the exporter and write the table down:
@@ -181,7 +181,9 @@ The tool never fills a gap with a guess that looks like data. It draws less and 
 | rooms | Plans, sections, sides; the picker picks floors and spots, not rooms; no areas | "Rooms are not in the data" |
 | a ceiling height | Plans; a section stops at the storey above, or 8' up with a dashed line | "Ceiling height not recorded: living" |
 | storey `cut` | 48" above the floor | nothing: the subtitle always gives the cut |
-| opening sill or head (`basis_of`) | Drawn dashed | "±" on the number |
+| opening ends, sill or head (`basis_of`) | Drawn dashed | "±" on the number |
+| a coordinate, or a thickness of 0 or less | Nothing: `checkModel` and `diagram_data.py` refuse the file, by name | "A corner of its outline is missing or not a number" |
+| a room whose walls aren't square to each other | It is drawn, with its area. On a floor it gets no width and depth, which would depend on where the line fell; picked alone, every wall has its length | "Its walls are not square to each other" |
 | openings | Walls without holes | "Openings are not in the data" |
 | items | No furniture or fixture layers offered | the switches aren't shown |
 | solids for the roof and floors | Sections of walls and rooms; no sides | "Sides need roof and wall solids" |
@@ -392,6 +394,7 @@ In the hash, readable, stable. Only differences from the defaults are written.
 | `n` | `Kitchen for the plumber` | their title |
 | `z` | `120,460,200` | zoom: centre and width |
 
+A dimension, cut or zoom more than 100' or so from the house is dropped from a link, and the page says so.
 Coordinates are to 1/16" (at most four decimals). 40 dimensions must stay under 2,000 characters.
 `#v=section&c=126,-132,126,648&d=section/90:...`
 
@@ -415,18 +418,23 @@ is in the bottom third.
 +------------------------------+   |  +----------------------+    |
 | ( Bird's eye | Profile )     |   |  Whole floor     Clear       |
 | Section | Wall | Side        |   +------------------------------+
-| [Rooms & layers]  [+ Dim]    |
+| [+ Dimension] [Rooms, layers, save] |
 +------------------------------+
 ```
 
 - Pinch and drag move the drawing; a tap picks. The page itself never zooms or scrolls sideways.
-- **Profile** opens a strip with a little plan and the cut on it: drag the line with a thumb (its
-  grab bar is 44 px, offset from the line so the thumb doesn't cover it), a Flip button, and
-  "A Front to back", "B Across" from `cuts`. With one room picked, its walls are chips: North,
-  East, South, West.
+- **Profile** opens a strip with a little plan and the cut on it: drag anywhere on the strip with a thumb
+  (the handle is past the end of the line, off the house and its names), −1" and +1" either side, "10'-6"
+  from the west side" under it, a Flip button, and "A Front to back", "B Across" from `cuts`. With one
+  room picked, its walls are chips: North, East, South, West.
+- **A section under 420 px wide** has short level names (`2nd`, `Ceiling`), ceiling heights only down the
+  side, and no room size across a window. What it leaves out is counted in the Notes.
+- **Share** has the link and the four files. Messages come up at the foot of the drawing.
 - **+ Dim**: a crosshair 60 px above the thumb with a round magnifier, the snap named under it
   ("corner of Base cabinets"). Tap to set the first end, tap to set the second, drag to place.
-  A set dimension: tap it for Move, Remove.
+  Between two points that aren't level, Across, Up and Straight say which way it measures.
+  A set dimension: tap it for Move, Remove. It says ± wherever the automatic one would: what counts is
+  how sure each end is *in the direction measured*.
 
 **Desktop** (1280 x 800). Left 280 px: floors, the picker plan, the view buttons, the cut. Middle:
 the drawing. Right 260 px: layers grouped Building, Contents, Dimensions, Labels, with counts;
@@ -459,7 +467,7 @@ Model and projection, `node --test tools/check_diagram_model.mjs`:
 
 Output, `node --test tools/check_diagram_output.mjs`, from the fixtures:
 1. `feet` and `parseFeet` round-trip every 1/16" from 0 to 100'. 11.97" prints 1'-0", never 0'-12".
-2. Every chain's parts add up to its overall. An estimated stop makes the dimension `±`.
+2. Every chain's parts add up to its overall. An estimated stop makes the dimension `±`, and so it does when a person puts the same dimension on by hand.
 3. No two dimension texts overlap, none crosses a wall, at 390 px and 1280 px and on Letter at the chosen scale.
 4. PDF: opens in a real reader, one page each, and a 10' wall at 1/4" is 180 pt. DXF: `ezdxf` audit clean, same wall 120 units.
 5. SVG and PDF of one drawing have the same dimension texts. PNG is 200 dpi at the chosen paper.
@@ -473,7 +481,7 @@ The interface, `node --test tools/check_diagram_state.mjs` and `uv run tools/che
 5. A frame while dragging the cut takes the page under 50 ms of processor time, times four for a phone.
 6. The viewer's button, on foot, opens on that room; the viewer doesn't hear its keys; Close gives the viewer back.
 
-The checks themselves: `uv run tools/test_check_diagrams.py` breaks the page nine ways (a size a foot long, an
+The checks themselves: `uv run tools/test_check_diagrams.py` breaks the page eleven ways (a size a foot long, an
 estimate that looks measured, a link that forgets) and each has to be caught in words. `python3 tools/test_diagrams_sync.py`
 does the same to a copied module and to its data.
 

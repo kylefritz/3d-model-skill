@@ -76,6 +76,12 @@ test('rubbish gives the first plan and says what was dropped', () => {
   for (const s of [null, undefined, 7, {}]) assert.doesNotThrow(() => decodeState(s, model));
 });
 
+test('a link can\u2019t put a dimension, a cut or the view miles from the house', () => {
+  const house = {...model, bounds: [0, 0, 150, 100], z: [-96, 240]}, open = t => decodeState(t, house), far = freshState(house);
+  for (const t of ['#d=plan/main:0,0,9999,9999,0,f&p=letter,1', '#d=plan/main:0,0,100,0,99999,h', '#z=0,99999,100']) { const s = open(t); assert.deepEqual([s.mine, s.zoom], [far.mine, far.zoom], t); assert.ok(s.lost.length, `${t}: says so`); }
+  assert.ok(!open('#v=section&c=0,-9999,0,99999').view.cut?.flat().some(v => Math.abs(v) > 5000)); assert.deepEqual(open('#v=section&c=70,-20,70,120').view.cut, [[70, -20], [70, 120]]);
+  const s = open('#d=plan/main:0,0,150,0,-40,h'); assert.equal(s.mine['plan/main'].length, 1, 'what is on the drawing stays');
+});
 test('a link keeps what is still there when part of the house changed', () => {
   const st = decodeState('r=kitchen,pantry&on=fu&n=Mine', model);
   assert.deepEqual(st.view.rooms, ['kitchen']);

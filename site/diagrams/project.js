@@ -217,16 +217,23 @@ const readable = l => l.prims.map(p => ({id: null, basis: 'unknown', ...p}));
 function finish(S, F, {title, subtitle, bounds, prims, chains = [], levels = [], notes = []}) {
   const ids = new Map(); for (const p of prims) if (p.id != null && p.t !== 'text') ids.set(`${p.layer === 'openings' || p.layer === 'swings' ? 'o' : p.fill === 'room' ? 'r' : ''}/${p.id}`, worst(ids.get(`${p.layer}/${p.id}`) || 'measured', p.basis));
   const counts = {}; for (const b of BASIS) { const n = [...ids.values()].filter(x => x === b).length; if (n) counts[b] = n; }
-  const all = [...notes];
+  const all = [...notes, ...toleranceNotes(S, prims)];
   if (counts.unknown) all.push('How this was measured is not recorded');
   if (!S.m.walls.length) all.push('Wall thickness is not in the data');
   if (!S.m.openings.length && S.m.walls.length) all.push('Openings are not in the data');
   if (!S.m.rooms.length) all.push('Rooms are not in the data');
   // a name stays only while the thing it names is drawn
   const seen = new Set(prims.filter(p => p.t !== 'text' && S.on.has(p.layer)).map(p => p.id)); prims = prims.filter(p => p.t !== 'text' || p.layer !== 'labels' || seen.has(p.id));
-  const origin = F.a.map((a, i) => r3(a * F.w0));
+  const origin = F.a.map((a, i) => r3(a * F.w0)), sure = {};      // openings whose sides, sill or head are less sure than the rest
+  for (const o of S.m.openings) if (o.basis_of && ids.has(`o/${o.id}`)) { const e = openingFrame(S.m, o).e; sure[o.id] = {e: [F.r, F.u].map(a => r3(a[0] * e[0] + a[1] * e[1])), u: basisOf(o, 'u'), sill: basisOf(o, 'sill'), head: basisOf(o, 'head'), mid: r3((o.z[0] + o.z[1]) / 2)}; }
   return {v: 1, view: S.v, key: viewKey(S.v), title, subtitle, bounds: bounds.map(r3), page: {right: F.r.map(r3), up: F.u.map(r3), away: F.a.map(r3), origin},
-    prims, chains: stackTiers(chains.filter(c => tidyStops(c))), levels, notes: [...new Set([...all, ...S.m.notes])], counts, quick: !!S.quick};
+    prims, chains: stackTiers(chains.filter(c => tidyStops(c))), levels, notes: [...new Set([...all, ...S.m.notes])], counts, sure, quick: !!S.quick};
+}
+// How close the measured things in this drawing are good to, where the data says ("tol").
+function toleranceNotes(S, prims) {
+  const seen = new Set(prims.filter(p => p.t !== 'text' && S.on.has(p.layer)).map(p => p.id)), by = new Map();
+  for (const t of [...S.m.rooms, ...S.m.walls, ...S.m.openings, ...S.m.stairs, ...S.m.items]) if (t.tol > 0 && !isEstimate(t.basis) && seen.has(t.id)) { const k = r3(t.tol); by.set(k, [...by.get(k) || [], t.name || t.tag || t.id]); }
+  return [...by].sort((a, b) => b[0] - a[0]).map(([tol, l]) => { const names = [...new Set(l)]; return `Good to about ${inchText(tol)}, however fine the numbers look: ${names.slice(0, 4).join('; ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`; });
 }
 // Chains pushed off the same way never share a row where they would run into each other.
 function stackTiers(chains) {
@@ -268,7 +275,7 @@ function drawPlan(S) {
   const keep = t => t.kind !== 'stair' && mine(t) && !(t.kind === 'opening' && (up || open(t.ref))) && !(one && (t.layer === 'site' || t.layer === 'context' || t.layer === 'roof')) &&
     !(up && (t.layer === 'furniture' || t.layer === 'site' || t.layer === 'context' || t.type === 'slab' || t.type === 'roof'));
 
-  for (const r of rooms) prims.push({t: 'fill', layer: 'structure', id: r.id, basis: r.basis, loops: [r.poly, ...r.holes.map(h => signedArea(h) > 0 ? [...h].reverse() : h)].map(l => l.map(p => P2(page(p)))), fill: 'room', ...changed(S, r)});
+  for (const r of rooms) prims.push({t: 'fill', layer: 'structure', id: r.id, basis: r.basis, loops: [r.poly, ...r.holes.map(h => signedArea(h) > 0 ? [...h].reverse() : h)].map(l => l.map(p => P2(page(p)))), fill: 'room', edges: r.poly.map((_, i) => r.open.includes(i) ? est(r.basis) : r.basis), ...changed(S, r)});
   if (own) { prims.push(...readable(own)); if (own.bounds) bounds = own.bounds; }
   else prims.push(...scene(S, F, {keep, clip, far: up ? roof - cz + 2 : at + BELOW}).prims);
   const base = {title: one ? `${rooms.map(r => r.name).join(', ')}, ${up ? 'ceiling' : 'plan'}` : `${s.name} ${up ? 'ceiling plan' : 'plan'}`, subtitle: up ? 'What is overhead, laid out like the floor plan' : `Cut ${inchText(at)} above the floor, looking down`, bounds, prims, chains, notes: up ? ceilingNote(m, rooms) : []};
@@ -307,22 +314,25 @@ function drawPlan(S) {
   for (const o of openings) if (o.tag) { const f = openingFrame(m, o), u = (o.u[0] + o.u[1]) / 2, k = f.t / 2 + 9, side = outside(page(along(f, u, k + 4))) ? 1 : outside(page(along(f, u, -k - 4))) ? -1 : o.swing?.into === 'left' ? -1 : 1; prims.push(text('tags', o, page(along(f, u, k * side)), o.tag, 'tag', changed(S, o))); }
 
   // ---- what to dimension
-  const edges = rooms.length === 1 && one;
+  const edges = rooms.length === 1 && one, angled = [];
   for (const r of rooms) if (edges) edgeChains(S, r, turn, openings, chains); else {
     const e = roomAxis(m, r), n = [-e[1] || 0, e[0]], ctr = middle([[...r.poly.reduce((a, p) => [Math.min(a[0], p[0] * e[0] + p[1] * e[1]), Math.min(a[1], p[0] * n[0] + p[1] * n[1])], [1e9, 1e9])], [...r.poly.reduce((a, p) => [Math.max(a[0], p[0] * e[0] + p[1] * e[1]), Math.max(a[1], p[0] * n[0] + p[1] * n[1])], [-1e9, -1e9])]]);
     const size = roomSize(m, r.id), no = named.get(r);
     for (const [d, across, half, mid] of [[e, n, size.d / 2, ctr], [n, e, size.w / 2, ctr]]) {
       const base = [e[0] * mid[0] + n[0] * mid[1], e[1] * mid[0] + n[1] * mid[1]];
-      const options = [-0.6, 0.6, -0.4, 0.4, -0.76, 0.76, -0.2, 0.2].flatMap((k, i) => crossings(r, [base[0] + across[0] * half * k, base[1] + across[1] * half * k], d).map(x => {
+      // only from a wall to one it is square to: across a slanted wall the number would depend on where the line is
+      const square = k => { if (k == null) return true; const p = r.poly[k], q = r.poly[(k + 1) % r.poly.length]; return Math.abs((q[0] - p[0]) * d[0] + (q[1] - p[1]) * d[1]) < 0.09 * Math.hypot(q[0] - p[0], q[1] - p[1]); };
+      const options = [-0.6, 0.6, -0.4, 0.4, -0.76, 0.76, -0.2, 0.2].flatMap((k, i) => crossings(r, [base[0] + across[0] * half * k, base[1] + across[1] * half * k], d).filter(x => square(x.e0) && square(x.e1)).map(x => {
         const o = [base[0] + across[0] * half * k, base[1] + across[1] * half * k], a = [o[0] + d[0] * x.t0, o[1] + d[1] * x.t0], b = [o[0] + d[0] * x.t1, o[1] + d[1] * x.t1], hitsName = clipSeg(page(a), page(b), no);
         const m2 = page(middle([a, b])), busy = avoid.some(q => m2[0] > q[0] - 8 && m2[0] < q[2] + 8 && m2[1] > q[1] - 4 && m2[1] < q[3] + 4);
         return {a, b, x, score: (x.t1 - x.t0) - (hitsName ? 1000 : 0) - (busy ? 3 : 0) - i * 0.2};
       }));
-      const w = options.sort((p, q) => q.score - p.score)[0]; if (!w) continue;
+      const w = options.sort((p, q) => q.score - p.score)[0]; if (!w) { if (!angled.includes(r.name)) angled.push(r.name); continue; }
       const side = k => k == null || !r.open.includes(k) ? r.basis : est(r.basis);
       chains.push({layer: 'dims-rooms', dir: turn(d), out: null, tier: 0, stops: [stop(page(w.a), side(w.x.e0), r.id), stop(page(w.b), side(w.x.e1), r.id)]});
     }
   }
+  if (angled.length) base.notes.push(`Its walls are not square to each other, so pick it on its own to see how long each one is: ${angled.join(', ')}`);
   if (!edges) for (const w of m.walls.filter(w => show(w) && show(w) !== 'gone')) {
     const ops = openings.filter(o => o.wall === w.id && show(o) !== 'gone'); if (!ops.length) continue;
     const mid = (ops[0].u[0] + ops[0].u[1]) / 2, k = w.t / 2, out = outside(page(along(w, mid, k + 6))) ? 1 : outside(page(along(w, mid, -k - 6))) ? -1 : 0, face = out ? k * out : k + 8;
@@ -419,7 +429,7 @@ function stairPrims(S, s, cz, page, clip) {
       const e = [(path[n - 1][0] - path[n - 2][0]) / d, (path[n - 1][1] - path[n - 2][1]) / d], q = path[n - 1], h = Math.min(6, w / 2);
       add(path, 'symbol'); add([[q[0] - e[0] * h - e[1] * h / 2, q[1] - e[1] * h + e[0] * h / 2], q, [q[0] - e[0] * h + e[1] * h / 2, q[1] - e[1] * h - e[0] * h / 2]], 'symbol');
       const f = [(path[1][0] - path[0][0]) || 0, (path[1][1] - path[0][1]) || 0], fl = Math.hypot(...f) || 1, a = [path[0][0] - f[0] / fl * 8, path[0][1] - f[1] / fl * 8];
-      if (!clip || inPoly([[clip[0], clip[1]], [clip[2], clip[1]], [clip[2], clip[3]], [clip[0], clip[3]]], ...a)) out.push(text('stairs', st, a, `${up ? 'Up' : 'Down'} ${st.risers}`, 'note', {fit: st.width, ...more}));
+      if (!clip || inPoly([[clip[0], clip[1]], [clip[2], clip[1]], [clip[2], clip[3]], [clip[0], clip[3]]], ...a)) out.push(text('stairs', st, a, `${up ? 'Up' : 'Down'} ${pm(basisOf(st, 'risers'))}${st.risers}`, 'note', {fit: st.width, ...more}));
     }
     if (mine) ups.push(mine);   // the next flight up stands over this one
   }
@@ -458,8 +468,11 @@ function edgeChains(S, r, turn, openings, chains) {
 function outsideChains(loops) {
   const outer = loops.filter(l => signedArea(l.pts) > 0), out = []; if (!outer.length) return out;
   const E = outer.flatMap(({pts, tags}) => pts.map((p, i) => ({a: p, b: pts[(i + 1) % pts.length], t: tags[i] || {basis: 'estimated'}}))), b = boxOf(E.map(e => e.a)), seen = [];
-  // the corners at x along axis k: as sure as the surer of the walls that meet there
-  const sure = (k, x) => E.filter(e => Math.abs(e.a[k] - x) < 0.05 || Math.abs(e.b[k] - x) < 0.05).map(e => e.t.basis).sort((p, q) => BASIS.indexOf(p) - BASIS.indexOf(q))[0] || 'estimated';
+  // the corners at x along axis k: as sure as the wall whose face is there, which is the one that runs across the axis
+  const sure = (k, x) => {
+    const at = E.filter(e => Math.abs(e.a[k] - x) < 0.05 || Math.abs(e.b[k] - x) < 0.05), face = at.filter(e => Math.abs(e.b[k] - e.a[k]) < 0.1 * Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]));
+    return (face.length ? face : at).map(e => e.t.face || e.t.basis).sort((p, q) => BASIS.indexOf(p) - BASIS.indexOf(q))[0] || 'estimated';
+  };
   for (const [k, side, o] of [[0, -1, [0, -1]], [1, 1, [1, 0]], [0, 1, [0, 1]], [1, -1, [-1, 0]]]) {   // k: the axis measured along; side: which side it is seen from
     const j = 1 - k, pt = (x, y) => k ? [y, x] : [x, y], dir = k ? [0, 1] : [1, 0], steps = [];
     const xs = [...new Set(E.map(e => r3(e.a[k])))].sort((p, q) => p - q).filter((x, i, l) => !i || x - l[i - 1] > 0.05);
@@ -490,9 +503,9 @@ function itemChains(i, page) {
 const uprightFrame = (d, w0) => ({r: [d[1], -d[0] || 0, 0], u: [0, 0, 1], a: [d[0], d[1], 0], w0});
 const across = d => p => p[0] * d[1] - p[1] * d[0];
 function levelsOf(m, show, [lo, hi], storeys, ground) {
-  const out = [], add = (z, name, basis) => { if (z >= lo - 0.01 && z <= hi + 0.01 && !out.some(l => Math.abs(l.z - z) < 0.05)) out.push({v: r3(z), name, z: r3(z), basis}); };
+  const out = [], add = (z, name, basis, short = name) => { if (z >= lo - 0.01 && z <= hi + 0.01 && !out.some(l => Math.abs(l.z - z) < 0.05)) out.push({v: r3(z), name, short, z: r3(z), basis}); };
   if (ground) add(ground.z, 'Ground', ground.basis);
-  for (const s of storeys) { add(s.z, s.name, s.basis); if (s.ceiling != null) add(s.z + s.ceiling, `${s.short} ceiling`, basisOf(s, 'ceiling')); }
+  for (const s of storeys) { add(s.z, s.name, s.basis, s.short); if (s.ceiling != null) add(s.z + s.ceiling, `${s.short} ceiling`, basisOf(s, 'ceiling'), 'Ceiling'); }
   return out.sort((a, b) => a.v - b.v);
 }
 function groundOf(m, show) { const g = m.items.find(i => i.type === 'ground' && show(i) && i.shapes.length); return g && g.shapes.every(s => s.z && typeof s.z[1] === 'number') ? {z: g.box[5], basis: g.basis} : null; }
@@ -502,7 +515,7 @@ function topOf(S, F, [u0, u1]) {
   for (const t of solids(S.m).things) {
     if (!S.show(t.ref) || S.show(t.ref) === 'gone' || (t.layer !== 'walls' && t.layer !== 'roof')) continue;
     const us = [[0, 1], [3, 1], [3, 4], [0, 4]].map(([i, j]) => t.box[i] * F.r[0] + t.box[j] * F.r[1]); if (Math.min(...us) > u1 - 0.1 || Math.max(...us) < u0 + 0.1) continue;
-    if (!best || t.box[5] > best.z + 0.01) best = {z: t.box[5], basis: t.basis};
+    if (!best || t.box[5] > best.z + 0.01) best = {z: t.box[5], basis: t.ref.basis};
   }
   return best;
 }
@@ -523,13 +536,13 @@ function drawSection(S) {
     : [us[0], Math.min(m.z[0], ground ? ground.z - 8 : Infinity), us[1], m.z[1]];
   const clip = [bounds[0], bounds[1] - 0.01, bounds[2], bounds[3] + 0.01], own = matching(S, l => (l.storey == null || l.storey === v.storey) && sameCut(l, v)), prims = [], chains = [];
   const {prims: solid, drawn, wallCaps} = own ? {prims: readable(own), drawn: new Set(), wallCaps: []} : scene(S, F, {clip, keep: t => !(one && (t.layer === 'site' || t.layer === 'context' || (!POCHE.has(t.layer) && (t.box[2] > bounds[3] - 12.5 || t.box[5] < bounds[1] + 12.5))))});
-  if (!quick) for (const c of cuts) prims.push({t: 'fill', layer: 'structure', id: c.r.id, basis: c.r.basis, loops: [[[c.p[0].u, c.z.floor], [c.p[1].u, c.z.floor], [c.p[1].u, c.z.top], [c.p[0].u, c.z.top]].map(P2)], fill: 'room', ...changed(S, c.r)});
+  if (!quick) for (const c of cuts) prims.push({t: 'fill', layer: 'structure', id: c.r.id, basis: c.r.basis, loops: [[[c.p[0].u, c.z.floor], [c.p[1].u, c.z.floor], [c.p[1].u, c.z.top], [c.p[0].u, c.z.top]].map(P2)], fill: 'room', edges: [c.z.floorBasis, c.p[1].basis, c.z.ceilingBasis, c.p[0].basis], ...changed(S, c.r)});
   const inRoomZ = p => p.t !== 'line' || p.w === 'cut' || !one || !cuts.length || (Math.max(...p.pts.map(q => q[1])) > bounds[1] + 12.05 && Math.min(...p.pts.map(q => q[1])) < bounds[3] - 12.05);   // past the floor or the ceiling only what is cut
   prims.push(...solid.filter(inRoomZ));
   const known = m.cuts.find(c => c.look === v.look && nearPt(c.line[0], a, 0.1) && nearPt(c.line[1], b, 0.1)), way = facing(m, d);
   const storeys = one ? [m.by.storeys.get(v.storey)] : m.storeys, levels = levelsOf(m, show, [bounds[1], bounds[3]], storeys, one ? null : ground), top = one ? null : topOf(S, F, us);
   if (one && cuts.length) { levels.length = 0; const z = cuts[0].z; levels.push({v: r3(z.floor), name: 'Floor', z: r3(z.floor), basis: z.floorBasis}); if (z.ceiling != null) levels.push({v: r3(z.top), name: 'Ceiling', z: r3(z.top), basis: z.ceilingBasis}); }
-  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: 'Top of the building', z: r3(top.z), basis: top.basis});
+  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: 'Top of the building', short: 'Top', z: r3(top.z), basis: top.basis});
   const flat = m.stairs.filter(st => show(st) && !st.shapes?.length);
   const base = {title: one ? `${rooms.map(r => r.name).join(', ')}, section` : known ? `Section ${known.id}` : 'Section', subtitle: [known?.name, way && `${known ? 'looking' : 'Looking'} toward the ${lower(way)}`].filter(Boolean).join(', '), bounds, prims, chains, levels, notes: [...ceilingNote(m, [...new Set(cuts.map(c => c.r))]), ...flat.length && !one ? [`Not drawn in a section, its treads are not in the data: ${flat.map(st => st.name || st.id).join(', ')}`] : []]};
   if (quick) return finish(S, F, base);
@@ -565,13 +578,41 @@ function drawSection(S) {
     const x = wb.length ? Math.max(...wb.map(c => c.b[2])) : bounds[2];
     chains.push(heights(levels, x)); if (levels.length > 2) chains.push({...heights([levels[0], levels.at(-1)], x, 1), layer: 'dims-overall'});
   }
+  // a stair says how many steps it has and how big they are
+  for (const st of m.stairs.filter(st => show(st) && show(st) !== 'gone' && prims.some(p => p.id === st.id && p.t !== 'text'))) {
+    const t = [...drawn].find(t => t.kind === 'stair' && t.ref === st); if (!t) continue;
+    const us = [[0, 1], [3, 1], [3, 4], [0, 4]].map(([i, j]) => U([t.box[i], t.box[j]])), b = [Math.max(bounds[0], Math.min(...us)), Math.max(bounds[1], t.box[2]), Math.min(bounds[2], Math.max(...us)), Math.min(bounds[3], t.box[5])]; if (b[2] <= b[0] || b[3] <= b[1]) continue;
+    prims.push({...text('stairs', st, [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], stairWords(m, st), 'note', changed(S, st)), basis: basisOf(st, 'risers')});   // a tread that is a guess says so itself
+  }
   seenOpenings(S, prims, drawn, d, bounds);
   labelThings(S, prims, d, bounds, [...drawn].filter(t => t.kind === 'item' && (t.layer === 'furniture' || t.layer === 'fixtures') && (!one || !t.room || v.rooms.includes(t.room))).map(t => t.ref), chains);
   return finish(S, F, base);
 }
+// "15 risers at 8", 10" treads"
+function stairWords(m, st) {
+  const z = stairZ(m, st), n = pm(basisOf(st, 'risers')), rise = pm(worst(st.basis, basisOf(st, 'risers')));
+  return `${n}${st.risers} ${st.risers === 1 ? 'riser' : 'risers'} at ${rise}${inchText((z[1] - z[0]) / st.risers)}${st.tread ? `, ${pm(basisOf(st, 'tread'))}${inchText(st.tread)} treads` : ''}`;
+}
 const gap = (c, box) => Math.max(0, box[0] - c.p[1].u, c.p[0].u - box[2]);
 const sameCut = (l, v) => !l.cut || (nearPt(l.cut[0], v.cut[0], 0.1) && nearPt(l.cut[1], v.cut[1], 0.1) && (l.look || 'left') === v.look);
 
+// Which openings a wall stands in front of, seen from outside along d: their ids. A window in the back wall can show through the
+// crack round a front door; it is no part of the front. `through`: an open archway in the nearer wall can be looked through.
+function behindWalls(S, d, through) {
+  const {m, show} = S, r = [d[1], -d[0]], out = new Set(), live = t => show(t) && show(t) !== 'gone', side = p => p[0] * r[0] + p[1] * r[1], deep = p => p[0] * d[0] + p[1] * d[1];
+  const walls = m.walls.filter(live).map(w => ({w, e: w.e[0] * r[0] + w.e[1] * r[1], arches: through ? m.openings.filter(o => o.wall === w.id && o.type === 'opening' && live(o)) : []})).filter(w => Math.abs(w.e) > 0.2);
+  const topAt = (w, u) => { const t = w.top; if (!(t?.length > 1)) return w.z[1]; let i = 0; while (i + 2 < t.length && t[i + 1][0] <= u) i++; const [a, b] = [t[i], t[i + 1]], k = b[0] > a[0] ? Math.max(0, Math.min(1, (u - a[0]) / (b[0] - a[0]))) : 0; return a[1] + (b[1] - a[1]) * k; };
+  for (const o of m.openings) {
+    if (!show(o)) continue;
+    const f = openingFrame(m, o); let hid = 0, all = 0;
+    for (const i of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const j of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      const p = along(f, o.u[0] + (o.u[1] - o.u[0]) * i), z = o.z[0] + (o.z[1] - o.z[0]) * j; all++;
+      if (walls.some(({w, e, arches}) => { if (w.id === o.wall) return false; const u = (side(p) - side(w.o)) / e; return u > 0 && u < w.L && deep(along(w, u)) < deep(p) - 1 && z > w.z[0] && z < topAt(w, u) && !arches.some(a => a.u[0] < u && a.u[1] > u && a.z[0] < z && a.z[1] > z); })) hid++;
+    }
+    if (hid * 2 > all) out.add(o.id);
+  }
+  return out;
+}
 // Tags on the openings that can be seen, square on or nearly
 function seenOpenings(S, prims, drawn, d, bounds, dims) {
   const seen = new Set(prims.filter(p => p.layer === 'openings' && p.t !== 'text').map(p => p.id)), out = [];
@@ -604,10 +645,10 @@ function drawWall(S) {
   const behind = new Set(w.open && !wallsBehind(m, r, w.i, show).length ? [] : wallsBehind(m, r, w.i, show).map(q => q.id)), edgeAt = (i, end) => r.open.includes((i + n) % n) ? est(r.basis) : r.basis;
   const face = w.a[0] * d[0] + w.a[1] * d[1], close = t => { const c = [[0, 1], [3, 1], [3, 4], [0, 4]].map(([a, b]) => t.box[a] * d[0] + t.box[b] * d[1]); return Math.max(...c) > face - 6 && Math.min(...c) < face + 1; };
   const keep = t => t.kind === 'wall' ? behind.has(t.id) : t.kind === 'opening' ? behind.has(t.ref.wall) : t.kind === 'stair' ? false : t.room ? t.room === r.id : t.layer === 'trim' && close(t);
-  const own = matching(S, l => l.room === r.id && l.wall === w.i), {prims: solid, drawn} = own ? {prims: readable(own), drawn: new Set()} : scene(S, F, {keep, clip: bounds}), prims = [], chains = [];
-  prims.push({t: 'fill', layer: 'structure', id: r.id, basis: r.basis, loops: [[[bounds[0], bounds[1]], [bounds[2], bounds[1]], [bounds[2], bounds[3]], [bounds[0], bounds[3]]].map(P2)], fill: 'room'}, ...solid);
-  // the edge of the wall: floor, ceiling and the two corners, each as sure as it is
   const ends = [{u: u0, basis: edgeAt(w.i - 1)}, {u: u1, basis: edgeAt(w.i + 1)}].sort((p, q) => p.u - q.u);
+  const own = matching(S, l => l.room === r.id && l.wall === w.i), {prims: solid, drawn} = own ? {prims: readable(own), drawn: new Set()} : scene(S, F, {keep, clip: bounds}), prims = [], chains = [];
+  prims.push({t: 'fill', layer: 'structure', id: r.id, basis: r.basis, loops: [[[bounds[0], bounds[1]], [bounds[2], bounds[1]], [bounds[2], bounds[3]], [bounds[0], bounds[3]]].map(P2)], fill: 'room', edges: [z.floorBasis, ends[1].basis, z.ceilingBasis, ends[0].basis]}, ...solid);
+  // the edge of the wall: floor, ceiling and the two corners, each as sure as it is
   prims.push(line('walls', r, z.floorBasis, 'cut', [[bounds[0], bounds[1]], [bounds[2], bounds[1]]]), line('walls', r, z.ceilingBasis, 'profile', [[bounds[0], bounds[3]], [bounds[2], bounds[3]]]), ...ends.map(q => line('walls', r, q.basis, 'profile', [[q.u, bounds[1]], [q.u, bounds[3]]])));
   const levels = [{v: r3(z.floor), name: 'Floor', z: r3(z.floor), basis: z.floorBasis}, ...(z.ceiling != null ? [{v: r3(z.top), name: 'Ceiling', z: r3(z.top), basis: z.ceilingBasis}] : [])];
   const base = {title: `${r.name}, ${lower(w.name)}`, subtitle: 'Seen from inside the room', bounds, prims, chains, levels, notes: [...ceilingNote(m, [r]), ...(w.open && !behind.size ? ['There is no wall on this side: the room ends where the next one starts'] : [])]};
@@ -641,7 +682,9 @@ function drawSide(S) {
   const grade = us.length ? [0.02, 0.25, 0.5, 0.75, 0.98].map(k => earth(lo + (hi - lo) * k)).filter(z => z > zs[0] - 24) : [];
   let bounds = us.length ? [lo, grade.length ? Math.min(...grade) : ground ? ground.z : zs[0], hi, zs[1]] : [0, 0, 120, 120];
   const clip = [bounds[0] - 24, bounds[1] - 8, bounds[2] + 24, bounds[3] + 24];
-  const own = matching(S, l => l.side === v.side), {prims: solid, drawn} = own ? {prims: readable(own), drawn: new Set()} : scene(S, F, {clip, solidCaps: caps, keep: t => !(t.kind === 'item' && FLAT.has(t.type)) && !(t.room && !m.by.rooms.get(t.room)?.outdoor)});
+  const hidden = behindWalls(S, d, true);
+  const own = matching(S, l => l.side === v.side), {prims: whole, drawn} = own ? {prims: readable(own), drawn: new Set()} : scene(S, F, {clip, solidCaps: caps, keep: t => !(t.kind === 'item' && FLAT.has(t.type)) && !(t.room && !m.by.rooms.get(t.room)?.outdoor) && !(t.kind === 'opening' && hidden.has(t.id))});
+  const solid = own ? whole : whole.filter(p => p.layer !== 'openings' || !hidden.has(p.id));   // nor the edges of their holes
   if (own?.bounds) bounds = own.bounds;
   const prims = own ? solid : [...regions(caps.map(c => ({loops: c.loops, tag: c.t}))).flatMap(({pts, tags}) => {
     const l = clipLoop(pts, clip).map(P2), tag = tags.find(Boolean); if (l.length < 3) return [];
@@ -649,7 +692,7 @@ function drawSide(S) {
   }), ...solid];
   if (!ground && caps.length === 0 && us.length && !own) prims.push(line('site', {id: null}, 'estimated', 'profile', [[clip[0], bounds[1]], [clip[2], bounds[1]]]));
   const top = topOf(S, F, [lo, hi]), levels = us.length ? levelsOf(m, show, [bounds[1], bounds[3]], m.storeys, ground) : [], chains = [];
-  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: 'Top of the building', z: r3(top.z), basis: top.basis});
+  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: 'Top of the building', short: 'Top', z: r3(top.z), basis: top.basis});
   const base = {title: side.name, subtitle: 'Seen square on from outside', bounds, prims, chains, levels};
   if (quick || !us.length) return finish(S, F, base);
 
@@ -659,7 +702,7 @@ function drawSide(S) {
     chains.push({layer: 'dims-overall', dir: [1, 0], out: [0, -1], tier: 1, stops: [stop([a, y], l.t.basis, l.t.id), stop([b, y], r.t.basis, r.t.id)]});
     const floors = levels.filter(l => !/ceiling$/.test(l.name));
     chains.push(heights(floors, b, 0)); if (floors.length > 2) chains.push({...heights([floors[0], floors.at(-1)], b, 1), layer: 'dims-overall'});
-    const ops = seenOpenings(S, prims, drawn, d, bounds).filter(({o}) => show(o) !== 'gone'), zero = ground ? stop([a, ground.z], ground.basis) : null;
+    const far = behindWalls(S, d, false), ops = seenOpenings(S, prims, drawn, d, bounds).filter(({o}) => show(o) !== 'gone' && !far.has(o.id)), zero = ground ? stop([a, ground.z], ground.basis) : null;
     if (ops.length) {
       const zsill = new Map(); for (const {o} of ops) for (const [f, y] of [['sill', o.z[0]], ['head', o.z[1]]]) { const k = r3(y), s = stop([a, y], basisOf(o, f), o.id); if (!zsill.has(k) || BASIS.indexOf(s.basis) < BASIS.indexOf(zsill.get(k).basis)) zsill.set(k, s); }
       chains.push({layer: 'dims-heights', dir: [0, 1], out: [-1, 0], tier: 0, stops: [...(zero ? [zero] : []), ...zsill.values(), ...(top ? [stop([a, top.z], top.basis)] : [])]});

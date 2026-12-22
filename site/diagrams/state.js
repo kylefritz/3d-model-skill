@@ -47,6 +47,14 @@ export function tidyView(view, model) {
   return v;
 }
 
+// How far from the model's zero anything in a link may be, on any page: the building and a hundred feet round it. A dimension
+// two miles off would make a drawing two miles wide.
+function farthest(model) {
+  const b = model.bounds; if (!b) return Infinity;
+  const w = Math.max(b[2] - b[0], b[3] - b[1]);
+  return Math.max(Math.hypot(Math.max(Math.abs(b[0]), Math.abs(b[2])), Math.max(Math.abs(b[1]), Math.abs(b[3]))), ...(model.z || []).map(Math.abs)) + w + 1200;
+}
+
 export const freshState = (model, view = {}) => ({view: tidyView({kind: 'plan', ...view}, model), layers: {}, mine: {}, paper: 'letter', portrait: null, scale: 'fit', title: '', zoom: null, lost: []});
 
 // The layers that are on: the defaults for this view, then what the person changed.
@@ -83,7 +91,7 @@ export function encodeState(state, model) {
 export function decodeState(string, model) {
   const lost = [], view = {kind: 'plan'}, layers = {}, mine = {}, out = {paper: 'letter', portrait: null, scale: 'fit', title: '', zoom: null};
   const drop = (what, v) => { lost.push(v ? `${what} "${String(v).slice(0, 40)}"` : what); };
-  const pairs = [];
+  const pairs = [], far = farthest(model), here = l => l.every(v => v != null && Math.abs(v) <= far);
   for (const part of String(string ?? '').replace(/^[#?]/, '').split('&')) {
     if (!part) continue;
     const i = part.indexOf('='), k = i < 0 ? part : part.slice(0, i);
@@ -94,7 +102,7 @@ export function decodeState(string, model) {
     if (k === 'v') { if (KINDS.includes(s)) view.kind = s; else drop('view', s); }
     else if (k === 's') { if (find(model.storeys, s)) storey = s; else drop('floor', s); }
     else if (k === 'r') { const ids = [...new Set(list(s))]; view.rooms = ids.filter(id => find(model.rooms, id) || drop('room', id)); }
-    else if (k === 'c') { const n = s.split(',').map(read); if (n.length === 4 && n.every(x => x != null) && Math.hypot(n[2] - n[0], n[3] - n[1]) > 1) view.cut = [[n[0], n[1]], [n[2], n[3]]]; else drop('cut line', s); }
+    else if (k === 'c') { const n = s.split(',').map(read); if (n.length === 4 && here(n) && Math.hypot(n[2] - n[0], n[3] - n[1]) > 1) view.cut = [[n[0], n[1]], [n[2], n[3]]]; else drop('cut line', s); }
     else if (k === 'f') view.look = s === '1' ? 'right' : 'left';
     else if (k === 'w') { if (/^\d{1,3}$/.test(s)) view.wall = +s; else drop('wall', s); }
     else if (k === 'e') { if (find(model.sides, s)) view.side = s; else drop('side', s); }
@@ -106,7 +114,7 @@ export function decodeState(string, model) {
       if (i < 1 || !keyExists(key, model)) { drop('dimension', key || s); continue; }
       for (const one of s.slice(i + 1).split(';')) {
         const p = one.split(','), n = p.slice(0, 5).map(read), axis = AXIS[(p[5] || '')[0]];
-        if (p.length !== 6 || n.some(x => x == null) || !axis || (n[0] === n[2] && n[1] === n[3]) || (mine[key]?.length || 0) >= MINE_MAX) { drop('dimension', one); continue; }
+        if (p.length !== 6 || !here(n) || !axis || (n[0] === n[2] && n[1] === n[3]) || (mine[key]?.length || 0) >= MINE_MAX) { drop('dimension', one); continue; }
         (mine[key] ||= []).push({a: [n[0], n[1]], b: [n[2], n[3]], off: n[4], axis});
       }
     }
@@ -117,7 +125,7 @@ export function decodeState(string, model) {
       }
     }
     else if (k === 'n') out.title = s.replace(/[\u0000-\u001f]/g, ' ').slice(0, TITLE_MAX);
-    else if (k === 'z') { const n = s.split(',').map(read); if (n.length === 3 && n.every(x => x != null) && n[2] > 0) out.zoom = n; else drop('zoom', s); }
+    else if (k === 'z') { const n = s.split(',').map(read); if (n.length === 3 && here(n) && n[2] > 0) out.zoom = n; else drop('zoom', s); }
     else drop('setting', k);
   }
   view.storey = storey ?? undefined;

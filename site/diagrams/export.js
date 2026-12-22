@@ -5,13 +5,14 @@
 //       model: {id, title, up_bearing?} (the Model itself will do), den}
 //
 // `portrait` left out picks whichever way gives the bigger scale. A scale that doesn't fit the paper
-// is kept: the PDF runs to several sheets that overlap by half an inch, the SVG and PNG get a bigger page.
+// is kept: the PDF runs to several sheets that overlap by half an inch (SHEETS at most), the SVG and PNG get a bigger page.
 // Every sheet has the scale, a bar to check the print with, what is measured and what is estimated,
 // and the DISCLAIMER. The PDF tells the reader not to shrink it to fit.
 import {DISCLAIMER, FLAT, LAYERS, PAPERS, SCALES, defaultLayers, isEstimate} from './contract.js';
 import {TYPE, dimLines, feet, layoutDims, layoutText, levelMarks, textWidth, visible} from './dims.js';
 import {COLORS, FONT, MARGIN, STRIP, joinLines, leftOut, legend, paint, pickScale, pxPerInAt, sheetSize, svgMarks} from './svg.js';
 
+export const SHEETS = 40;                             // the most one drawing may take: more is a mistake, and making them would hang the page
 const M = MARGIN, OVERLAP = 48;                       // px: tiled sheets share half an inch
 const opts = (d, o = {}) => ({...o, layers: o.layers instanceof Set ? o.layers : o.layers ? new Set(o.layers) : defaultLayers(d.view?.kind, d.view?.detail), paper: PAPERS[o.paper] ? o.paper : 'letter', scale: o.scale || 'fit', model: o.model || {}});
 
@@ -91,6 +92,7 @@ function sheets(drawing, options, onePage) {
   const o = opts(drawing, options), p = pagePlan(drawing, o), k = p.pxPerIn, [u0, v0, u1, v1] = p.bounds, bw = (u1 - u0) * k, bh = (v1 - v0) * k;
   let {w: W, h: H, area} = sheetSize(PAPERS[o.paper], p.portrait), {cols, rows} = p;
   if (onePage && cols * rows > 1) { W = Math.max(W, bw + 2 * M); H = Math.max(H, bh + 2 * M + STRIP); area = [M, M + STRIP, W - M, H - M]; cols = rows = 1; }
+  if (cols * rows > SHEETS) throw new Error(`at ${p.scale.name} it needs ${(cols * rows).toLocaleString('en-US')} sheets and ${SHEETS} is the most. Pick a smaller scale or bigger paper`);
   const [x0, y0, x1, y1] = area, aw = x1 - x0, ah = y1 - y0, marks = paint(drawing, {layers: o.layers, pxPerIn: k, dims: p.dims}), out = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const tx = cols === 1 ? x0 + (aw - bw) / 2 - u0 * k : x0 - u0 * k - c * (aw - OVERLAP), ty = rows === 1 ? y0 + (ah - bh) / 2 - v0 * k : y1 - v1 * k + r * (ah - OVERLAP);
@@ -161,7 +163,7 @@ export function winAnsi(text) {
 const pdfText = s => `(${winAnsi(s).map(b => b === 40 || b === 41 || b === 92 ? `\\${String.fromCharCode(b)}` : b < 127 ? String.fromCharCode(b) : `\\${b.toString(8).padStart(3, '0')}`).join('')})`;
 const utf16 = s => `<FEFF${[...Array(s.length)].map((_, i) => s.charCodeAt(i).toString(16).padStart(4, '0')).join('').toUpperCase()}>`;
 const n3 = v => { const r = Math.round(v * 1000) / 1000; return Object.is(r, -0) ? '0' : String(r); };
-const rgb = c => { const h = COLORS[c][1]; return [1, 3, 5].map(i => n3(parseInt(h.slice(i, i + 2), 16) / 255)).join(' '); };
+const rgb = c => { const h = (Object.hasOwn(COLORS, c) ? COLORS[c] : COLORS.paper)[1]; return [1, 3, 5].map(i => n3(parseInt(h.slice(i, i + 2), 16) / 255)).join(' '); };
 
 function pdfMarks(marks, T, links, out = []) {       // T: {s, tx, ty} from the marks' units to points; widths are px, 3/4 of a point
   const X = p => `${n3(p[0] * T.s + T.tx)} ${n3(p[1] * T.s + T.ty)}`, pt = 0.75;

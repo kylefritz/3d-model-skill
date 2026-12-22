@@ -140,15 +140,15 @@ const pathD = d => d.map(s => {
 
 // k: px in one unit of these coordinates. Written inside a group that has v up.
 export function svgMarks(marks, k, theme = 'screen', ids = true) {
-  const col = c => COLORS[c] ? COLORS[c][theme === 'print' ? 1 : 0] : c, out = []; let open = null;
+  const col = c => Object.hasOwn(COLORS, c) ? COLORS[c][theme === 'print' ? 1 : 0] : 'none', out = []; let open = null;   // only our own colours: a name out of a data file never reaches the markup
   for (const m of marks) {
-    if (ids && (m.layer || null) !== open) { if (open) out.push('</g>'); open = m.layer || null; if (open) out.push(`<g data-layer="${open}">`); }
+    if (ids && (m.layer || null) !== open) { if (open) out.push('</g>'); open = m.layer || null; if (open) out.push(`<g data-layer="${esc(open)}">`); }
     const who = !ids ? '' : (m.id != null ? ` data-id="${esc(m.id)}"` : '') + (m.dim != null ? ` data-dim="${m.dim}"` : '') + (m.mine != null ? ` data-mine="${m.mine}"` : '');
     if (m.k === 'path') {
       out.push(`<path${who} d="${pathD(m.d)}" fill="${m.fill ? col(m.fill) : 'none'}"${m.stroke ? ` stroke="${col(m.stroke)}" stroke-width="${num4(m.width / k)}"` : ''}${m.dash ? ` stroke-dasharray="${m.dash.map(v => num4(v / k)).join(' ')}"` : ''}${m.round ? ' stroke-linecap="round"' : ''}/>`);
     } else if (m.k === 'text') {
       const s = m.size / k;
-      out.push(`<text${who} transform="translate(${num(m.at[0])} ${num(m.at[1])}) scale(1 -1)${m.angle ? ` rotate(${num(-m.angle)})` : ''}" font-size="${num4(s)}"${m.bold ? ' font-weight="700"' : ''}${m.anchor && m.anchor !== 'start' ? ` text-anchor="${m.anchor}"` : ''} fill="${col(m.color)}"${m.halo ? ` stroke="${col(m.halo)}" stroke-width="${num4(3 / k)}" paint-order="stroke"` : ''}>${esc(m.text)}</text>`);
+      out.push(`<text${who} transform="translate(${num(m.at[0])} ${num(m.at[1])}) scale(1 -1)${m.angle ? ` rotate(${num(-m.angle)})` : ''}" font-size="${num4(s)}"${m.bold ? ' font-weight="700"' : ''}${m.anchor && m.anchor !== 'start' ? ` text-anchor="${esc(m.anchor)}"` : ''} fill="${col(m.color)}"${m.halo ? ` stroke="${col(m.halo)}" stroke-width="${num4(3 / k)}" paint-order="stroke"` : ''}>${esc(m.text)}</text>`);
     } else if (m.k === 'group') {
       const c = `dg-clip-${m.name || 'a'}`, [x0, y0, x1, y1] = m.clip;
       out.push(`<clipPath id="${c}"><rect x="${num(x0)}" y="${num(y0)}" width="${num(x1 - x0)}" height="${num(y1 - y0)}"/></clipPath><g clip-path="url(#${c})"><g transform="matrix(${m.s} 0 0 ${m.s} ${num(m.tx)} ${num(m.ty)})">${svgMarks(m.marks, k * m.s, theme, true)}</g></g>`);

@@ -16,6 +16,7 @@ import {BASIS, FLAT, defaultLayers, isEstimate, worst} from './contract.js';
 
 export const TYPE = {dim: 11, name: 13, area: 11, note: 10, tag: 10, level: 10};   // text heights in px: 11 px is 8 1/4 pt on paper
 const TICK = 4, GAP = 4, FIRST = 12, LINE = 14;       // px: half a tick, stop to extension line, building to first row, one line of dimension text
+const SMALL = 420;                                    // px: a section or side narrower than this has short level names, and no room sizes over its windows
 const BASE = 3.5;                                     // px from the dimension line up to the foot of its text
 const D = 180 / Math.PI;
 
@@ -88,21 +89,35 @@ function scene(drawing, on) {
   if (!c) cache.set(drawing.prims, c = new Map());
   if (c.has(key)) return c.get(key);
   const segs = [], fills = [], rooms = new Map(), up = upright(drawing);
-  const add = (pts, hard, soft, close) => { for (let i = 0; i + 1 < pts.length + (close ? 1 : 0); i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; segs.push({a, b, hard, soft, u0: Math.min(a[0], b[0]), u1: Math.max(a[0], b[0]), v0: Math.min(a[1], b[1]), v1: Math.max(a[1], b[1])}); } };
+  const add = (pts, hard, soft, close, opening) => { for (let i = 0; i + 1 < pts.length + (close ? 1 : 0); i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; segs.push({a, b, hard, soft, opening, u0: Math.min(a[0], b[0]), u1: Math.max(a[0], b[0]), v0: Math.min(a[1], b[1]), v1: Math.max(a[1], b[1])}); } };
   for (const p of visible(drawing, on)) {
     const soft = p.layer === 'context' || (p.layer === 'site' && !up);   // a row may stand on the lawn, not on the porch
     if (p.t === 'fill') {
       if (p.fill === 'room') rooms.set(p.id, p.loops);
       const hard = p.fill === 'poche';
       fills.push({loops: p.loops, hard, soft, room: p.fill === 'room'});
-      if (p.fill !== 'room') for (const l of p.loops) add(l, hard, soft, true);
-    } else if (p.t === 'line') add(p.pts, p.w === 'cut' || (!up && p.layer === 'walls'), soft, p.close);
+      if (p.fill !== 'room') for (const l of p.loops) add(l, hard, soft, true, p.layer === 'openings');
+    } else if (p.t === 'line') add(p.pts, p.w === 'cut' || (!up && p.layer === 'walls'), soft, p.close, p.layer === 'openings');
     else if (p.t === 'arc') add(arcPts(p), false, soft);
   }
   const ext = segs.reduce((h, g) => g.soft ? h : [Math.min(h[0], g.u0), Math.min(h[1], g.v0), Math.max(h[2], g.u1), Math.max(h[3], g.v1)], [Infinity, Infinity, -Infinity, -Infinity]);
-  const s = {segs, fills, rooms, up, ext};
+  const s = {segs, near: grid(segs), fills, solids: fills.filter(f => f.hard).map(f => ({loops: f.loops, b: hull(f.loops.flat())})), rooms, up, ext};
   c.set(key, s);
   return s;
+}
+
+// Which segments might be in a box, without asking every one: a coarse grid over the drawing. -> (u0, v0, u1, v1) => segments
+function grid(segs) {
+  if (segs.length < 64) return () => segs;
+  const b = segs.reduce((h, g) => [Math.min(h[0], g.u0), Math.min(h[1], g.v0), Math.max(h[2], g.u1), Math.max(h[3], g.v1)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const N = Math.min(64, Math.ceil(Math.sqrt(segs.length / 2))), su = (b[2] - b[0]) / N || 1, sv = (b[3] - b[1]) / N || 1, cells = new Map(), seen = new Uint32Array(segs.length); let turn = 0;
+  const at = (v, lo, s) => Math.max(0, Math.min(N - 1, Math.floor((v - lo) / s)));
+  segs.forEach((g, n) => { g.n = n; for (let i = at(g.u0, b[0], su); i <= at(g.u1, b[0], su); i++) for (let j = at(g.v0, b[1], sv); j <= at(g.v1, b[1], sv); j++) { const k = i * N + j, c = cells.get(k); if (c) c.push(g); else cells.set(k, [g]); } });
+  return (u0, v0, u1, v1) => {
+    const out = []; if (u1 < b[0] || u0 > b[2] || v1 < b[1] || v0 > b[3]) return out;
+    turn++; for (let i = at(u0, b[0], su); i <= at(u1, b[0], su); i++) for (let j = at(v0, b[1], sv); j <= at(v1, b[1], sv); j++) for (const g of cells.get(i * N + j) || []) if (seen[g.n] !== turn) { seen[g.n] = turn; out.push(g); }
+    return out;
+  };
 }
 
 // ---------------------------------------------------------------- boxes that may be turned
@@ -110,6 +125,7 @@ function scene(drawing, on) {
 const corners = b => { const c = Math.cos(b.a / D), s = Math.sin(b.a / D), x = b.w / 2, y = b.h / 2; return [[-x, -y], [x, -y], [x, y], [-x, y]].map(([p, q]) => [b.c[0] + p * c - q * s, b.c[1] + p * s + q * c]); };
 const hull = pts => pts.reduce((o, [x, y]) => [Math.min(o[0], x), Math.min(o[1], y), Math.max(o[2], x), Math.max(o[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
 export function boxesTouch(p, q) {     // separating axes
+  const dx = p.c[0] - q.c[0], dy = p.c[1] - q.c[1]; if (4 * (dx * dx + dy * dy) > (Math.hypot(p.w, p.h) + Math.hypot(q.w, q.h)) ** 2) return false;      // nowhere near
   const P = corners(p), Q = corners(q);
   for (const a of [p.a, p.a + 90, q.a, q.a + 90]) {
     const x = Math.cos(a / D), y = Math.sin(a / D), f = l => { const t = l.map(c => c[0] * x + c[1] * y); return [Math.min(...t), Math.max(...t)]; };
@@ -127,20 +143,23 @@ function clipT(ax, ay, bx, by, x0, y0, x1, y1) {   // Liang-Barsky: [t0, t1] of 
   return [t0, t1];
 }
 export function segHitsBox(a, b, box) {
+  const r = (box.w + box.h) / 2, [u, v] = box.c; if (Math.max(a[0], b[0]) < u - r || Math.min(a[0], b[0]) > u + r || Math.max(a[1], b[1]) < v - r || Math.min(a[1], b[1]) > v + r) return false;
   const c = Math.cos(box.a / D), s = Math.sin(box.a / D), f = p => { const x = p[0] - box.c[0], y = p[1] - box.c[1]; return [x * c + y * s, y * c - x * s]; }, A = f(a), B = f(b);
   return !!clipT(A[0], A[1], B[0], B[1], -box.w / 2, -box.h / 2, box.w / 2, box.h / 2);
 }
 // How bad is this spot? {hard: on a wall, n: lines under it}
 function under(sc, box) {
-  const h = hull(corners(box)); let n = 0, hard = false;
-  for (const s of sc.segs) {
+  const h = hull(corners(box)); let n = 0, hard = false, opening = false;
+  for (const s of sc.near(...h)) {
     if (s.u1 < h[0] || s.u0 > h[2] || s.v1 < h[1] || s.v0 > h[3] || !segHitsBox(s.a, s.b, box)) continue;
     if (s.hard) { hard = true; break; }
+    if (s.opening) opening = true;
     n += s.soft ? 0.3 : 1;
   }
-  if (!hard) hard = sc.fills.some(f => f.hard && inside(f.loops, box.c));
-  return {hard, n: Math.min(n, 8)};
+  if (!hard) hard = sc.solids.some(({loops, b}) => box.c[0] >= b[0] && box.c[0] <= b[2] && box.c[1] >= b[1] && box.c[1] <= b[3] && inside(loops, box.c));
+  return {hard, opening, n: Math.min(n, 8)};
 }
+const crossesOpening = (sc, a, b) => { const h = hull([a, b]); return sc.near(...h).some(g => g.opening && segCross(g.a, g.b, a, b)); };
 
 // ---------------------------------------------------------------- one dimension
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -217,7 +236,10 @@ export function snapPoints(drawing, layers) {
   if (c.has(key)) return c.get(key);
   const at = new Map(), mids = [], lines = [], out = [];
   const id = p => `${Math.round(p[0] * 32)},${Math.round(p[1] * 32)}`;
-  const touch = (p, d, prim) => { const k = id(p), o = at.get(k); if (!o) at.set(k, {p, dirs: [d], basis: prim.basis, id: prim.id}); else { o.dirs.push(d); if (!better(o.basis, prim.basis)) { o.p = p; o.basis = prim.basis; o.id = prim.id; } } };
+  const touch = (p, d, prim) => {
+    const k = id(p), o = at.get(k);
+    if (!o) at.set(k, {p, dirs: [d], basis: prim.basis, id: prim.id}); else { o.dirs.push(d); if (!better(o.basis, prim.basis)) { o.p = p; o.basis = prim.basis; o.id = prim.id; } }
+  };
   const edge = (a, b, prim) => {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (L < 1e-6) return;
@@ -229,7 +251,7 @@ export function snapPoints(drawing, layers) {
   for (const p of layers ? visible(drawing, layers) : drawing.prims) {
     if (p.t === 'line') for (let i = 0; i + 1 < p.pts.length + (p.close ? 1 : 0); i++) edge(p.pts[i], p.pts[(i + 1) % p.pts.length], p);
     else if (p.t === 'fill') {
-      for (const l of p.loops) l.forEach((a, i) => edge(a, l[(i + 1) % l.length], p));
+      p.loops.forEach((l, k) => l.forEach((a, i) => edge(a, l[(i + 1) % l.length], !k && p.edges?.[i] && p.edges[i] !== p.basis ? {...p, basis: p.edges[i], own: true} : p)));
       if (p.fill === 'room') { const h = hull(p.loops[0]); out.push({p: [(h[0] + h[2]) / 2, (h[1] + h[3]) / 2], kind: 'centre', basis: p.basis, id: p.id}); }
     } else if (p.t === 'arc') out.push({p: p.c, kind: 'centre', basis: p.basis, id: p.id});
   }
@@ -253,6 +275,39 @@ export function snapPoints(drawing, layers) {
   out.lines = lines;
   c.set(key, out);
   return out;
+}
+// How sure a snapped point is for a dimension that runs along e, so that a person's own dimension and the automatic one say
+// the same. A corner can be sure one way and a guess the other: where a room just stops, its side walls are measured and how
+// far it runs is not. So only the edges the number depends on count, those that don't run along e. Where a room's outline
+// and a wall share an edge the surer of the two says, unless that edge has a certainty of its own (it is open, say, or an
+// opening's side is a guess); other lines and areas only where neither is there.
+export function sureAlong(drawing, s, e) {
+  if (!s || s.kind === 'free') return 'estimated';
+  if (s.kind === 'centre') return s.basis;
+  const [u, v] = s.p, ways = [], upright = !FLAT.includes(drawing.view?.kind), best = l => l.reduce((a, b) => better(a, b) ? a : b); let out = null;
+  const level = upright && drawing.levels?.find(l => Math.abs(l.v - v) < 0.05);
+  for (const l of snapPoints(drawing).lines) {
+    const t = (u - l.a[0]) * l.d[0] + (v - l.a[1]) * l.d[1]; if (t < -0.05 || t > l.L + 0.05) continue;
+    const n = [-l.d[1], l.d[0]]; if (Math.abs((u - l.a[0]) * n[0] + (v - l.a[1]) * n[1]) > 0.05 || Math.abs(n[0] * e[0] + n[1] * e[1]) < 0.03) continue;
+    const {prim} = l, o = prim.layer === 'openings' && drawing.sure?.[prim.id], who = o || prim.own ? 'edge' : prim.t === 'fill' && prim.fill !== 'room' ? 'fill' : prim.t === 'fill' ? 'room' : prim.layer === 'walls' || prim.layer === 'openings' ? 'wall' : 'line';
+    let basis = prim.basis;
+    if (o) basis = Math.abs(n[0] * o.e[0] + n[1] * o.e[1]) > 0.7 ? o.u : upright && Math.abs(n[1]) > 0.7 ? v > o.mid ? o.head : o.sill : basis;     // a window's sides, sill and head can each be less sure
+    else if (level && Math.abs(n[1]) > 0.7 && who !== 'line') basis = level.basis;                                          // the floor, the ceiling or the ground: the level says
+    const w = ways.find(w => Math.abs(w[0].n[0] * n[1] - w[0].n[1] * n[0]) < 0.03), pin = {n, basis, who}; if (w) w.push(pin); else ways.push([pin]);
+  }
+  for (const w of ways) {
+    const of = who => w.filter(p => p.who === who).map(p => p.basis), wall = of('wall'), room = of('room'), say = [...wall.length ? [best(wall)] : [], ...room.length ? [worst(...room)] : []];
+    const b = of('edge').length ? worst(...of('edge')) : best(say.length ? say : of('line').length ? of('line') : of('fill')); out = out ? worst(out, b) : b;
+  }
+  return out ?? s.basis;
+}
+// Where the drawing already gives this very number, from the same thing to the same thing, how sure is that one? null: it doesn't.
+function chainSays(drawing, A, B, e) {
+  if (A.kind === 'free' || B.kind === 'free') return null;
+  const ids = q => new Set([q.id, ...snapPoints(drawing).lines.filter(l => { const t = (q.p[0] - l.a[0]) * l.d[0] + (q.p[1] - l.a[1]) * l.d[1]; return t > -0.05 && t < l.L + 0.05 && Math.abs((q.p[1] - l.a[1]) * l.d[0] - (q.p[0] - l.a[0]) * l.d[1]) < 0.05; }).map(l => l.prim.id)]);
+  const [ia, ib] = [ids(A), ids(B)], out = [], same = [], here = (s, q) => Math.hypot(s.p[0] - q.p[0], s.p[1] - q.p[1]) < 0.06, at = (c, q, on) => c.stops.filter(s => Math.abs((s.p[0] - q.p[0]) * e[0] + (s.p[1] - q.p[1]) * e[1]) < 0.06 && ((s.id == null && c.layer === 'dims-heights') || on.has(s.id) || here(s, q)));
+  for (const c of drawing.chains) if (Math.abs(c.dir[0] * e[0] + c.dir[1] * e[1]) > 0.9999) for (const s of at(c, A, ia)) for (const t of at(c, B, ib)) (here(s, A) && here(t, B) ? same : out).push(worst(s.basis, t.basis));
+  return same.length ? worst(...same) : out.length ? worst(...out) : null;      // from the very same points beats the same line further along
 }
 export function snapTo(snaps, drawing, [u, v], radius) {
   let best = null, bd = 0;
@@ -303,7 +358,8 @@ function read(chain, bounds, den, on) {
 // Where a row's texts go along it, in px: over their own gap when they fit, else outside the line, at most three deep.
 function rowTexts(r, k, s) {      // s: +1 when 'above the line' is also away from the building
   const T0 = r.t0 * k + 1.5, T1 = r.t1 * k - 1.5, placed = [], fs = TYPE.dim, H = LINE;
-  const free = (lv, x0, x1) => placed.every(p => p.lv !== lv || p.x1 + 3 <= x0 || p.x0 - 3 >= x1);
+  const SEP = fs * 0.56;      // px between two numbers on one line: a digit's width, or 4'-3 1/2" and 8 1/2" read as one
+  const free = (lv, x0, x1) => placed.every(p => p.lv !== lv || p.x1 + SEP <= x0 + 1e-6 || p.x0 - SEP >= x1 - 1e-6);
   const out = r.parts.map(p => ({p, w: textWidth(p.text, fs) + 2, c: (p.a.t + p.b.t) / 2 * k, len: (p.b.t - p.a.t) * k}));
   const put = (o, lv, c, leader) => placed.push(Object.assign(o, {lv, x0: c - o.w / 2, x1: c + o.w / 2, at: c, leader}));
   for (const o of out) if (o.w + 5 <= o.len) put(o, 0, o.c, false);
@@ -312,7 +368,7 @@ function rowTexts(r, k, s) {      // s: +1 when 'above the line' is also away fr
     if (o.w > T1 - T0) return null;
     const lo = T0 + o.w / 2, hi = T1 - o.w / 2, mid = Math.max(lo, Math.min(hi, o.c));
     search: for (const lv of s > 0 ? [0, 1, 2, 3] : [1, 2, 3]) {
-      const tries = [mid, ...placed.filter(p => p.lv === lv).flatMap(p => [p.x1 + 3 + o.w / 2, p.x0 - 3 - o.w / 2])].filter(c => c >= lo - 1e-6 && c <= hi + 1e-6 && Math.abs(c - o.c) <= (lv ? 1.6 * o.w : 1)).sort((a, b) => Math.abs(a - o.c) - Math.abs(b - o.c));
+      const tries = [mid, ...placed.filter(p => p.lv === lv).flatMap(p => [p.x1 + SEP + o.w / 2, p.x0 - SEP - o.w / 2])].filter(c => c >= lo - 1e-6 && c <= hi + 1e-6 && Math.abs(c - o.c) <= (lv ? 1.6 * o.w : 1)).sort((a, b) => Math.abs(a - o.c) - Math.abs(b - o.c));
       for (const c of tries) if (free(lv, c - o.w / 2, c + o.w / 2)) { put(o, lv, c, lv > (s > 0 ? 0 : 1) || Math.abs(c - o.c) > o.len / 2); break search; }
     }
     if (o.at == null) return null;
@@ -325,13 +381,14 @@ function rowTexts(r, k, s) {      // s: +1 when 'above the line' is also away fr
 }
 
 export function layoutDims(drawing, {layers, pxPerIn: k, mine = [], den = 16, rowsOnly = false} = {}) {
+  const small = !FLAT.includes(drawing.view?.kind) && (drawing.bounds[2] - drawing.bounds[0]) * k < SMALL;
   const on = layerSet(drawing, layers), sc = scene(drawing, on), dims = [], boxes = [], solid = [];   // solid: what rows already placed take up
   let dropped = 0;
   const keep = (d, side) => { dims.push(d); const b = dimBox(d, k); boxes.push(b); solid.push({side, dim: d, box: b, lines: dimLines(d, k).lines}); };
 
   if (on.has('dims-mine')) mine.forEach((m, i) => {
-    const ends = [m.a, m.b].map(p => nearest(drawing, p, 0.05) || {p, basis: 'estimated'}), [la, lb] = mineLine({...m, a: ends[0].p, b: ends[1].p}), basis = worst(ends[0].basis, ends[1].basis);
-    const value = Math.hypot(lb[0] - la[0], lb[1] - la[1]), d = {layer: 'dims-mine', a: ends[0].p, b: ends[1].p, la, lb, value, text: label(value, basis, den), basis, mine: i};
+    const ends = [m.a, m.b].map(p => nearest(drawing, p, 0.05) || {p, kind: 'free', basis: 'estimated'}), [la, lb] = mineLine({...m, a: ends[0].p, b: ends[1].p}), value = Math.hypot(lb[0] - la[0], lb[1] - la[1]), way = value > 1e-9 ? [(lb[0] - la[0]) / value, (lb[1] - la[1]) / value] : [1, 0], basis = chainSays(drawing, ...ends, way) ?? worst(...ends.map(q => sureAlong(drawing, q, way)));
+    const d = {layer: 'dims-mine', a: ends[0].p, b: ends[1].p, la, lb, value, text: label(value, basis, den), basis, mine: i};
     if (!shown(on, basis) || value < 0.5 / den) return;
     const w = textWidth(d.text, TYPE.dim), ang = dimAngle(d), up = above(ang);
     if (w + 5 > value * k) { d.at = along([(la[0] + lb[0]) / 2, (la[1] + lb[1]) / 2], up, (BASE + LINE * 0.6) / k); d.leader = true; }
@@ -386,6 +443,7 @@ export function layoutDims(drawing, {layers, pxPerIn: k, mine = [], den = 16, ro
 
   // ---- inside a room, where the furniture lets it be read
   const rooms = rowsOnly ? [] : all.filter(r => !r.chain.out);      // rowsOnly: these don't change the bounds
+  const beside = small && dims.some(d => d.layer === 'dims-heights');      // on a phone, ceiling heights down the side are enough
   const names = rooms.length ? layoutText(drawing, {layers: on, pxPerIn: k}).blocks.filter(b => b.room).map(b => b.box) : [];
   for (const r of rooms) {
     const up = above(r.angle), n0 = dot(r.stops[0].p, up), poly = sc.rooms.get(r.stops[0].id), offs = [n0];
@@ -395,16 +453,16 @@ export function layoutDims(drawing, {layers, pxPerIn: k, mine = [], den = 16, ro
     } else for (const d of [16, -16, 30, -30]) offs.push(n0 + d / k);
     for (const p of r.parts) {
       const w = textWidth(p.text, TYPE.dim), len = p.value * k;
-      if (w + 6 > len) { dropped++; continue; }
+      if (w + 6 > len || (beside && r.chain.layer === 'dims-heights')) { dropped++; continue; }
       const at = n => q => along(q.p, up, n - dot(q.p, up));
       let best = null;
       for (const n of offs) {
         const la = at(n)(p.a), lb = at(n)(p.b);
         if (n !== n0) {      // still in the same room, still wall to wall
-          if (poly ? !spans(poly, la, lb, r.e) : [0.05, 0.5, 0.95].some(f => { const q = along(la, r.e, p.value * f), o = along(q, up, n0 - n); return sc.segs.some(g => g.hard && segCross(g.a, g.b, o, q)); })) continue;
+          if (poly ? !spans(poly, la, lb, r.e) : [0.05, 0.5, 0.95].some(f => { const q = along(la, r.e, p.value * f), o = along(q, up, n0 - n); return sc.near(Math.min(o[0], q[0]), Math.min(o[1], q[1]), Math.max(o[0], q[0]), Math.max(o[1], q[1])).some(g => g.hard && segCross(g.a, g.b, o, q)); })) continue;
         }
         let line = Math.abs(n - n0) * k / 60;
-        for (const g of sc.segs) { if (g.hard || g.soft) continue; const x = clipT(dot(g.a, r.e), dot(g.a, up), dot(g.b, r.e), dot(g.b, up), dot(la, r.e) + 2 / k, n - 3 / k, dot(lb, r.e) - 2 / k, n + 3 / k); if (x) line += (x[1] - x[0]) * Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) * k > 10 ? 2 : 0.15; }   // lying along an edge is worse than crossing one
+        const row = hull([la, lb]); for (const g of sc.near(row[0] - 3 / k, row[1] - 3 / k, row[2] + 3 / k, row[3] + 3 / k)) { if (g.hard || g.soft) continue; const x = clipT(dot(g.a, r.e), dot(g.a, up), dot(g.b, r.e), dot(g.b, up), dot(la, r.e) + 2 / k, n - 3 / k, dot(lb, r.e) - 2 / k, n + 3 / k); if (x) line += (x[1] - x[0]) * Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) * k > 10 ? 2 : 0.15; }   // lying along an edge is worse than crossing one
         for (const q of solid) for (const [a, b] of q.lines) if (segCross(a, b, la, lb)) line += 0.3;
         if (best && line >= best.cost) continue;
         for (const f of [0.5, 0.35, 0.65, 0.22, 0.78]) {
@@ -417,6 +475,7 @@ export function layoutDims(drawing, {layers, pxPerIn: k, mine = [], den = 16, ro
           for (const q of boxes) if (segHitsBox(la, lb, q)) cost += 40;
           if (cost >= (best?.cost ?? Infinity)) continue;
           const u = under(sc, big); cost += u.n;
+          if (small && (u.opening || crossesOpening(sc, la, lb))) continue;      // on a phone, no room size over a window: it is counted as left out
           if (u.hard || cost >= (best?.cost ?? Infinity)) continue;
           best = {cost, la, lb, at: f === 0.5 ? null : foot};
         }
@@ -447,12 +506,12 @@ function height({z, basis}) {      // above the model's zero: +9'-2", or 2'-0" d
 export function levelMarks(drawing, layers, k, dims = []) {
   const on = layerSet(drawing, layers), fs = TYPE.level;
   if (!drawing.levels?.length || !on.has('dims-heights')) return [];
-  const [u0, , u1] = drawing.bounds, narrow = (u1 - u0) * k < 420;
+  const [u0, , u1] = drawing.bounds, narrow = (u1 - u0) * k < SMALL;
   const left = Math.min(u0, scene(drawing, on).ext[0], ...dims.flatMap(d => [...corners(dimBox(d, k)).map(c => c[0]), d.la[0], d.lb[0]])) - 8 / k;
   const ls = drawing.levels.filter(l => shown(on, l.basis)).map(l => ({...l, y: l.v})).sort((a, b) => a.v - b.v), need = (fs + 3) / k;
   for (let i = 0; i < 60; i++) for (let j = 1; j < ls.length; j++) { const o = need - (ls[j].y - ls[j - 1].y); if (o > 1e-6) { ls[j].y += o / 2; ls[j - 1].y -= o / 2; } }
   return ls.filter(l => Math.abs(l.y - l.v) * k <= 24).map(l => {
-    const text = narrow ? l.name : `${l.name}  ${height(l)}`, w = textWidth(text, fs) / k, jog = Math.abs(l.y - l.v) * k > 0.5 ? 10 / k : 0;
+    const text = narrow ? l.short || l.name : `${l.name}  ${height(l)}`, w = textWidth(text, fs) / k, jog = Math.abs(l.y - l.v) * k > 0.5 ? 10 / k : 0;
     return {text, basis: l.basis, line: [[left + 6 / k, l.v], [left, l.v], ...(jog ? [[left - jog, l.y]] : [])], at: [left - jog - 3 / k, l.y - fs * 0.36 / k], anchor: 'end', size: fs, box: {c: [left - jog - 3 / k - w / 2, l.y], w: w + 2 / k, h: fs / k, a: 0}};
   });
 }
@@ -463,7 +522,7 @@ const middle = b => [b.reduce((s, l) => Math.max(s, l.w), 0), b.reduce((s, l) =>
 
 // blocks: [{lines: [{text, size, bold, basis, layer, id, dy}], at: [u, v] middle, box, room, tag, layer, id}]; dy: foot of the line below the middle, px
 export function layoutText(drawing, {layers, pxPerIn: k, dims = []} = {}) {
-  const on = layerSet(drawing, layers), sc = scene(drawing, on), taken = dims.map(d => dimBox(d, k)), lines = dims.flatMap(d => dimLines(d, k).lines), blocks = [];
+  const on = layerSet(drawing, layers), sc = scene(drawing, on), taken = [...dims.map(d => dimBox(d, k)), ...levelMarks(drawing, on, k, dims).map(m => m.box)], lines = dims.flatMap(d => dimLines(d, k).lines), blocks = [];
   let dropped = 0;
   const prims = visible(drawing, on).filter(p => p.t === 'text'), groups = new Map();
   for (const p of prims) { const g = p.size === 'name' || p.size === 'area' ? `r/${p.room || p.id}/${p.at}` : `${p.size}/${groups.size}`; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
@@ -507,7 +566,7 @@ export function layoutText(drawing, {layers, pxPerIn: k, dims = []} = {}) {
       if (solo && !taken.some(t => boxesTouch(t, solo.box))) { blocks.push(solo); taken.push(solo.box); dropped += 1; } else dropped += g.length;
       continue;
     }
-    if (!best) { dropped++; continue; }
+    if (!best || (best.cost >= 6 && p.layer === 'stairs' && sc.up)) { dropped++; continue; }      // a stair's sizes only where no dimension line runs through them
     let y = best.ls.reduce((s, l) => s + l.h, 0) / 2;
     for (const l of best.ls) { y -= l.h; l.dy = y + l.size * 0.25; }
     blocks.push({lines: best.ls, at: best.box.c, box: best.box, room: p.room || null, tag: p.size === 'tag', layer: p.layer, id: p.id, change: p.change});

@@ -36,6 +36,13 @@ document.getElementById('plans').onclick = e => { e.preventDefault(); plans.open
 5. **Check it** in the site's check: `python3 tools/diagrams_sync.py <site>/diagrams --check --data <site>/data/diagram.json --page <site>/index.html`.
    Then look at a plan, a room, a section and a side beside the 3D model, on a phone too.
 
+**Say what is a guess.** `basis` is for the whole thing; `basis_of` marks one field as less sure (`"basis_of": {"ceiling":
+"estimated"}`), and it reaches every line, number and file. A size the generator worked out from an allowance or a rule
+of thumb is `estimated`, even when the rest came off a tape. `tol` (inches) becomes a note under the drawing. Misspelt
+fields, missing corners and walls with no thickness are refused, not drawn.
+
+One drawing takes at most 40 sheets of PDF: past that it is a mistake, and the page says to pick a smaller scale.
+
 ## Never edit a copy
 
 Same rule as `viewer-controls` and `minimap`: improve it here, with a test, then sync. `--check` compares every

@@ -121,10 +121,11 @@ not in it (they are paper sizes; the renderer picks them).
   levels: Level[]            floor, ceiling and roof heights (vertical views)
   notes: string[]            what is missing or assumed ("Wall thickness is not in the data")
   counts: {[basis]: number}  how many things of each basis are in it
+  sure: {[opening id]: {e:P, u:Basis, sill:Basis, head:Basis, mid:number}}   openings with a part less sure than the rest; e: along the wall, on the page
   quick: boolean             true = cut only, while a line is being dragged
 
 Every Prim has  t, layer, id (of the thing it draws, or null), basis, and optionally change: 'new' | 'gone'
-  {t:'fill', loops:P[][], fill:'poche'|'room'|'glass'|'thing'|'ground'}     NONZERO rule
+  {t:'fill', loops:P[][], fill:'poche'|'room'|'glass'|'thing'|'ground', edges?:Basis[]}     NONZERO rule; edges: each edge of loops[0] when they differ (a room)
   {t:'line', pts:P[], w:'cut'|'profile'|'object'|'fine'|'symbol', close?:true, dash?:'overhead'|'centre'}
   {t:'arc', c:P, r:number, a0:number, a1:number, w}                         degrees, counterclockwise a0 -> a1
   {t:'text', at:P, text:string, size:'name'|'area'|'note'|'tag', room?:id, fit?:number}   fit: width there is, inches
@@ -136,7 +137,7 @@ Every Prim has  t, layer, id (of the thing it draws, or null), basis, and option
   tier: number              0 nearest the building; bigger tiers stack further out
   stops: {p:P, basis:Basis, id?:string}[]      at least two
 
-@typedef {{v:number, name:string, z:number, basis:Basis}} Level
+@typedef {{v:number, name:string, short:string, z:number, basis:Basis}} Level    short: for a narrow drawing
 
 @typedef {Object} Dim     one dimension, laid out (dims.js makes them; the renderers draw them)
   layer, a:P, b:P           what it measures

@@ -130,7 +130,7 @@ export function decodeState(string, model) {
     else if (k === 'z') { const n = s.split(',').map(read); if (n.length === 3 && here(n) && n[2] > 0) out.zoom = n; else drop('zoom', s); }
     else drop('setting', k);
   }
-  view.storey = storey ?? undefined;
+  view.storey = storey ?? find(model.rooms, view.rooms?.[0])?.storey;   // a room that is dropped below still says which floor
   view.rooms = view.rooms?.filter(id => isIn(find(model.rooms, id), view.era ?? model.era) || drop('room', id));   // it is in another version
   if (view.kind === 'wall' && !view.rooms?.length) { drop('wall view: no room to stand in'); view.kind = 'plan'; }
   if (view.kind === 'wall' && !(view.wall < (find(model.rooms, view.rooms[0]).poly?.length ?? 0))) { if (view.wall != null) drop('wall', view.wall); view.wall = 0; }

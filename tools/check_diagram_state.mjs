@@ -94,6 +94,8 @@ test('a link to a room of another version opens the floor and says so', () => {
   const m = {...model, rooms: model.rooms.map(r => r.id === 'kitchen' ? {...r, eras: ['old']} : r)};
   assert.deepEqual(decodeState('r=kitchen&t=old', m).view.rooms, ['kitchen']); assert.deepEqual(decodeState('r=kitchen&t=both', m).lost, []);
   const st = decodeState('r=kitchen', m); assert.deepEqual([st.view.rooms, st.view.detail, st.lost], [[], 'floor', ['room "kitchen"']]);
+  const up = {...model, rooms: model.rooms.map(r => r.id === 'bed' ? {...r, eras: ['old']} : r)}, bed = decodeState('r=bed', up).view;
+  assert.deepEqual([bed.rooms, bed.storey], [[], model.rooms.find(r => r.id === 'bed').storey]);
 });
 
 test('rooms are on one floor, a wall has one room, a side has none', () => {

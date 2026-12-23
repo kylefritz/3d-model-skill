@@ -9,7 +9,7 @@ import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {BASIS, LAYERS, isEstimate, viewKey} from '../site/diagrams/contract.js';
 import {regions} from '../site/diagrams/hlr.js';
-import {capabilities, checkModel, floorArea, layersPresent, loadModel, pick, roomSize, roomWalls, triangulate} from '../site/diagrams/model.js';
+import {capabilities, checkModel, floorArea, layersPresent, loadModel, pick, roomSize, roomWalls, roomsIn, triangulate} from '../site/diagrams/model.js';
 import {completeView, drawView, inchText, moveCut, stairRuns, turnCut} from '../site/diagrams/project.js';
 import {createDrawer} from '../site/diagrams/worker.js';
 
@@ -339,4 +339,14 @@ test('a thing with no room given goes to the room of its own version, and a room
   assert.deepEqual(over(copy(j)), []);
   const bad = copy(j); delete bad.rooms[1].holes; assert.equal(over(bad).length, 1);
   const shut = copy(j); shut.items = [chair('d', ['old'])]; shut.rooms = shut.rooms.slice(1); assert.equal(loadModel(shut).items[0].room, undefined);
+});
+
+test('a room picked in one version is not drawn over another: the room where it was takes its place', () => {
+  const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], room = (id, eras, poly) => ({id, name: id, storey: 's', poly, basis: 'measured', source: 'scan', ...(eras && {eras})});
+  const m = loadModel({format: 'diagram', version: 1, id: 't', title: 'T', units: 'in', eras: [{id: 'old', name: 'Old'}, {id: 'new', name: 'New'}], era: 'new', storeys: [{id: 's', name: 'Floor', z: 0, ceiling: 96}],
+    rooms: [room('shop', ['old'], box(0, 0, 240, 120)), room('bar', ['new'], box(0, 0, 144, 120)), room('shed', ['old'], box(300, 0, 360, 60)), room('hall', null, box(0, 120, 240, 180))], walls: [], openings: [], stairs: [], items: []});
+  assert.deepEqual(roomsIn(m, ['shop', 'hall'], 'new'), ['bar', 'hall']); assert.deepEqual(roomsIn(m, ['shed'], 'new'), []); assert.deepEqual(roomsIn(m, ['shop'], 'both'), ['shop']);
+  const v = completeView(m, {kind: 'plan', storey: 's', rooms: ['shop', 'hall'], era: 'new'}); assert.deepEqual(v.rooms, ['hall']);
+  const w = completeView(m, {kind: 'wall', rooms: ['shop'], era: 'new'}); assert.deepEqual(w.rooms, ['bar']);
+  assert.equal(floorArea(m, 's').area, 220); assert.equal(floorArea(m, 's', 'old').area, 325);
 });

@@ -291,7 +291,7 @@ function drawPlan(S) {
     if (!o.wall) for (const u of o.u) prims.push(line('openings', o, basisOf(o, 'u'), 'object', [along(f, u, -f.t / 2), along(f, u, f.t / 2)].map(page), more));
     if (open(o) && !up) prims.push(...leaves(o, f, page, more));
   }
-  const over = up ? [] : m.items.filter(i => show(i) && i.shapes.length && i.box[2] >= cz && i.box[2] < roof && !['roof', 'site', 'context', 'exterior'].includes(i.layer) && !['slab', 'ceiling'].includes(i.type) && (one ? i.room ? v.rooms.includes(i.room) : overlap(pageBox(i.box), bounds) && i.layer === 'structure' : i.storey === s.id || i.layer === 'structure'));
+  const over = up ? [] : m.items.filter(i => show(i) && i.shapes.length && i.box[2] >= cz && i.box[2] < roof && !['roof', 'site', 'context', ...(m.object ? [] : ['exterior'])].includes(i.layer) && !['slab', 'ceiling'].includes(i.type) && (one ? i.room ? v.rooms.includes(i.room) : overlap(pageBox(i.box), bounds) && i.layer === 'structure' : i.storey === s.id || i.layer === 'structure'));
   for (const i of over) for (const l of regions([{loops: i.shapes.map(shadow).map(l => l.map(page)), tag: i}])) for (const p of clipRing(l.pts, clip)) prims.push(line(i.layer === 'services' ? 'services' : 'overhead', i, i.basis, 'symbol', p.pts, {dash: 'overhead', ...(p.close ? {close: true} : {}), ...changed(S, i)}));
   if (!up) prims.push(...stairPrims(S, s, cz, page, one ? bounds : null));
 

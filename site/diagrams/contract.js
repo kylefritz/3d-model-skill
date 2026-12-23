@@ -58,15 +58,15 @@ export const LAYERS = [
 // dimensions whose basis isEstimate() are not drawn, and the footer says how many were left out.
 
 const LETTER = {house: 'f', floor: 'f', room: 'r', outside: 'o', object: 'r'};
-// What two groups and three layers are called when the diagram is of a thing ("subject": "object"), not a building.
-export const OBJECT_NAMES = {Building: 'Frame and floor', Contents: 'Parts', structure: 'Frame', fixtures: 'Parts', services: 'Lights and wiring', 'dims-items': 'Sizes of parts', labels: 'Names of parts', site: 'The floor'};
+// What these groups and layers are called when the diagram is of a thing ("subject": "object"), not a building.
+export const OBJECT_NAMES = {Building: 'Frame and floor', Contents: 'Parts', structure: 'Frame', fixtures: 'Parts', services: 'Lights and wiring', 'dims-items': 'Sizes of parts', labels: 'Names of parts', site: 'The floor', exterior: 'Posts, steps, guards'};
 // Which layers start on. In a ceiling plan the lights are the point; furniture on the floor is not.
 export function defaultLayers(kind, detail) {
   const on = new Set(LAYERS.filter(l => l.on.includes(LETTER[detail] || 'f')).map(l => l.id));
   if (kind === 'ceiling') { on.add('services'); for (const l of ['furniture', 'fixtures', 'swings', 'overhead', 'dims-items']) on.delete(l); }
   if (kind === 'wall') { on.add('trim'); on.add('dims-heights'); }
   if (kind === 'above') on.add('names');
-  if (detail === 'object') for (const l of ['site', 'services']) on.add(l);
+  if (detail === 'object') for (const l of ['site', 'services', 'exterior']) on.add(l);
   return on;
 }
 

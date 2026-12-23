@@ -137,7 +137,7 @@ export function loadModel(json) {
   if (!pts.length) for (const o of m.openings) { const f = frameOf(o.line); pts.push(...quad(f, o.t, ...o.u)); }
   m.bounds = pts.length ? boxOf(pts) : [0, 0, 120, 120];
   m.z = [Math.min(...zs), Math.max(...zs)];
-  if (m.object) m.storeys.forEach((s, i) => { if (J.storeys[i].cut == null) s.cut = Math.ceil(m.z[1] - s.z) + 1; });   // a thing seen from above isn't cut unless someone asks
+  if (m.object) m.storeys.forEach((s, i) => { s.clear = Math.ceil(m.z[1] - s.z) + 1; if (J.storeys[i].cut == null) s.cut = s.clear; });   // a thing seen from above isn't cut unless someone asks
   return m;
 }
 const BUILDING = new Set(['walls', 'openings', 'structure', 'roof', 'exterior', 'stairs']);
@@ -361,7 +361,7 @@ export function layersPresent(m) {
   if (m.rooms.length) dims('names', 'areas', 'structure', 'dims-rooms', 'dims-heights');
   for (const i of m.items) {
     on.add(i.layer);
-    if (isPart(m, i)) { if (m.object) dims('dims-heights'); dims('dims-items', 'labels'); const s = m.by.storeys.get(i.storey); if (i.box[2] >= s.z + s.cut) on.add('overhead'); }
+    if (isPart(m, i)) { if (m.object) dims('dims-heights'); dims('dims-items', 'labels'); const s = m.by.storeys.get(i.storey); if (i.box[2] >= s.z + (m.object ? 1 : s.cut)) on.add('overhead'); }   // the cut of a thing comes down to 1 in
   }
   if ([m.storeys, m.rooms, m.walls, m.openings, m.stairs, m.items].some(l => l.some(t => t.basis === 'estimated' || t.basis === 'unknown' || Object.values(t.basis_of || {}).some(b => b === 'estimated' || b === 'unknown')))) on.add('estimated');
   return new Set(LAYERS.map(l => l.id).filter(id => on.has(id)));

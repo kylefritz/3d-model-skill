@@ -74,6 +74,23 @@ test('SVG, PDF and DXF come out of each view, sizes on them', () => {
     assert.equal(fitDims(d, {width: 900, height: 700}).dropped, 0, d.title);
   }
 });
+test('a cut the data asks for is where it starts, not as high as it goes', () => {
+  const j = copy(); j.storeys[0].cut = 20; const m = loadModel(j), st = m.storeys[0]; assert.equal(completeView(m, {kind: 'plan'}).at, 20);
+  assert.ok(st.clear > m.z[1] - st.z); assert.match(drawView(m, {kind: 'plan', at: st.clear}).subtitle, /nothing cut/);
+});
+test('what a lower cut leaves overhead can be turned off, posts and guards too', () => {
+  assert.ok(layersPresent(M).has('overhead'), 'the cut starts above everything and can come down');
+  const j = copy(); j.items = [{...j.items.find(i => i.id === 'tray'), type: 'guard'}]; delete j.levels; const m = loadModel(j);
+  assert.ok(drawView(m, {kind: 'plan', at: 20}).prims.some(p => p.layer === 'overhead' && p.id === 'tray'));
+});
+test('a part of any type is drawn from the start', () => {
+  for (const type of ['post', 'guard', 'step', 'deck', 'column', 'light', 'other', 'table']) {
+    const j = copy(); j.items = [{...j.items.find(i => i.id === 'tray'), type}]; const m = loadModel(j);
+    for (const v of [{kind: 'plan'}, {kind: 'side', side: 'front'}, {kind: 'section'}]) {
+      const d = drawView(m, v), on = defaultLayers(d.view.kind, d.view.detail); assert.ok(d.prims.some(p => p.id === 'tray' && p.t !== 'text' && on.has(p.layer)), `${type}, ${v.kind}`);
+    }
+  }
+});
 test('a building is as it was: a level is one more height, and the default sides keep their names', () => {
   const b = copy(); delete b.subject; delete b.sides; const m = loadModel(b); assert.equal(m.object, false); assert.match(m.sides[0].name, /of the plan$/); assert.equal(m.storeys[0].cut, 48);
   const o = copy(); delete o.sides; assert.deepEqual(loadModel(o).sides.map(s => s.name), ['Front', 'Right side', 'Back', 'Left side']);

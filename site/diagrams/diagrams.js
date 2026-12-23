@@ -654,7 +654,7 @@ export function mountDiagrams(o) {
     pickHint.textContent = thing ? v.kind === 'section' ? 'Drag the orange line to move the cut.' : v.kind === 'plan' ? 'Bring the cut down to see inside.' : '' : here.length ? (v.kind === 'section' ? 'Drag the orange line to move the cut. ' : '') + (wide ? 'Click a room. Shift-click adds one. Click beside the house for the outside.' : 'Tap rooms to add or drop them. Tap beside the house for the outside.') : 'Rooms are not in the data, so pick a floor.';
     fill(eraSeg, model.eras?.length > 1 ? [...model.eras.map(x => ({k: x.id, t: x.name, on: v.era === x.id, go: () => setEra(x.id)})), {k: 'both', t: 'Both', name: 'Both: what goes and what is new', on: v.era === 'both', go: () => setEra('both')}] : []);
     atRow.hidden = v.kind !== 'plan';
-    if (v.kind === 'plan') { const st = model.storeys.find(x => x.id === v.storey); atIn.min = thing ? 1 : 6; atIn.max = String(thing ? st.cut : Math.round(st?.ceiling || 108)); atIn.value = v.at; atOut.textContent = cutText(v.at); }
+    if (v.kind === 'plan') { const st = model.storeys.find(x => x.id === v.storey); atIn.min = thing ? 1 : 6; atIn.max = String(thing ? st.clear : Math.round(st?.ceiling || 108)); atIn.value = v.at; atOut.textContent = cutText(v.at); }
     wholeBtn.hidden = !v.rooms.length;
     north.hidden = !up2 || model.frame.up_bearing == null;
     if (!north.hidden) { const a = -(model.frame.up_bearing + model.frame.turn); north.firstChild.style.transform = `rotate(${a}deg)`; north.setAttribute('aria-label', 'North arrow'); }

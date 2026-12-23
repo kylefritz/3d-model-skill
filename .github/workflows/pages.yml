@@ -25,7 +25,11 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3   # no floating major tag; pin the release
       - run: uv run model/build.py
       - run: uv run model/drawings.py
+      # the drawing set: cover to schedules from the model; current, complete, readable, to scale; and the check fails when it should
       - run: uv run model/diagram.py
+      - run: uv run tools/drawing_set.py model/sheets.yaml
+      - run: uv run tools/drawing_set.py model/sheets.yaml --check
+      - run: uv run tools/test_drawing_set.py
       - run: uv run model/check.py
       # do the parts fit: overlaps, floating parts, doors that hit something; and the check fails when it should
       - run: uv run model/geometry.py

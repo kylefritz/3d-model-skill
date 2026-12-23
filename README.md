@@ -27,6 +27,8 @@ LiDAR scans to plan a back porch. Every dimension says where it came from
   hour (shadows included), **floor-plan cuts**, the **scan** as a point layer over a
   ghosted model, lot lines, a north indicator
   ([docs/viewer.md](docs/viewer.md#the-north-indicator)), and save/load/PNG/GLB export
+- **A drawing set**, cover to schedules: site, floor plans, demolition, roof, elevations and sections,
+  cut from the model at true scale (SVG, PDF, DXF), estimates marked, prepared for permit review.
 - **Construction drawings** for whatever's on screen: the slider install (elevation, jamb
   plan, head and sill) for each door, and the porch railing for each guard height and
   depth, with a cut list and a buy list. Web pages you can read on a phone, and PDFs.
@@ -88,6 +90,7 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3. No other installs.
 $ make check
 wrote 73 GLBs, 12.40 MB, 143724 faces
 wrote 15 drawing sets to site/drawings/
+wrote 10 sheets to site/drawings/set/: SVG, PDF and DXF each, example-house-drawings.pdf, source 03e510e5ec85
 ok: 73 GLBs, first load 0.68 MB, all 12.40 MB
 ok   31983 solids in 23 scenes, 476 motion poses: 0 failing
 $ make serve            # http://localhost:8000
@@ -126,7 +129,9 @@ Start with a page that says what the model is for and how close it has to be:
    generator writes and the viewer reads. Colors recolor named materials, swaps load
    pre-built GLBs, ranges slide named nodes, steps are sliders over pre-built shapes.
    Tours are keyframed camera paths that can change options as they go.
-4. **[Drawings](docs/drawings.md):** SVG sheets, a cut list and a buy list generated from
+4. **[Drawings](docs/drawings.md):** the drawing set, cut from the GLBs by a small Blender-free tool any
+   model can use, with a check that measures every dimension against the model again. Then SVG
+   installation sheets, a cut list and a buy list generated from
    the same layout functions as the model, checked for readability, for drawn = cut =
    bought, against cuts through the GLBs, and for anything the buy list leaves out.
    **[Viewer](docs/viewer.md):** existing/proposed, light and sun, plan cuts, evidence,

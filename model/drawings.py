@@ -541,7 +541,9 @@ def main():
     (OUT / "index.html").write_text(
         f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>Drawings</title><style>{CSS}</style></head><body><main><p><a href="../">← 3D model</a></p><h1>Construction drawings</h1>'
-        f'<p class="lede">Drawn from the same numbers as the 3D model, so picking a different door gives you a different set.</p><ul>{links}</ul></main></body></html>')
+        f'<p class="lede">Drawn from the same numbers as the 3D model, so picking a different door gives you a different set.</p>'
+        f'<h2>The whole house</h2><p><a href="set/">The drawing set</a>: site, floor plans, demolition, roof, elevations, sections and schedules, prepared for permit review. '
+        f'<a href="set/example-house-drawings.pdf">PDF</a></p><h2>One job at a time</h2><ul>{links}</ul></main></body></html>')
     (OUT / "takeoff.json").write_text(json.dumps(takeoff, indent=1) + "\n")
     print(f"wrote {len(index)} drawing sets to {OUT.relative_to(build.ROOT)}/")
 

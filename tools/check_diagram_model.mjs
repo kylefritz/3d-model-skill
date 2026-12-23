@@ -117,7 +117,7 @@ test('a room is dimensioned wall by wall, a floor by its outline', () => {
 });
 test('a ceiling plan shows what is overhead, not mirrored', () => {
   const c = draw(M, {kind: 'ceiling', storey: 'first'}), p = draw(M, {kind: 'plan', storey: 'first'}); assert.ok(c.prims.some(q => q.id === 'kitchen-light' && q.layer === 'services')); assert.ok(!c.prims.some(q => q.layer === 'furniture'));
-  assert.deepEqual(poche(c).map(q => q.id).sort(), poche(p).map(q => q.id).sort()); assert.deepEqual(c.page.right, p.page.right); assert.ok(c.prims.some(q => q.text === `9'-2" ceiling`));
+  assert.deepEqual(poche(c).map(q => q.id).sort(), poche(p).map(q => q.id).sort()); assert.deepEqual(c.page.right, p.page.right); assert.ok(c.prims.some(q => q.text === `±9'-2" ceiling`));
 });
 
 // ---------------------------------------------------------------- 3 and 4. sections
@@ -226,8 +226,8 @@ test('one field can be less sure than the rest, and that shows everywhere it is 
 });
 test('what the example only guessed is marked as a guess', () => {
   const est = (id, f) => { const t = [...json.storeys, ...json.rooms, ...json.openings, ...json.items].find(t => t.id === id); return isEstimate(t.basis_of?.[f] || t.basis); };
-  for (const [id, f] of [['second', 'ceiling'], ['front-bedroom', 'ceiling'], ['study', 'ceiling'], ['wing-rear-win-12', 'u'], ['rear-door', 'u'], ['rear-door', 'head'], ['coping', '']]) assert.ok(est(id, f), `${id} ${f}`);
-  assert.ok(!est('first', 'ceiling') && !est('rear-door', 'sill')); assert.equal(json.rooms.find(r => r.id === 'kitchen').source, 'scan');
+  for (const [id, f] of [['first', 'ceiling'], ['kitchen', 'ceiling'], ['second', 'ceiling'], ['front-bedroom', 'ceiling'], ['study', 'ceiling'], ['wing-rear-win-12', 'u'], ['rear-door', 'u'], ['rear-door', 'head'], ['coping', '']]) assert.ok(est(id, f), `${id} ${f}`);
+  assert.ok(!est('second', 'z') && !est('rear-door', 'sill')); assert.equal(json.rooms.find(r => r.id === 'kitchen').source, 'scan');
   const top = draw(M, {kind: 'section'}).levels.find(l => l.name === 'Top of the building'); assert.equal(top.basis, 'estimated'); assert.equal(top.short, 'Top');
   assert.ok(draw(M, {kind: 'plan', rooms: ['kitchen']}).notes.some(n => n.startsWith('Good to about 1"') && n.includes('Kitchen')), 'how good a scan is, said'); assert.ok(!draw(M, {kind: 'plan', rooms: ['living']}).notes.some(n => n.startsWith('Good to about') && n.includes('Living')));
 });

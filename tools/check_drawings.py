@@ -152,7 +152,31 @@ def run(base, pdf=False):
                     page.emulate_media(media="print")
                     page.pdf(path=str(out), format="Letter", margin={k: "0.5in" for k in ("top", "bottom", "left", "right")}, print_background=True)
                 page.close()
+        fails += drawing_set(b, base.rstrip("/") + "/set/")
         b.close()
+    return fails
+
+
+def drawing_set(b, base):
+    """The whole-house set (tools/drawing_set.py checks its sheets; this is its pages, on a phone)."""
+    fails = []
+    index = ROOT / "site/drawings/set/sheets.json"
+    if not index.exists():
+        return ["no drawing set: run make sheets"]
+    page = b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    for name in ["", *(s["file"] + ".html" for s in json.loads(index.read_text())["sheets"])]:
+        page.goto(base + name, wait_until="networkidle")
+        if page.evaluate("document.documentElement.scrollWidth") > 390:
+            fails.append(f"set/{name}: the page scrolls sideways on a phone")
+        page.evaluate("document.querySelectorAll('img').forEach(i => { i.loading = 'eager'; })")
+        page.wait_for_function("[...document.images].every(i => i.complete)")
+        if page.evaluate("[...document.images].some(i => !i.naturalWidth)"):
+            fails.append(f"set/{name}: a sheet doesn't load")
+        # the drawings scroll in their own box at a size where the smallest lettering, 8 points, is MIN_PX or more
+        px = page.evaluate("Math.min(99, ...[...document.querySelectorAll('.crop img')].map(i => 8 * i.width / (i.naturalWidth * 0.75)))")
+        if px < MIN_PX:
+            fails.append(f"set/{name}: labels are {px:.1f}px on a phone (min {MIN_PX})")
+    page.close()
     return fails
 
 

@@ -126,11 +126,11 @@ def walls_and_openings(spec, p, doors, door_id, has):
     walls = [
         wall_of("front", "Front wall", front, T, main),
         wall_of("rear-main", "Rear wall, main block", rear_main, T, main),
-        wall_of("wing-west", "Wing, west wall", wing_west, T, wing),
+        wall_of("wing-west", "Wing, left wall", wing_west, T, wing),
         wall_of("wing-rear", "Wing, rear wall", rear, T, wing),
-        box_wall("party-west", "West party wall", 0, T, T, D - T, p["soil"], p["roof"], main, type="party", material="brick"),
-        box_wall("party-east", "East party wall", W - T, W, T, D, p["soil"], p["roof"], main, type="party", material="brick"),
-        box_wall("party-wing", "East party wall, wing", W - T, W, D, p["wy1"] - T, p["soil"], p["wing_roof"], wing, type="party", material="brick"),
+        box_wall("party-west", "Left party wall", 0, T, T, D - T, p["soil"], p["roof"], main, type="party", material="brick"),
+        box_wall("party-east", "Right party wall", W - T, W, T, D, p["soil"], p["roof"], main, type="party", material="brick"),
+        box_wall("party-wing", "Right party wall, wing", W - T, W, D, p["wy1"] - T, p["soil"], p["wing_roof"], wing, type="party", material="brick"),
         box_wall("back-pier", "Pier between dining room and kitchen", p["wx0"], p["wx0"] + T, D - T, D, p["soil"], p["f1"], main, type="partition", material="brick"),
         box_wall("back-wall", "Wall between back bedroom and study", p["wx0"], W - T, D - T, D, p["f1"], p["roof"], main, type="partition", material="brick"),
     ]
@@ -280,8 +280,8 @@ def rooms_of(spec, p, walls):
             out.append({"id": r["id"], "name": r["name"], **({"label": r["label"]} if r.get("label") else {}), "storey": storey, "poly": poly,
                         "ceiling": n(top - z[storey]), **({"open": openings} if openings else {}),
                         # the walls are taped or scanned; where one room stops and the next starts is a choice
-                        # upstairs the ceiling is drawn an inch below the roof deck, and nobody measured that inch
-                        **(guessed(src, "ceiling", why=words) if storey == "second" else known(src, note=words))})
+                        # and no ceiling was measured: each is a floor or a roof that was, less a thickness that wasn't
+                        **guessed(src, "ceiling", why=words)})
     d, W = spec["porch"]["depth"], p["W"]
     out.append({"id": "porch", "name": "Front porch", "label": "Porch", "storey": "first", "outdoor": True, "floor": n(-spec["porch"]["floor_below_threshold"]),
                 "ceiling": n(spec["porch"]["ceiling"]), "poly": [xy((0, -d)), xy((W, -d)), xy((W, 0)), xy((0, 0))], "open": [0, 1, 3], **known(spec["porch"]["source"])})
@@ -299,7 +299,8 @@ def diagram():
     (old, old_stair), (new, new_stair) = porch_items(spec, p, now, None), porch_items(spec, p, chosen, None)
     fd, T, W = spec["main"]["floor_depth"], p["T"], p["W"]
     storeys = [
-        {"id": "first", "name": "First floor", "short": "1st", "z": 0, "ceiling": n(p["f1"] - fd), "cut": 48, **known(spec["main"]["source"])},
+        {"id": "first", "name": "First floor", "short": "1st", "z": 0, "ceiling": n(p["f1"] - fd), "cut": 48,
+         **guessed(spec["main"]["source"], "ceiling", why="Floor to floor was measured; the floor's own thickness is a stand-in, so the ceiling under it is too.")},
         {"id": "second", "name": "Second floor", "short": "2nd", "z": n(p["f1"]), "ceiling": n(p["f2"] - 1), "cut": 48,
          **guessed(spec["main"]["source"], "ceiling", why="The ceiling is drawn an inch below the roof deck, which was measured; the inch was not.")},
     ]
@@ -309,7 +310,7 @@ def diagram():
         "about": "A made-up two-storey brick rowhouse. Not a real address.",
         "units": "in",
         "generated": {"by": "model/diagram.py", "source_sha256": fingerprint()},
-        "frame": {"x": "along the front, west to east", "y": "from the front wall toward the yard", "z": "up; first-floor finished floor is 0", "up_bearing": spec["site"]["y_bearing"], "turn": 0},
+        "frame": {"x": "along the front, left to right as seen from the street", "y": "from the front wall toward the yard", "z": "up; first-floor finished floor is 0", "up_bearing": spec["site"]["y_bearing"], "turn": 0},
         "eras": [{"id": "existing", "name": "Existing"}, {"id": "proposed", "name": "Proposed"}], "era": "proposed",
         "storeys": storeys,
         "rooms": rooms_of(spec, p, walls),
@@ -318,7 +319,7 @@ def diagram():
         "stairs": by_era([old_stair], [new_stair]),
         "items": [*shell_items(spec, p), *by_era(old, new), *furniture(spec, {s["id"]: s["z"] for s in storeys})],
         "sides": [{"id": "front", "name": "Front", "look": [0, 1]}, {"id": "rear", "name": "Rear", "look": [0, -1]},
-                  {"id": "west", "name": "West side", "look": [1, 0]}, {"id": "east", "name": "East side", "look": [-1, 0]}],
+                  {"id": "west", "name": "Left side", "look": [1, 0]}, {"id": "east", "name": "Right side", "look": [-1, 0]}],   # as seen from the street: the front faces 120 degrees, so no side faces west or east
         "cuts": [{"id": "A", "name": "Front to back", "line": [[n(mid), -132], [n(mid), n(p["wy1"] + 96)]], "look": "left"},
                  {"id": "B", "name": "Across the living room", "line": [[-12, 100], [n(W + 12), 100]], "look": "left"}],
         "notes": ["Furniture and fixtures are made up to show the diagrams; the 3D model doesn't draw them yet.",

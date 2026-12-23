@@ -1,6 +1,6 @@
 ---
 name: 3d-model
-description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make construction drawings, a cut list or a buy list from the model, get floor plans, sections, elevations or a dimensioned 2D diagram of a room or a whole floor (SVG, PNG, PDF, DXF), record an animated walkthrough, check the model against photos by standing where each was taken with the photo laid over the model, publish or fix the viewer (Walk mode, the phone joystick, the mini map, the 2D diagrams, the north indicator, the Comment button), read and answer the notes people send from the viewer, or make a model agent accessible (agents.md, llms.txt, an agent kit) so someone else's AI can build on it.
+description: Build a measured, parametric 3D model of a house from phone LiDAR scans, tape measurements and spec sheets, and publish it as a static web viewer (GitHub Pages or Cloudflare). Use when someone wants to scan a house or room, turn a scan into a clean model, show design options (paint, siding, a new door, porch colors) in a browser, register a scan to a model, make construction drawings, a permit-review drawing set (plans, elevations, sections, schedules), a cut list or a buy list from the model, get floor plans, sections, elevations or a dimensioned 2D diagram of a room or a whole floor (SVG, PNG, PDF, DXF), record an animated walkthrough, check the model against photos by standing where each was taken with the photo laid over the model, publish or fix the viewer (Walk mode, the phone joystick, the mini map, the 2D diagrams, the north indicator, the Comment button), read and answer the notes people send from the viewer, or make a model agent accessible (agents.md, llms.txt, an agent kit) so someone else's AI can build on it.
 ---
 
 # 3d-model
@@ -15,7 +15,7 @@ construction drawings for each, and two animated tours.
 brief -> capture (LiDAR + tape) -> register -> model/house.yaml (numbers + sources)
   -> model/build.py -> site/ (house.glb, options/*.glb, controls.json)
   -> model/drawings.py -> site/drawings/ (sheets, cut list, buy list, PDFs)
-  -> model/diagram.py -> site/data/diagram.json (what the 2D diagrams draw from)
+  -> model/diagram.py -> site/data/diagram.json -> tools/drawing_set.py -> site/drawings/set/ (plans to schedules)
   -> make check (numbers, drawings, and make geometry: do the parts fit)
   -> make look, read, fix, look again -> publish (GitHub Pages or Cloudflare)
 ```
@@ -202,7 +202,22 @@ For one part, frame the shot from its bounding box and hide what's in front.
 
 ## 6. Drawings, cut list, buy list
 
-Follow `docs/drawings.md`. The rule is **one set of numbers**: drawings call the same
+Every model ships a **drawing set** (`docs/drawings.md`, "The drawing set"): cover, site, plans, roof,
+elevations, sections and schedules, as SVG, PDF at true scale and layered DXF, drawn from
+`diagram.json` and the viewer's own GLBs. No Blender.
+
+1. Pick the `profile` in `model/sheets.yaml`: `permit-review` for a change, `existing-record` for a
+   building as it is, `interior`, or `object`. It decides which sheets are required. A sheet you leave
+   out needs a reason under `omitted:`.
+2. Give each design state its GLBs, each material a role, and each sheet a `brief`, how `sure` it is
+   and what is `open`. Never type a dimension there.
+3. `make sheets`, then `--check` (current, complete, readable, true to the model, to scale, estimates
+   marked), then `--png` and **read every sheet**, whole and at phone width, two rounds.
+4. **"Prepared for permit review", never "permit-ready".** Don't draw a seal, a surveyed lot line, a beam
+   size or a footing that nobody supplied. The cover lists who has to supply what.
+5. Link it from the viewer and list the PDF and DXFs in `handoff.json`.
+
+Then the close-up **installation sheets**, one per piece of work. The rule is **one set of numbers**: they call the same
 layout functions the 3D generator does (`build.rear_opening`, `build.rail_runs`,
 `build.baluster_layout`), never a copy. Add new ones to `build.py` and use them in
 both places.
@@ -402,6 +417,8 @@ These are part of every site, not extras. Check each one off before showing a mo
 - [ ] **The handoff** (`handoff.json`, `handoff/AGENTS.md`): `/agents.md`, `/llms.txt`, the
       agent kit zip and a "Build on this model" link, so someone else's AI can build on it.
       Section 9.
+- [ ] **Drawings** (`model/sheets.yaml`, `/drawings/set/`): the sheets its profile requires, checked,
+      linked from the viewer and in the kit, every estimate marked, every sheet read twice. Section 6.
 - [ ] **A look record** (`model/looks/`), two rounds or more, nothing open, its sheets in the pull
       request; and `make geometry` clean but for its ledger. Section 5.
 - [ ] **Browser checks pass on a desktop and a phone**: `make test-controls`,

@@ -1,0 +1,173 @@
+# The drawing set: which sheets, which cuts, what scale (docs/drawings.md, tools/drawing_set.py).
+# No dimension is typed here. Plans, chains and schedules read site/data/diagram.json; lines come from the
+# GLBs the viewer shows; a height is a reference into the data (wall:front.top). What a person writes here is
+# judgement: what a sheet is for, how sure it is, and what is still open.
+
+root: ..
+data: site/data/diagram.json
+out: site/drawings/set
+size: ARCH C                 # 24 x 18 in. Prints at half size on 12 x 9 for a desk
+profile: permit-review       # what the set must have: tools/drawset/check.py PROFILES
+sources: [model/*.yaml, model/build.py, model/diagram.py]     # a change to these makes the set stale
+
+project:
+  slug: example-house
+  title: Example house
+  subtitle: "Rear sliding door and front porch roof. Existing and proposed."
+  about: "A made-up two-storey brick rowhouse with a rear wing and a front porch. It has no address and no lot on record: it shows what a set drawn from a model looks like."
+
+links:
+  - {href: ../../, text: 3D model}
+  - {href: ../, text: All drawings}
+
+states:                      # the same slots the viewer loads (options.yaml): existing, then proposed
+  existing:
+    name: Existing
+    era: existing
+    glbs: [site/model/house.glb, site/options/cladding-brick.glb, site/options/rear-none-brick.glb, site/options/door-none.glb, site/options/porch-1-36-8.glb]
+  proposed:
+    name: Proposed
+    era: proposed
+    glbs: [site/model/house.glb, site/options/cladding-brick.glb, site/options/rear-andersen200-brick.glb, site/options/door-andersen200.glb, site/options/porch-2-36-8.glb]
+
+materials:                   # what each material in the GLBs is, for pens and fills. Patterns allowed
+  wall: [cladding.*, interior.wall, concrete]
+  floor: [interior.floor, porch.floor, porch.ceiling, roof, roof.metal]
+  glass: [glass]
+  ground: [ground]
+  roof: [roof, roof.metal]
+  site: [fence, street]
+  context: [context, context.trim]
+  plan_omit: [door.front, hardware]      # the front door is drawn open, by the data
+  estimated: [porch.*, roof.metal, fence]   # house.yaml: porch and site are `source: estimate`
+
+finishes:                    # numbered where they show, and named in the title strip. Say so where nobody knows
+  - {of: [cladding.brick], text: "Brick, 12 in wall. New brick beside the new door to match."}
+  - {of: [interior.wall], text: "Party walls, inside faces and ceilings. Plaster or bare brick: not recorded."}
+  - {of: [concrete], text: "Concrete: lintels, sills, coping, landing, steps and post bases."}
+  - {of: [roof], text: "Flat roof. Its covering is not recorded."}
+  - {of: [roof.metal], text: "Standing-seam metal on the porch roof."}
+  - {of: [paint.trim], text: "Painted cornice and trim."}
+  - {of: [porch.trim, porch.ceiling], text: "Painted wood: porch posts, beam, ceiling and guard."}
+  - {of: [porch.floor], text: "Porch deck boards. The frame under them is not recorded."}
+  - {of: [interior.floor], text: "Floor boards. The 10 in from board to ceiling is a stand-in for joists nobody has seen."}
+
+patterns: {cladding.brick: 8}   # inches between the lines drawn: every third brick course (3 courses = 8 in)
+
+grade: item:sidewalk.top
+levels:                      # drawn at the left of every elevation and section
+  - {name: Grade, of: item:sidewalk.top}
+  - {name: Porch floor, of: room:porch.floor, chain: false, only: [front, west, east, A]}
+  - {name: First floor, of: storey:first}
+  - {name: Second floor, of: storey:second}
+  - {name: Wing wall top, of: wall:wing-west.top, chain: false, only: [rear, west, east, A]}
+  - {name: Parapet, of: wall:front.top, only: [front, rear, west, east, A]}
+  - {name: Top of coping, of: item:coping.top, chain: false, overall: true, only: [front, rear, west, east, A]}
+  - {name: Main roof, of: item:roof.top, only: [B]}
+
+stays: [landing, porch-deck, porch-posts, porch-guard]      # near the work and easy to take for part of it
+
+lot: {file: site/controls.json, key: site.lot, basis: estimated, source: "house.yaml site (estimate)"}
+
+related:
+  - {title: Rear slider installation, where: "drawings page, door-andersen200: elevation, jamb, head and sill, cut and buy lists"}
+  - {title: Front porch railing, where: "drawings page, porch-36-8: elevation, plan, cut and buy lists"}
+
+by_others:
+  - [Permit office, "Which sheets it wants, on what size, sealed or not. Ask before you print."]
+
+sheets:
+  - number: G-001
+    title: Cover sheet
+    kind: cover
+    brief: What the set covers, what changes, where every number came from, and what someone else has to supply.
+    open: ["The two lintels over the new rear opening have no size: an engineer's job."]
+    rows: [[{kind: corner, turn: 34, tilt: 24, fit: [8.0, 10.5], from: "street, looking down"}]]
+
+  - number: C-101
+    title: Site plan
+    kind: site
+    brief: The house on its lot, with the distances to the lot lines as the model has them.
+    sure: "House: taped and scanned. Lot, fence, paving and street: estimated. No setback here can be used for zoning until a surveyor locates the lines."
+    notes: ["North is the model's stated bearing, not a survey bearing.", "The new porch roof covers the same ground as the old one. Nothing else on the lot changes."]
+    open: [Boundary survey., Grades at the corners of the house and at the street.]
+    rows:
+      - - kind: site
+          scale: 1" = 10'
+          house: Existing house
+          around: [17', 26', 17', 2']
+          labels:
+            - {text: Sidewalk, at: [8', -16']}
+            - {text: Street, at: [8', -30']}
+            - {text: Neighbour, at: [-8', 16'], rot: 90}
+            - {text: Neighbour, at: [24', 16'], rot: 90}
+            - {text: "Landing stays", at: [8', 55']}
+            - {text: Back yard, at: [8', 62']}
+
+  - number: A-101
+    title: Existing floor plans
+    kind: plan
+    state: existing
+    brief: Both floors as they are today, cut 4 ft above each floor.
+    sure: "Walls and front windows taped; the rear wing scanned, good to 1 in. Living and dining are one space: the line between them is where the furniture divides it, so their sizes are marked ±."
+    rows: [[{kind: plan, storey: first}, {kind: plan, storey: second}]]
+
+  - number: D-101
+    title: Demolition
+    kind: demolition
+    state: existing
+    brief: What comes out of the rear wall and off the front porch. It is the existing model less the proposed one, so nothing is left off by hand.
+    sure: "The hole for the door is its rough opening plus an estimated 1 1/2 in wood buck. The porch is an estimate throughout. What is inside the wall is not known."
+    notes: ["Shore the floor and the wall above before any brick comes out, to an engineer's design.", "Drawing 2 says where to cut. The old lintel comes out whole; the new one bears past the opening on each side.", "The rear landing stays: check that it meets the new sill."]
+    open: ["What bears on the rear wall over the opening.", "Whether pipes or wires run in it.", "How the porch roof is fixed to the front wall."]
+    rows:
+      - - {kind: plan, storey: first, compare: proposed, demolition: true, title: First floor demolition plan}
+        - {kind: elevation, side: rear, compare: proposed, demolition: true, title: Rear demolition elevation}
+        - - {kind: elevation, side: front, compare: proposed, demolition: true, title: Front demolition elevation}
+          - {kind: section, cut: A, compare: proposed, demolition: true, title: Porch roof demolition section, crop: {of: "room:porch", pad: [24, 30, 48]}, move: {porch: [0, 70]}}
+
+  - number: A-102
+    title: Proposed floor plans
+    kind: plan
+    state: proposed
+    brief: The sliding door in place of the rear window. The second floor does not change.
+    sure: Door size from the maker's sheet; the hole for it adds an estimated buck. Porch estimated from photos.
+    notes: ["The rear landing stays; it is on C-101.", "The new lintel is on A-201 and A-301, the new porch roof on A-103, A-201 and A-301."]
+    rows: [[{kind: plan, storey: first, compare: existing}, {kind: plan, storey: second, compare: existing}]]
+
+  - number: A-103
+    title: Roof plan
+    kind: roof
+    brief: Roof edges and falls, from above. The porch roof is new; the one it replaces is on D-101.
+    sure: "The main and wing roofs are flat plates in the model; real falls, drains and flashing are not recorded. The porch roof is a design choice."
+    open: ["Fall, drains and condition of the two flat roofs."]
+    rows: [[{kind: roof, compare: existing}]]
+
+  - number: A-201
+    title: Front and rear elevations
+    kind: elevation
+    brief: The house from the street and from the yard as proposed, neighbours left out. As it is today, D-101.
+    sure: "Walls, front door and front windows taped; rear scanned, good to 1 in. The porch is an estimate."
+    notes: ["Lines on the brick are every third course."]
+    rows: [[{kind: elevation, side: front, compare: existing}, {kind: elevation, side: rear, compare: existing}]]
+
+  - number: A-202
+    title: Side elevations
+    kind: elevation
+    brief: "The two sides, left and right as seen from the street. The party walls touch the neighbours and are never seen; they are drawn blank."
+    sure: Wing windows scanned, good to 1 in. The porch is an estimate.
+    rows: [[{kind: elevation, side: west, compare: existing}], [{kind: elevation, side: east, compare: existing}]]
+
+  - number: A-301
+    title: Sections
+    kind: section
+    brief: The house cut front to back and side to side, where the marks on A-102 say.
+    sure: "Floor to floor taped. Floor thickness is a stand-in: joists and direction are not known. Footings are not drawn because nobody has seen them."
+    open: ["Joist size, spacing and direction.", "Footing depth."]
+    rows: [[{kind: section, cut: A, compare: existing, move: {porch: [0, 95]}}], [{kind: section, cut: B, compare: existing, move: {living: [-48, 0], front-bedroom: [-34, 0]}}]]
+
+  - number: A-601
+    title: Schedules
+    kind: schedule
+    brief: Every door, window and room, with where its size came from. Tags match the plans and elevations.
+    notes: ["Measure every opening on site before ordering."]

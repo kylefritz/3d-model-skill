@@ -44,8 +44,13 @@ SHA-256. The whole source is in the repository above.
 {{files}}
 
 Where to look: a dimension and where it came from, `data/house.yaml`; what a parameter changes,
-`data/options.yaml` then `controls.json` `sections` and `slots`; rooms, walls and
-openings as plain rectangles in inches, `data/diagram.json`; rooms and their floors, `controls.json` `minimap`; lumber quantities, `drawings/takeoff.json`.
+`data/options.yaml` then `controls.json` `sections` and `slots`; rooms and their floors,
+`controls.json` `minimap`; rooms, walls and openings in inches with how sure each one is,
+`data/diagram.json`; the house on paper, `drawings/` (one PDF at true scale, DXFs in inches); lumber
+quantities, `drawings/takeoff.json`.
+
+The drawings are prepared for permit review: not a survey, not engineered, not sealed. A size marked
+± is an estimate. Don't pass one on as ready to build from.
 
 ## Measured and estimated
 

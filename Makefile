@@ -1,4 +1,4 @@
-.PHONY: build geometry drawings diagram-data test-diagrams break-diagrams scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build geometry drawings diagram-data test-diagrams break-diagrams sheets test-sheets scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
@@ -9,16 +9,23 @@ geometry: build   ## do the parts fit: overlaps, floating parts, doors that hit 
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
 
-diagram-data:     ## site/data/diagram.json: the house as data the diagrams are drawn from (docs/diagrams.md)
+diagram-data: build ## site/data/diagram.json: the house as data, rooms, walls, openings and how sure (docs/diagrams.md)
 	uv run model/diagram.py
+
+sheets: drawings diagram-data ## site/drawings/set: the drawing set, cover to schedules, SVG, PDF and DXF (docs/drawings.md)
+	uv run tools/drawing_set.py model/sheets.yaml
+
+test-sheets: sheets ## the drawing set's check, then the check checked: break a copy fifty ways
+	uv run tools/drawing_set.py model/sheets.yaml --check
+	uv run tools/test_drawing_set.py
 
 scan-sheets: build ## site/scan/sheets: the scan beside the model, linked from the viewer
 	uv run tools/scan_sheets.py --out site/scan/sheets
 
-kit: drawings scan-sheets diagram-data   ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
+kit: sheets scan-sheets   ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
 	python3 tools/agent_kit.py handoff.json
 
-check: kit        ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff, the parts against each other
+check: kit test-sheets ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff, the parts against each other
 	uv run model/check.py
 	uv run model/geometry.py
 	uv run tools/test_geometry_check.py
@@ -36,7 +43,7 @@ check: kit        ## spec sanity, door fit, option files, size budget, drawn = c
 check-drawings:   ## with `make serve` running: readable labels, then PDFs
 	uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf
 
-serve: drawings scan-sheets diagram-data   ## http://localhost:8000
+serve: sheets scan-sheets   ## http://localhost:8000
 	python3 -m http.server 8000 --directory site
 
 shots:            ## README images from a running `make serve`
@@ -90,7 +97,7 @@ deploy-cloudflare: check   ## migrations first, so the comments table exists bef
 	npx wrangler@4 d1 migrations apply 3d-model-comments --remote
 	npx wrangler@4 deploy
 
-dev: drawings scan-sheets diagram-data   ## the site plus the comments API and a local D1 on http://localhost:8787 (PORT=… to move it; `make serve` has no /api)
+dev: sheets scan-sheets   ## the site plus the comments API and a local D1 on http://localhost:8787 (PORT=… to move it; `make serve` has no /api)
 	npx wrangler@4 d1 migrations apply 3d-model-comments --local
 	npx wrangler@4 dev --port $(or $(PORT),8787)
 

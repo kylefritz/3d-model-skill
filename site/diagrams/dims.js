@@ -71,6 +71,8 @@ export const shown = (layers, basis) => layers.has('estimated') || !isEstimate(b
 export function visible(drawing, layers) { const on = layerSet(drawing, layers); return drawing.prims.filter(p => on.has(p.layer) && shown(on, p.basis)); }
 
 const upright = d => !FLAT.includes(d.view?.kind);
+// a cut can cross a room in several pieces, and each has its own names and rows: the piece a point is in
+const pieceAt = (pieces, p) => pieces && (pieces.find(l => inside(l, p)) || pieces[0]);
 const inside = (loops, [x, y]) => {     // even-odd is enough here: which side of an outline a point is on
   let odd = false;
   for (const l of loops) for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
@@ -93,7 +95,7 @@ function scene(drawing, on) {
   for (const p of visible(drawing, on)) {
     const soft = p.layer === 'context' || (p.layer === 'site' && !up);   // a row may stand on the lawn, not on the porch
     if (p.t === 'fill') {
-      if (p.fill === 'room') rooms.set(p.id, p.loops);
+      if (p.fill === 'room') rooms.set(p.id, [...rooms.get(p.id) || [], p.loops]);
       const hard = p.fill === 'poche';
       fills.push({loops: p.loops, hard, soft, room: p.fill === 'room'});
       if (p.fill !== 'room') for (const l of p.loops) add(l, hard, soft, true, p.layer === 'openings');
@@ -446,7 +448,7 @@ export function layoutDims(drawing, {layers, pxPerIn: k, mine = [], den = 16, ro
   const beside = small && dims.some(d => d.layer === 'dims-heights');      // on a phone, ceiling heights down the side are enough
   const names = rooms.length ? layoutText(drawing, {layers: on, pxPerIn: k}).blocks.filter(b => b.room).map(b => b.box) : [];
   for (const r of rooms) {
-    const up = above(r.angle), n0 = dot(r.stops[0].p, up), poly = sc.rooms.get(r.stops[0].id), offs = [n0];
+    const up = above(r.angle), n0 = dot(r.stops[0].p, up), ends = [r.stops[0].p, r.stops[r.stops.length - 1].p], poly = pieceAt(sc.rooms.get(r.stops[0].id), [(ends[0][0] + ends[1][0]) / 2, (ends[0][1] + ends[1][1]) / 2]), offs = [n0];
     if (poly) {
       const ns = poly.flat().map(p => dot(p, up)), lo = Math.min(...ns), hi = Math.max(...ns);
       for (let i = 1; i < 16; i++) offs.push(lo + (hi - lo) * i / 16);
@@ -528,7 +530,7 @@ export function layoutText(drawing, {layers, pxPerIn: k, dims = []} = {}) {
   for (const p of prims) { const g = p.size === 'name' || p.size === 'area' ? `r/${p.room || p.id}/${p.at}` : `${p.size}/${groups.size}`; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
   const order = {name: 0, area: 0, tag: 1, note: 2};
   for (const g of [...groups.values()].sort((a, b) => order[a[0].size] - order[b[0].size])) {
-    const p = g[0], isRoom = order[p.size] === 0, poly = p.room && sc.rooms.get(p.room), fit = (p.fit ?? Infinity) * k;
+    const p = g[0], isRoom = order[p.size] === 0, poly = p.room && pieceAt(sc.rooms.get(p.room), p.at), fit = (p.fit ?? Infinity) * k;
     const build = scale => {      // the block's lines at one size
       const ls = [];
       for (const q of [...g].sort((a, b) => (b.size === 'name') - (a.size === 'name'))) {

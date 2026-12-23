@@ -31,10 +31,12 @@ export function detailOf(view) {
 }
 const cutHeight = (model, storey) => find(model.storeys, storey)?.cut ?? 48;
 
+const isIn = (r, era) => !!r && (era == null || era === 'both' || !r.eras || r.eras.includes(era));
+
 // A view with only the fields its kind has, so the same picture is always the same link.
 export function tidyView(view, model) {
   const kind = KINDS.includes(view.kind) ? view.kind : 'plan', era = view.era ?? model.era;
-  const rooms = isOutside({kind}) ? [] : (view.rooms || []).filter(id => find(model.rooms, id));
+  const rooms = isOutside({kind}) ? [] : (view.rooms || []).filter(id => isIn(find(model.rooms, id), era));
   const storey = rooms.length ? find(model.rooms, rooms[0]).storey : find(model.storeys, view.storey) ? view.storey : homeStorey(model);
   const v = {kind, detail: detailOf({kind, rooms})};
   if (kind === 'plan' || kind === 'ceiling' || kind === 'wall' || rooms.length) v.storey = storey;
@@ -128,7 +130,8 @@ export function decodeState(string, model) {
     else if (k === 'z') { const n = s.split(',').map(read); if (n.length === 3 && here(n) && n[2] > 0) out.zoom = n; else drop('zoom', s); }
     else drop('setting', k);
   }
-  view.storey = storey ?? undefined;
+  view.storey = storey ?? find(model.rooms, view.rooms?.[0])?.storey;   // a room that is dropped below still says which floor
+  view.rooms = view.rooms?.filter(id => isIn(find(model.rooms, id), view.era ?? model.era) || drop('room', id));   // it is in another version
   if (view.kind === 'wall' && !view.rooms?.length) { drop('wall view: no room to stand in'); view.kind = 'plan'; }
   if (view.kind === 'wall' && !(view.wall < (find(model.rooms, view.rooms[0]).poly?.length ?? 0))) { if (view.wall != null) drop('wall', view.wall); view.wall = 0; }
   if (view.kind === 'side' && !model.sides?.length) { drop('side view'); view.kind = 'plan'; }

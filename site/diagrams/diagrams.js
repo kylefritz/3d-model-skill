@@ -21,7 +21,7 @@
 // are never touched and never fight these. Styles: diagrams.css, themed with --dg-* custom properties.
 
 import {FLAT, LAYERS, PAPERS, SCALES, DISCLAIMER, viewKey, defaultLayers, isEstimate} from './contract.js';
-import {capabilities, layersPresent, pick, roomWalls, roomSize, floorArea} from './model.js';
+import {capabilities, layersPresent, pick, roomWalls, roomSize, roomsIn, floorArea} from './model.js';
 import {completeView, moveCut, turnCut} from './project.js';
 import {createDrawer} from './worker.js';
 import {feet, areaText, layoutDims, fitDims, snapPoints, snapTo, makeDim, moveDim, resnap, dimLines} from './dims.js';
@@ -189,6 +189,7 @@ export function mountDiagrams(o) {
   const curStorey = () => S.view.storey || recall.storey || homeStorey(model);
   const curRooms = () => isOutside(S.view) ? [] : S.view.rooms;
   const base = () => ({storey: curStorey(), rooms: curRooms(), era: S.view.era});
+  const setEra = era => { const was = S.view.rooms, rooms = roomsIn(model, was, era); go({...S.view, era, rooms, ...(rooms[0] === was[0] ? {} : {wall: undefined, ...(S.view.kind === 'wall' && !rooms.length ? {kind: 'plan'} : {})})}); };
   const caps = () => capabilities(model, base());
   const room = id => model.rooms.find(r => r.id === id);
   const walls = id => roomWalls(model, id).filter(w => !w.open);
@@ -375,7 +376,7 @@ export function mountDiagrams(o) {
     const bits = [];
     const two = laid.dims.filter(d => d.layer === 'dims-rooms');   // what the drawing itself says, so a measured width isn't called an estimate for its depth
     if (v.rooms.length === 1 && v.kind !== 'wall') { const z = roomSize(model, v.rooms[0]), sign = isEstimate(z?.basis) ? '±' : ''; if (two.length === 2) bits.push(two.map(d => d.text).join(' by ')); else if (z) bits.push(`${feet(z.w, {sign})} by ${feet(z.d, {sign})}`); }
-    else if (v.kind === 'plan' && !v.rooms.length) { const f = floorArea(model, v.storey); if (f?.area) bits.push((isEstimate(f.basis) ? '±' : '') + areaText(f.area)); }
+    else if (v.kind === 'plan' && !v.rooms.length) { const f = floorArea(model, v.storey, v.era); if (f?.area) bits.push((isEstimate(f.basis) ? '±' : '') + areaText(f.area)); }
     for (const [t, k] of Object.entries(n)) bits.push(plural(k, t));
     return `${drawing.title}. ${bits.join(', ')}`.trim();
   }
@@ -644,7 +645,7 @@ export function mountDiagrams(o) {
     const here = model.rooms.filter(r => r.storey === curStorey() && alive(r));
     fill(rooms, here.length ? [...here.map(r => ({k: r.id, t: r.label || r.name, name: r.name, on: curRooms().includes(r.id), go: () => toggleRoom(r.id)})), {k: '*', t: 'Whole floor', on: !curRooms().length && !out, go: () => out ? setStorey(curStorey()) : setRooms([])}] : []);
     pickHint.textContent = here.length ? (v.kind === 'section' ? 'Drag the orange line to move the cut. ' : '') + (wide ? 'Click a room. Shift-click adds one. Click beside the house for the outside.' : 'Tap rooms to add or drop them. Tap beside the house for the outside.') : 'Rooms are not in the data, so pick a floor.';
-    fill(eraSeg, model.eras?.length > 1 ? [...model.eras.map(x => ({k: x.id, t: x.name, on: v.era === x.id, go: () => go({...S.view, era: x.id})})), {k: 'both', t: 'Both', name: 'Both: what goes and what is new', on: v.era === 'both', go: () => go({...S.view, era: 'both'})}] : []);
+    fill(eraSeg, model.eras?.length > 1 ? [...model.eras.map(x => ({k: x.id, t: x.name, on: v.era === x.id, go: () => setEra(x.id)})), {k: 'both', t: 'Both', name: 'Both: what goes and what is new', on: v.era === 'both', go: () => setEra('both')}] : []);
     atRow.hidden = v.kind !== 'plan';
     if (v.kind === 'plan') { atIn.max = String(Math.round(model.storeys.find(x => x.id === v.storey)?.ceiling || 108)); atIn.value = v.at; atOut.textContent = feet(v.at); }
     wholeBtn.hidden = !v.rooms.length;

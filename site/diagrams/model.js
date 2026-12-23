@@ -7,7 +7,8 @@
 //   pick(model, storeyId, [x, y], era) -> {room} | {outside: true} | {inside: true}
 //   roomWalls(model, roomId) -> [{i, a, b, length, name, look, open, basis}]
 //   roomSize(model, roomId) -> {w, d, area, ceiling, basis}     inches; area in square feet
-//   floorArea(model, storeyId) -> {area, basis}
+//   floorArea(model, storeyId, era) -> {area, basis}
+//   roomsIn(model, ids, era) -> ids                  the same rooms in another version, or the ones where they were
 //
 // The json is never changed: the Model has its own copies with the defaults filled in. Everything
 // below "for project.js" is shared with that file and not part of the module's face.
@@ -307,6 +308,15 @@ export function pick(m, storeyId, [x, y], era = m.era) {
   return footprint(m, s.z + s.cut, era).some(l => signedArea(l.pts) > 0 && inPoly(l.pts, x, y)) ? {inside: true} : {outside: true};
 }
 
+export function roomsIn(m, ids, era) {
+  const there = ids.map(id => m.by.rooms.get(id)).filter(Boolean).map(r => {
+    if (era === 'both' || eraOf(r, era)) return r.id;
+    const b = boxOf(r.poly), mid = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], [p, q, s] = triangulate(r.poly, r.holes);   // its middle, or somewhere in it when that is outside
+    return pick(m, r.storey, inRoom(r, ...mid) || !s ? mid : [(p[0] + q[0] + s[0]) / 3, (p[1] + q[1] + s[1]) / 3], era).room;
+  });
+  return [...new Set(there.filter(Boolean))];
+}
+
 export function roomWalls(m, roomId) {
   const r = m.by.rooms.get(roomId); if (!r) return [];
   const n = r.poly.length, out = [];
@@ -333,8 +343,8 @@ export function roomSize(m, roomId) {
   const e = roomAxis(m, r), b = boxOf(r.poly.map(p => [p[0] * e[0] + p[1] * e[1], p[1] * e[0] - p[0] * e[1]])), z = roomZ(m, r);
   return {w: b[2] - b[0], d: b[3] - b[1], area: (Math.abs(signedArea(r.poly)) - r.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0)) / 144, ceiling: z.ceiling, basis: r.open.length ? worst('estimated', r.basis) : r.basis};
 }
-export function floorArea(m, storeyId) {
-  const rs = m.rooms.filter(r => r.storey === storeyId && !r.outdoor && eraOf(r, m.era));
+export function floorArea(m, storeyId, era = m.era) {   // of one version: 'both' has no one area, so it is the first view's
+  const rs = m.rooms.filter(r => r.storey === storeyId && !r.outdoor && eraOf(r, era === 'both' ? m.era : era));
   return {area: rs.reduce((s, r) => s + roomSize(m, r.id).area, 0), basis: rs.length ? worst(...rs.map(r => r.basis)) : 'unknown'};
 }
 

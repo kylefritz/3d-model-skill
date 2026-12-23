@@ -12,7 +12,7 @@
 
 import {BASIS, KINDS, TYPE_LAYER, defaultLayers, isEstimate, viewKey, worst} from './contract.js';
 import {hiddenLine, regions, sliceTriangles} from './hlr.js';
-import {along, basisOf, boxOf, clipHalf, crossings, facing, footprint, footprintOf, inPoly, inRoom, openingFrame, roomAxis, roomSize, roomWalls, roomZ, shownIn, signedArea, solids, uOf} from './model.js';
+import {along, basisOf, boxOf, clipHalf, crossings, eraOf, facing, footprint, footprintOf, inPoly, inRoom, openingFrame, roomAxis, roomSize, roomWalls, roomZ, shownIn, signedArea, solids, uOf} from './model.js';
 
 const BESIDE = 18, FRONT = 36, BELOW = 12;    // inches: of the next room beside a picked one; where a wall is looked at from; how far below the floor a plan sees
 const HAIR = 0.01;                            // the cut sits this far past the number asked for, so a thing that ends exactly there is cut, always the same way
@@ -51,13 +51,13 @@ const goodCut = c => Array.isArray(c) && c.length === 2 && c.every(p => Array.is
 
 export function completeView(m, view) {
   const q = view && typeof view === 'object' ? view : {}, era = q.era === 'both' && m.eras.length > 1 ? 'both' : m.eras.some(e => e.id === q.era) ? q.era : m.era;
-  let kind = KINDS.includes(q.kind) ? q.kind : 'plan', rooms = [...new Set(Array.isArray(q.rooms) ? q.rooms : [])].map(id => m.by.rooms.get(id)).filter(Boolean);
+  let kind = KINDS.includes(q.kind) ? q.kind : 'plan', rooms = [...new Set(Array.isArray(q.rooms) ? q.rooms : [])].map(id => m.by.rooms.get(id)).filter(r => r && (era === 'both' || eraOf(r, era)));   // a room of another version isn't in this one
   const home = m.storeys.reduce((a, b) => Math.abs(b.z) < Math.abs(a.z) ? b : a), asked = m.by.storeys.get(q.storey);
   if (kind === 'side' || kind === 'above') rooms = [];
   if (asked && rooms.some(r => r.storey === asked.id)) rooms = rooms.filter(r => r.storey === asked.id);
   else if (asked && kind !== 'wall') rooms = [];
   else if (rooms.length) rooms = rooms.filter(r => r.storey === rooms[0].storey);
-  if (kind === 'wall') { if (!rooms.length) rooms = [m.rooms.find(r => r.storey === (asked || home).id) || m.rooms[0]].filter(Boolean); rooms = rooms.slice(0, 1); if (!rooms.length) kind = 'plan'; }
+  if (kind === 'wall') { if (!rooms.length) rooms = [m.rooms.find(r => r.storey === (asked || home).id && (era === 'both' || eraOf(r, era))) || m.rooms.find(r => era === 'both' || eraOf(r, era))].filter(Boolean); rooms = rooms.slice(0, 1); if (!rooms.length) kind = 'plan'; }
   const storey = (rooms.length ? m.by.storeys.get(rooms[0].storey) : asked) || home;
   const v = {kind, detail: kind === 'side' || kind === 'above' ? 'outside' : rooms.length ? 'room' : kind === 'section' ? 'house' : 'floor'};
   if (kind === 'plan' || kind === 'ceiling' || rooms.length) v.storey = storey.id;

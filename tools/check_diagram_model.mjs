@@ -146,6 +146,14 @@ test('flip mirrors it, and moving the cut there and back changes nothing', () =>
   const t = turnCut(M, v, 87); near(t.cut[0][1], t.cut[1][1], 1e-6, 'it catches on the walls'); near(Math.abs(Math.atan2(...[1, 0].map(k => turnCut(M, v, 20).cut[1][k] - turnCut(M, v, 20).cut[0][k])) * 180 / Math.PI), 110, 0.01);
   assert.notDeepEqual(turnCut(M, v, 1).cut, v.cut, 'and lets go for a small step');
 });
+test('a room the cut crosses in several pieces is named in the widest, not in the slivers', () => {
+  const j = {format: 'diagram', version: 1, id: 't', title: 'T', units: 'in', storeys: [{id: 'a', name: 'First floor', z: 0, ceiling: 96}], sides: [{id: 'n', name: 'Mill Race Road', look: [0, -1]}],
+    rooms: [{id: 'hall', storey: 'a', name: 'Hall', poly: [[0, 0], [400, 0], [400, 100], [360, 100], [360, 40], [330, 40], [330, 100], [0, 100]]}]};
+  const names = cut => draw(loadModel(j), {kind: 'section', cut, look: 'left'}).prims.filter(p => p.t === 'text' && p.layer === 'names');
+  assert.equal(names([[-10, 20], [410, 20]]).length, 1);
+  const two = names([[-10, 70], [410, 70]]); assert.equal(two.length, 1); assert.ok(two[0].at[0] < 330, 'in the wide piece');
+  assert.match(draw(loadModel(j), {kind: 'section', cut: [[10, 0], [10, 100]], look: 'left'}).subtitle + draw(loadModel(j), {kind: 'section', cut: [[-10, 70], [410, 70]], look: 'left'}).subtitle, /Mill Race Road/);
+});
 test('a section of one room is that room', () => {
   const d = draw(M, {kind: 'section', rooms: ['kitchen']}); assert.equal(d.view.detail, 'room'); near(d.bounds[3], 122); near(d.bounds[1], -12); assert.deepEqual(d.levels.map(l => l.name), ['Floor', 'Ceiling']);
   assert.deepEqual(draw(M, {kind: 'section', rooms: ['kitchen'], cut: [[0, 0], [100, 0]]}).view.cut, d.view.cut, 'a cut that misses the room is put back through it');

@@ -327,3 +327,16 @@ test('fast enough', t => {
 test('diagram_data.py turns solids into shapes and catches mistakes', () => {
   const r = spawnSync('python3', ['-B', new URL('./test_diagram_data.py', import.meta.url).pathname], {encoding: 'utf8'}); assert.equal(r.status, 0, r.stderr);
 });
+
+test('a thing with no room given goes to the room of its own version, and a room in another one\'s hole is no overlap', () => {
+  const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], chair = (id, eras) => ({id, name: 'Chair', type: 'furniture', storey: 's', basis: 'measured', source: 'scan', ...(eras && {eras}), shapes: [{poly: box(50, 50, 70, 70), z: [0, 30]}]});
+  const room = (id, eras, poly, holes) => ({id, name: id, storey: 's', poly, basis: 'measured', source: 'scan', ...(eras && {eras}), ...(holes && {holes})});
+  const j = {format: 'diagram', version: 1, id: 't', title: 'T', units: 'in', eras: [{id: 'old', name: 'Old'}, {id: 'new', name: 'New'}], era: 'new', storeys: [{id: 's', name: 'Floor', z: 0, ceiling: 96}],
+    rooms: [room('before', ['old'], box(0, 0, 200, 200)), room('after', ['new'], box(0, 0, 200, 200), [box(120, 120, 180, 180)]), room('booth', ['new'], box(120, 120, 180, 180))],
+    walls: [], openings: [], stairs: [], items: [chair('a', ['old']), chair('b', ['new']), chair('c')]};
+  assert.deepEqual(loadModel(copy(j)).items.map(i => i.room), ['before', 'after', 'before']);
+  const over = x => checkModel(x).filter(w => w.text.includes('Overlaps'));
+  assert.deepEqual(over(copy(j)), []);
+  const bad = copy(j); delete bad.rooms[1].holes; assert.equal(over(bad).length, 1);
+  const shut = copy(j); shut.items = [chair('d', ['old'])]; shut.rooms = shut.rooms.slice(1); assert.equal(loadModel(shut).items[0].room, undefined);
+});

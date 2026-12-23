@@ -26,6 +26,7 @@ export function inPoly(poly, x, y) {
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [ax, ay] = poly[i], [bx, by] = poly[j]; if (ay > y !== by > y && x < ax + (y - ay) * (bx - ax) / (by - ay)) c = !c; }
   return c;
 }
+const meet = (a, b) => !a.eras || !b.eras || a.eras.some(e => b.eras.includes(e));   // in one version together
 export const inRoom = (r, x, y) => inPoly(r.poly, x, y) && !r.holes.some(h => inPoly(h, x, y));
 // keep the part of an outline where k0 p[0] + k1 p[1] >= c
 export function clipHalf(l, k0, k1, c) {
@@ -111,7 +112,9 @@ export function loadModel(json) {
     if (!m.by.rooms.has(t.room)) {
       delete t.room;
       if (['furniture', 'fixtures', 'services', 'trim'].includes(t.layer)) {
-        const x = (t.box[0] + t.box[3]) / 2, y = (t.box[1] + t.box[4]) / 2, r = m.rooms.find(r => r.storey === t.storey && inRoom(r, x, y));
+        const x = (t.box[0] + t.box[3]) / 2, y = (t.box[1] + t.box[4]) / 2, at = m.rooms.filter(r => r.storey === t.storey && inRoom(r, x, y));
+        // a room that is there whenever the thing is, then one that is there some of that time; never one from another version
+        const r = at.find(r => !r.eras || t.eras?.every(e => r.eras.includes(e))) || at.find(r => meet(r, t));
         if (r) t.room = r.id;
       }
     }
@@ -426,8 +429,9 @@ export function checkModel(json) {
     for (const i of r.open || []) if (!(i >= 0 && i < n)) bad(at, `Open edge ${i}: it has edges 0 to ${n - 1}`);
     for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) if ((i || j < n - 1) && crosses(r.poly[i], r.poly[i + 1], r.poly[j], r.poly[(j + 1) % n])) { bad(at, 'Its outline crosses itself'); i = n; break; }
   }
-  const area = (a, b) => regions([{loops: [a.poly], set: 0}, {loops: [b.poly], set: 1}], (x, y) => x && y).reduce((s, l) => s + signedArea(l.pts), 0) / 144;
-  for (const [i, a] of m.rooms.entries()) for (const b of m.rooms.slice(i + 1)) if (a.storey === b.storey && (!a.eras || !b.eras || a.eras.some(e => b.eras.includes(e)))) { const s = area(a, b); if (s > 1) odd(`rooms/${b.id}`, `Overlaps ${a.id} by ${s.toFixed(1)} sq ft`); }
+  const loops = r => [r.poly, ...r.holes.map(h => signedArea(h) > 0 ? [...h].reverse() : h)];
+  const area = (a, b) => regions([{loops: loops(a), set: 0}, {loops: loops(b), set: 1}], (x, y) => x && y).reduce((s, l) => s + signedArea(l.pts), 0) / 144;
+  for (const [i, a] of m.rooms.entries()) for (const b of m.rooms.slice(i + 1)) if (a.storey === b.storey && meet(a, b)) { const s = area(a, b); if (s > 1) odd(`rooms/${b.id}`, `Overlaps ${a.id} by ${s.toFixed(1)} sq ft`); }
   for (const w of json.walls || []) {
     if (dist2(...w.line) < 1e-6) bad(`walls/${w.id}`, 'It has no length');
     if (!(w.z[1] > w.z[0])) bad(`walls/${w.id}`, 'Its top is not above its bottom');

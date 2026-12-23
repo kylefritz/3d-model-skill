@@ -26,6 +26,25 @@ const ln = (a, b, more) => ({t: 'line', layer: 'walls', id: 'w', basis: 'measure
 const poche = (u0, v0, u1, v1, more) => ({t: 'fill', layer: 'walls', id: 'w', basis: 'measured', fill: 'poche', loops: [[[u0, v0], [u1, v0], [u1, v1], [u0, v1]]], ...more});
 const stops = (...s) => s.map(([u, v, basis = 'measured']) => ({p: [u, v], basis}));
 
+// ---------------------------------------------------------------- warnings
+test('a warning goes out whole with every file, however many notes come before it', () => {
+  const last = 'Do not hang anything from this drawing: nobody has checked what the wall can carry';
+  const d = drawing({prims: [poche(0, 0, 120, 6)], notes: [...Array.from({length: 9}, (_, i) => `Good to about ${i + 2} inches, however fine the numbers look: a long list of the things this one is about`), last]});
+  for (const paper of Object.keys(PAPERS)) for (const portrait of [false, true]) {
+    const o = {model: {title: 'A house'}, layers: ALL, paper, portrait}, p = pagePlan(d, o), svg = exportSVG(d, o), words = [...svg.matchAll(/<text[^>]*>([^<]*)</g)].map(m => m[1]).join(' ');
+    for (const n of d.notes) assert.ok(words.includes(n), `${paper}: ${n}`);
+    assert.ok(!words.includes('\u2026'), 'nothing cut short');
+    // and the drawing is still clear of them
+    const [, y0, , y1] = sheetSize(PAPERS[paper], portrait, p.more).area;
+    if (paper === 'letter') assert.ok(p.more > 0, 'the strip grew'); assert.equal(p.rows, 1); assert.ok((p.bounds[3] - p.bounds[1]) * p.pxPerIn <= y1 - y0 + 0.01, `${paper}: clear of the notes`);
+    const code = String(exportDXF(d, o)).split('\r\n'), said = [];
+    for (let i = 0, on = ''; i < code.length - 1; i += 2) { if (code[i] === '8') on = code[i + 1]; if (code[i] === '1' && on === 'NOTES') said.push(code[i + 1]); }
+    const dxf = said.join(' ');
+    for (const n of d.notes) assert.ok(dxf.includes(n), `dxf: ${n}`);
+  }
+  assert.equal(pagePlan(drawing({prims: [poche(0, 0, 120, 6)], notes: ['Openings are not in the data']}), {model: {}, layers: ALL}).more, 0, 'a short note costs the drawing no room');
+});
+
 // ---------------------------------------------------------------- numbers
 test('a name stays in the piece of the room it was put in, when a cut crosses the room twice', () => {
   const box = (a, b) => [[[a, 0], [b, 0], [b, 96], [a, 96]]], room = (a, b) => ({t: 'fill', layer: 'structure', id: 'hall', basis: 'measured', fill: 'room', loops: box(a, b)});

@@ -189,11 +189,12 @@ export const leftOut = (drawing, layers) => layers.has('estimated') ? 0 : new Se
 // ---------------------------------------------------------------- scale
 // The room on a sheet for a drawing, in px: export.js puts the title block in the strip left over.
 export const MARGIN = 0.4 * 96, STRIP = 1.12 * 96;
-export function sheetSize(paper, portrait) { const [w, h] = portrait ? [paper.h, paper.w] : [paper.w, paper.h]; return {w: w * 96, h: h * 96, area: [MARGIN, MARGIN + STRIP, w * 96 - MARGIN, h * 96 - MARGIN]}; }
+// `more` is what the strip needs beyond that, for a drawing with a lot of notes.
+export function sheetSize(paper, portrait, more = 0) { const [w, h] = portrait ? [paper.h, paper.w] : [paper.w, paper.h]; return {w: w * 96, h: h * 96, area: [MARGIN, MARGIN + STRIP + more, w * 96 - MARGIN, h * 96 - MARGIN]}; }
 export const pxPerInAt = scale => scale.k / 12 * 96;
 // bounds: [u0, v0, u1, v1], or a function (pxPerIn) => bounds, since dimensions take more room the smaller the scale
-export function pickScale(bounds, paper, {portrait = false} = {}) {
-  const [x0, y0, x1, y1] = sheetSize(paper, portrait).area;
+export function pickScale(bounds, paper, {portrait = false, more = 0} = {}) {
+  const [x0, y0, x1, y1] = sheetSize(paper, portrait, more).area;
   for (const scale of [...SCALES].reverse()) {
     const k = pxPerInAt(scale), b = typeof bounds === 'function' ? bounds(k) : bounds;
     if ((b[2] - b[0]) * k <= x1 - x0 + 0.01 && (b[3] - b[1]) * k <= y1 - y0 + 0.01) return {scale, fits: true};

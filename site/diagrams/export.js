@@ -22,12 +22,12 @@ export function pagePlan(drawing, options) {
   const seen = new Map(), at = k => { if (!seen.has(k)) seen.set(k, lay(k)); return seen.get(k); };
   const b0 = drawing.bounds, ways = o.portrait == null ? [false, true] : [!!o.portrait], fixed = SCALES.find(s => s.id === o.scale);
   const tries = ways.map(portrait => {
-    const [x0, y0, x1, y1] = sheetSize(paper, portrait).area, w = x1 - x0, h = y1 - y0;
+    const more = moreStrip(drawing, o, (portrait ? paper.h : paper.w) * 96), [x0, y0, x1, y1] = sheetSize(paper, portrait, more).area, w = x1 - x0, h = y1 - y0;
     // the building alone is cheap to test, so only the scales it fits at get their dimensions laid out
-    const {scale, fits} = fixed ? {scale: fixed} : pickScale(k => (b0[2] - b0[0]) * k > w || (b0[3] - b0[1]) * k > h ? b0 : at(k).bounds, paper, {portrait});
+    const {scale, fits} = fixed ? {scale: fixed} : pickScale(k => (b0[2] - b0[0]) * k > w || (b0[3] - b0[1]) * k > h ? b0 : at(k).bounds, paper, {portrait, more});
     const k = pxPerInAt(scale), got = at(k), bw = (got.bounds[2] - got.bounds[0]) * k, bh = (got.bounds[3] - got.bounds[1]) * k;
     const n = (len, room) => len <= room + 0.01 ? 1 : 1 + Math.ceil((len - room) / (room - OVERLAP) - 1e-6), cols = n(bw, w), rows = n(bh, h);
-    return {scale, portrait, fits: fits ?? cols * rows === 1, cols, rows, pxPerIn: k, ...got};
+    return {scale, portrait, more, fits: fits ?? cols * rows === 1, cols, rows, pxPerIn: k, ...got};
   });
   return tries.reduce((a, b) => b.scale.k > a.scale.k || (b.scale.k === a.scale.k && b.cols * b.rows < a.cols * a.rows) ? b : a);
 }
@@ -50,8 +50,18 @@ function north(drawing, model) {
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+// What the drawing says about itself: what is missing, how good it is, what not to use it for. A warning cut off
+// at an ellipsis is no warning, so the strip grows to hold every line, and the DXF carries them all.
+const notesOf = (drawing, o, dropped) => {
+  const hid = leftOut(drawing, o.layers);
+  return [dropped ? `${dropped} ${dropped === 1 ? 'dimension has' : 'dimensions have'} no room at this scale.` : '', hid ? `${hid} estimated ${hid === 1 ? 'part is' : 'parts are'} hidden.` : '', ...(drawing.notes || [])].filter(Boolean).map(t => /[.!?]$/.test(t) ? t : `${t}.`);
+};
+const NOTE = 8, NOTE_LINE = 10, NOTE_ROWS = 2, NOTE_MOST = 26;    // px, and lines: the strip has room for 2, and half a letter sheet is the most it takes
+const noteLines = (drawing, o, dropped, W) => { const t = notesOf(drawing, o, dropped).join(' '); return t ? wrap(t, NOTE, W - 2 * M, NOTE_MOST) : []; };
+const moreStrip = (drawing, o, W) => Math.max(0, noteLines(drawing, o, 999, W).length - NOTE_ROWS) * NOTE_LINE;   // 999: room for the line about dropped dimensions, before anyone knows
+
 function titleBlock(drawing, o, plan, W, sheet) {
-  const out = [], Y = M + STRIP - 12, wide = W - 2 * M, c1 = wide * 0.4, x2 = M + c1 + 12, c2 = 190, x3 = x2 + c2 + 16, c3 = W - M - x3;
+  const out = [], Y = M + STRIP + plan.more - 12, wide = W - 2 * M, c1 = wide * 0.4, x2 = M + c1 + 12, c2 = 190, x3 = x2 + c2 + 16, c3 = W - M - x3;
   out.push(line([[M, Y], [W - M, Y]], 1));
   // what it is
   const t = o.title || drawing.title, sub = [o.title ? drawing.title : '', drawing.subtitle, sheet].filter(Boolean).join('. ');
@@ -78,8 +88,7 @@ function titleBlock(drawing, o, plan, W, sheet) {
     out.push(words(x + 26, yy, clip(l.text, 8.5, cw - 28), 8.5));
   });
   // what is missing, and what this is not
-  const hid = leftOut(drawing, o.layers), notes = [plan.dropped ? `${plan.dropped} ${plan.dropped === 1 ? 'dimension has' : 'dimensions have'} no room at this scale.` : '', hid ? `${hid} estimated ${hid === 1 ? 'part is' : 'parts are'} hidden.` : '', ...(drawing.notes || [])].filter(Boolean).map(t => /[.!?]$/.test(t) ? t : `${t}.`).join(' ');
-  if (notes) wrap(notes, 8, wide, 2).forEach((l, i) => out.push(words(M, Y - 69 - i * 10, l, 8, {color: 'est'})));
+  noteLines(drawing, o, plan.dropped, W).forEach((l, i) => out.push(words(M, Y - 69 - i * NOTE_LINE, l, NOTE, {color: 'est'})));
   out.push(words(M, M, DISCLAIMER, 8));
   const url = /^https?:\/\//i.test(o.url || '') ? o.url : null, left = wide - textWidth(DISCLAIMER, 8) - 16;
   if (url && left > 60) { const s = clip(url.replace(/^https?:\/\/(www\.)?/i, ''), 8, left), w = textWidth(s, 8); out.push(words(W - M, M, s, 8, {anchor: 'end', color: 'mine'}), {k: 'link', url, box: [W - M - w, M - 2, W - M, M + 8]}); }
@@ -90,8 +99,8 @@ function titleBlock(drawing, o, plan, W, sheet) {
 let clips = 0;
 function sheets(drawing, options, onePage) {
   const o = opts(drawing, options), p = pagePlan(drawing, o), k = p.pxPerIn, [u0, v0, u1, v1] = p.bounds, bw = (u1 - u0) * k, bh = (v1 - v0) * k;
-  let {w: W, h: H, area} = sheetSize(PAPERS[o.paper], p.portrait), {cols, rows} = p;
-  if (onePage && cols * rows > 1) { W = Math.max(W, bw + 2 * M); H = Math.max(H, bh + 2 * M + STRIP); area = [M, M + STRIP, W - M, H - M]; cols = rows = 1; }
+  let {w: W, h: H, area} = sheetSize(PAPERS[o.paper], p.portrait, p.more), {cols, rows} = p;
+  if (onePage && cols * rows > 1) { W = Math.max(W, bw + 2 * M); H = Math.max(H, bh + 2 * M + STRIP + p.more); area = [M, M + STRIP + p.more, W - M, H - M]; cols = rows = 1; }
   if (cols * rows > SHEETS) throw new Error(`at ${p.scale.name} it needs ${(cols * rows).toLocaleString('en-US')} sheets and ${SHEETS} is the most. Pick a smaller scale or bigger paper`);
   const [x0, y0, x1, y1] = area, aw = x1 - x0, ah = y1 - y0, marks = paint(drawing, {layers: o.layers, pxPerIn: k, dims: p.dims}), out = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -253,12 +262,12 @@ export function exportDXF(drawing, options) {
   for (const l of levelMarks(drawing, o.layers, k, plan.dims)) { const on = layer('dims-heights', l.basis); poly(on, l.line, false); text(on, l.at, l.text, l.size, 0, l.anchor); }
   for (const b of layoutText(drawing, {layers: o.layers, pxPerIn: k, dims: plan.dims}).blocks) for (const l of b.lines) text(layer(l.layer, l.layer === 'names' ? 'measured' : l.basis), [b.at[0], b.at[1] + l.dy / k], l.text, l.size);
   used.set('NOTES', {color: 7, type: 'CONTINUOUS'});
-  const [u0, v0, u1, v1] = plan.bounds, foot = [[o.model.title, o.title, drawing.title, drawing.subtitle, o.by, o.date || today()].filter(Boolean).join('. '), `1 unit = 1 inch. Text sized for ${plan.scale.name}. Layers ending -EST are estimated.`, DISCLAIMER];
+  const [u0, v0, u1, v1] = plan.bounds, foot = [[o.model.title, o.title, drawing.title, drawing.subtitle, o.by, o.date || today()].filter(Boolean).join('. '), `1 unit = 1 inch. Text sized for ${plan.scale.name}. Layers ending -EST are estimated.`, ...notesOf(drawing, o, plan.dropped).flatMap(t => wrap(t, 9, Math.max((u1 - u0) * k, 480), Infinity)), DISCLAIMER];
   foot.forEach((s, i) => text('NOTES', [u0, v0 - (20 + i * 14) / k], s, 9, 0, 'start'));
 
   const body = out.splice(0), rank = Object.fromEntries(LAYERS.map((l, i) => [l.id.toUpperCase(), i])), dash = (name, about, px) => w(0, 'LTYPE', 2, name, 70, 0, 3, about, 72, 65, 73, px.length, 40, n(px.reduce((s, v) => s + Math.abs(v), 0) / k), ...px.flatMap(v => [49, n(v / k)]));
   w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 1, 9, '$MEASUREMENT', 70, 0, 9, '$LUNITS', 70, 4, 9, '$LUPREC', 70, 4, 9, '$LTSCALE', 40, '1.0',
-    9, '$EXTMIN', 10, n(u0), 20, n(v0 - 60 / k), 30, '0.0', 9, '$EXTMAX', 10, n(u1), 20, n(v1), 30, '0.0', 0, 'ENDSEC');
+    9, '$EXTMIN', 10, n(u0), 20, n(v0 - (32 + (foot.length - 1) * 14) / k), 30, '0.0', 9, '$EXTMAX', 10, n(u1), 20, n(v1), 30, '0.0', 0, 'ENDSEC');
   w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LTYPE', 70, 5, 0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, '0.0');
   dash('DASHED', 'Estimated', [3.5, -2.5]); dash('OVERHEAD', 'Overhead', [8, -3]); dash('CENTER', 'Centre line', [10, -2.5, 2, -2.5]); dash('DOT', 'To be removed', [0, -2.6]);
   w(0, 'ENDTAB', 0, 'TABLE', 2, 'LAYER', 70, used.size + 1, 0, 'LAYER', 2, '0', 70, 0, 62, 7, 6, 'CONTINUOUS');

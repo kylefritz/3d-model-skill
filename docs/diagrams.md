@@ -187,7 +187,8 @@ dimensioned on sides and whole sections, of a building too.
 - `linework`: **optional, precomputed**. `{"view": {"kind": "side", "side": "front"}, "bounds", "prims": [...]}`
   with prims as in part 2. Used instead of computing when it matches the view's kind and its
   storey or side (and era, if given). For a project that already makes better lines, or has no solids.
-- `notes`: sentences printed under every diagram's legend.
+- `notes`: sentences printed under every diagram's legend, and whole on every PDF, PNG, SVG and DXF: the place for a
+  warning about what a drawing must not be used for.
 
 ## What happens when something is missing
 
@@ -350,7 +351,7 @@ toSVG(drawing, {layers: Set, pxPerIn, dims: Dim[], theme = 'screen'|'print', sel
                                     // so the UI can hit-test; text drawn upright at paper size; colours are --dg-* properties on screen, literal in print
 fitDims(drawing, {layers, mine, width, height}) -> {pxPerIn, bounds, dims, dropped}   // in dims.js: the largest size at which it all fits a window
 legend(drawing, {layers}) -> [{swatch: 'poche'|'measured'|'estimated'|'overhead'|'new'|'gone', text, count}]   // only what is on the page
-pickScale(bounds, paper, {portrait}) -> {scale: SCALES[i], fits: boolean}     // largest that fits with the title block
+pickScale(bounds, paper, {portrait, more}) -> {scale: SCALES[i], fits: boolean}     // largest that fits with the title block
 
 // export.js (SVG text, PDF and DXF run in node; PNG needs a canvas)
 exportSVG(drawing, o) -> string        // stands alone: fonts, colours and title block inside

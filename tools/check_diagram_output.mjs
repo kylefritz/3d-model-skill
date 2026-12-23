@@ -27,6 +27,12 @@ const poche = (u0, v0, u1, v1, more) => ({t: 'fill', layer: 'walls', id: 'w', ba
 const stops = (...s) => s.map(([u, v, basis = 'measured']) => ({p: [u, v], basis}));
 
 // ---------------------------------------------------------------- numbers
+test('a name stays in the piece of the room it was put in, when a cut crosses the room twice', () => {
+  const box = (a, b) => [[[a, 0], [b, 0], [b, 96], [a, 96]]], room = (a, b) => ({t: 'fill', layer: 'structure', id: 'hall', basis: 'measured', fill: 'room', loops: box(a, b)});
+  const d = {view: {kind: 'section'}, bounds: [0, 0, 400, 96], chains: [], levels: [], notes: [], prims: [room(0, 330), room(360, 400), {t: 'text', layer: 'names', id: 'hall', room: 'hall', basis: 'measured', at: [165, 48], text: 'Hall', size: 'name', fit: 330}]};
+  const [b] = layoutText(d, {layers: ['structure', 'names'], pxPerIn: 2, dims: []}).blocks; assert.ok(b.at[0] < 330, `at ${b.at}`);
+});
+
 test('feet and parseFeet agree on every sixteenth from 0 to 100 feet', () => {
   for (let i = 0; i <= 100 * 12 * 16; i++) assert.equal(parseFeet(feet(i / 16)), i / 16, feet(i / 16));
 });

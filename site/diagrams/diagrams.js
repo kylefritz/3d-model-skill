@@ -88,7 +88,7 @@ export function mountDiagrams(o) {
   const north = h('span', {class: 'dg-north', role: 'img', hidden: true}, h('i', {}), h('b', {}, 'N'));
   const wholeBtn = btn('Whole floor', () => setRooms([]), {class: 'dg-whole', hidden: true});
   const undoBtn = btn('Undo', () => undo(), {class: 'dg-quiet', disabled: true}), redoBtn = btn('Redo', () => redo(), {class: 'dg-quiet dg-redo', disabled: true});
-  const top = h('header', {class: 'dg-top'},
+  const top = h('div', {class: 'dg-top'},                                // not a <header>: over a viewer, the site's own header style would move it
     home ? h('a', {class: 'dg-home', href: home, 'aria-label': `Back to ${o.title || 'the model'}`}, '‹') : null,
     h('b', {class: 'dg-name'}, o.title || 'Diagrams'), undoBtn, redoBtn,
     btn('?', () => help(true), {class: 'dg-quiet dg-help-btn', 'aria-label': 'Keys and help'}),
@@ -279,7 +279,7 @@ export function mountDiagrams(o) {
     const near = {v: Infinity, basis: 'estimated'}, side = to(n), put = (p, basis) => { const v = p[0] * n[0] + p[1] * n[1]; if (v < near.v - 0.01) Object.assign(near, {v, basis}); };
     for (const w of model.walls) if (alive(w)) for (const p of w.poly || wallQuad(w)) put(p, w.face || w.basis);
     if (near.v === Infinity) for (const [i, j] of [[0, 1], [2, 1], [2, 3], [0, 3]]) put([model.bounds[i], model.bounds[j]], 'estimated');
-    const d = a[0] * n[0] + a[1] * n[1] - near.v, name = side ? /side$/i.test(side.name) ? side.name.toLowerCase() : `${side.name.toLowerCase()} side` : 'near side';
+    const d = a[0] * n[0] + a[1] * n[1] - near.v, called = side && (/[A-Z].*[A-Z]/.test(side.name) ? side.name : side.name.toLowerCase()), name = side ? /side$/i.test(called) ? called : `${called} side` : 'near side';
     return {n, text: `${feet(Math.abs(d), {sign: isEstimate(near.basis) ? '\u00b1' : ''})} ${d < 0 ? 'outside' : 'from'} the ${name}`};
   }
 

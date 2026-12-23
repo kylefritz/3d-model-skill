@@ -19,7 +19,7 @@ const HAIR = 0.01;                            // the cut sits this far past the 
 const r3 = v => Math.round(v * 1000) / 1000 || 0, P2 = p => [r3(p[0]), r3(p[1])], r4 = v => Math.round(v * 1e4) / 1e4 || 0;
 const est = b => worst('estimated', b), pm = b => isEstimate(b) ? '±' : '';
 const stop = (p, basis, id) => ({p: P2(p), basis, ...(id ? {id} : {})});
-const grow = (b, k) => [b[0] - k, b[1] - k, b[2] + k, b[3] + k], lower = s => s.toLowerCase();
+const grow = (b, k) => [b[0] - k, b[1] - k, b[2] + k, b[3] + k], lower = s => /[A-Z].*[A-Z]/.test(s) ? s : s.toLowerCase();   // a street's name keeps its capitals
 const join = (...bs) => bs.filter(b => b && b[0] <= b[2]).reduce((m, b) => [Math.min(m[0], b[0]), Math.min(m[1], b[1]), Math.max(m[2], b[2]), Math.max(m[3], b[3])]);
 
 // 12'-4 1/2", for the few heights written in a title or on a ceiling. The dimensions themselves are dims.js's.
@@ -550,13 +550,15 @@ function drawSection(S) {
   // where no slab is drawn, the room's own floor and ceiling; a ceiling nobody recorded is a dashed stand-in
   const slabs = prims.filter(p => p.t === 'fill' && p.layer === 'structure' && p.fill === 'poche'), solidAt = (x, y) => slabs.some(p => { let c = false; for (const l of p.loops) if (inPoly(l, x, y)) c = !c; return c; });
   const busy = [...drawn].filter(t => t.kind === 'opening' || t.layer === 'furniture' || t.layer === 'fixtures').map(t => { const us = [[0, 1], [3, 1], [3, 4], [0, 4]].map(([i, j]) => U([t.box[i], t.box[j]])); return [Math.min(...us), t.box[2], Math.max(...us), t.box[5]]; });
+  const width = c => c.p[1].u - c.p[0].u, widest = c => Math.max(...cuts.filter(k => k.r === c.r).map(width));
   for (const c of cuts) {
     const mid = (c.p[0].u + c.p[1].u) / 2, ends = z => [[c.p[0].u, z], [c.p[1].u, z]];
     if (!solidAt(mid, c.z.floor - 0.5)) prims.push(line('structure', c.r, c.z.floorBasis, 'profile', ends(c.z.floor)));
     if (!solidAt(mid, c.z.top + 0.5)) prims.push(line('structure', c.r, c.z.ceilingBasis, 'profile', ends(c.z.top)));
     if (!m.walls.length) c.p.forEach(q => prims.push(line('walls', c.r, q.basis, 'object', [[q.u, c.z.floor], [q.u, c.z.top]])));
     const wide = c.p[1].u - c.p[0].u, tall = c.z.top - c.z.floor, more = {room: c.r.id, fit: r3(wide), ...changed(S, c.r)};
-    prims.push(text('names', c.r, roomy([[c.p[0].u, c.z.floor], [c.p[1].u, c.z.floor], [c.p[1].u, c.z.top], [c.p[0].u, c.z.top]], [], busy, Math.min(66, wide * 0.6), 14), c.r.label, 'name', more));
+    // a room cut in several pieces is named in the widest, and again only in a piece at least a third as wide
+    if (wide >= widest(c) / 3) prims.push(text('names', c.r, roomy([[c.p[0].u, c.z.floor], [c.p[1].u, c.z.floor], [c.p[1].u, c.z.top], [c.p[0].u, c.z.top]], [], busy, Math.min(66, wide * 0.6), 14), c.r.label, 'name', more));
     const h = c.z.floor + tall * 0.82;
     chains.push({layer: 'dims-rooms', dir: [1, 0], out: one ? [0, -1] : null, tier: 0, stops: c.p.map(q => stop([q.u, one ? c.z.floor : h], q.basis, c.r.id))});
     if (c.z.ceiling != null) { const u = one ? c.p[0].u : c.p[0].u + wide * 0.1; chains.push({layer: 'dims-heights', dir: [0, 1], out: one ? [-1, 0] : null, tier: one ? 1 : 0, stops: [stop([u, c.z.floor], c.z.floorBasis, c.r.id), stop([u, c.z.top], c.z.ceilingBasis, c.r.id)]}); }

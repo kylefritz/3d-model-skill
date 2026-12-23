@@ -4,13 +4,14 @@
 # ///
 """Use the diagrams page (site/diagrams) the way a person would, with a thumb and with a keyboard.
 
-    uv run tools/check_diagrams.py http://localhost:8000/ [--shots DIR] [--only phone|desktop|panel|viewer]
+    uv run tools/check_diagrams.py http://localhost:8000/ [--shots DIR] [--only phone|desktop|panel|viewer|thing]
 
 Phone (emulated iPhone 13, real touch events): tap a room, look at a wall, drag a cut, flip, layers,
 the whole floor, the outside, put a dimension on with a thumb, move it, remove it, open the link in a
 fresh browser. Desktop: the same by mouse, then with keys only; four downloads; a broken link and a
 missing file. Panel: mounted inside another page, opened on the room somebody stands in.
 Viewer: the 2D diagrams button in the 3D viewer, on a desktop and a phone.
+Thing: a diagram of an object, not a building (tools/fixtures/tea-cart.json), on both.
 Sizes are compared with site/data/diagram.json, never with numbers typed in here.
 """
 
@@ -624,6 +625,60 @@ def viewer(p, browser, base, data, shots):
         ctx.close()
 
 
+def thing(p, browser, base, data, shots):
+    """An object: from above, from its sides, cut; its parts named and sized; no word that belongs to a building."""
+    cart = (Path(__file__).parent / "fixtures" / "tea-cart.json").read_text()
+    size = [feet(18), "±" + feet(33), "±" + feet(32)]      # its tray by tape; its push handle is a guess
+    for name, opts in (("desktop", {"viewport": {"width": 1280, "height": 800}}), ("phone", p.devices["iPhone 13"])):
+        ctx = browser.new_context(**opts)
+        ctx.route("**/data/diagram.json", lambda r: r.fulfill(body=cart, content_type="application/json"))
+        pg = Page(ctx.new_page(), name, shots)
+        page = pg.p
+        pg.open(base + "diagrams/")
+
+        def words():
+            return page.evaluate("[...document.querySelectorAll('.dg button, .dg legend, .dg label, .dg-hint, .dg-title, .dg-sub, .dg-legend li:not(:last-child)')].filter(e => e.offsetParent).map(e => e.innerText.trim()).join(' | ')")
+
+        def plain(what):
+            found = re.findall(r"(?i)\b(?:floor plan|building|house|whole floor|rooms?|walls?|outside|ceiling|roof|windows?|furniture|cabinets)\b", words())
+            pg.ok(not found, f"thing, {what}: no building words {found[:4]}")
+
+        pg.ok(pg.title() == "From above" and all(t in page.evaluate(TEXTS) for t in size[:2]), f"thing: from above, {size[0]} by {size[1]} {page.evaluate(TEXTS)}")
+        plain("from above")
+        readable(pg, "thing from above")
+        sideways(pg)
+        pg.shot("thing-above")
+        pg.press("From the side")
+        pg.ok(pg.view()["kind"] == "side" and all(t in page.evaluate(TEXTS) for t in size[1:]), f"thing: its side, {size[1]} long and {size[2]} high")
+        pg.ok(any("Shelf" in t for t in page.evaluate(TEXTS)), "thing: a height the data names is on it")
+        plain("side")
+        readable(pg, "thing side")
+        pg.shot("thing-side")
+        was = pg.title()
+        pg.press("Front")
+        pg.ok(pg.title() == "Front" != was, "thing: the other side is one press away")
+        pg.press("Section")
+        plain("section")
+        before = pg.view()["cut"]
+        drag_cut(pg, 14, 14)
+        pg.ok(pg.view()["cut"] != before, "thing: the cut drags on its little plan")
+        readable(pg, "thing section")
+        pg.shot("thing-section")
+        if name == "phone":
+            page.locator(".dg-open").tap()
+            pg.settle()
+            plain("the sheet")
+            page.locator("[data-tab=layers]").tap()
+        plain("layers")
+        few = len(page.evaluate(TEXTS))
+        page.locator("input[data-layer=dims-items]").check()
+        pg.settle()
+        pg.ok(len(page.evaluate(TEXTS)) > few + 2, f"thing: the sizes of its parts turn on ({few} texts, then {len(page.evaluate(TEXTS))})")
+        pg.shot("thing-layers")
+        pg.clean()
+        ctx.close()
+
+
 def main():
     args, shots, only = sys.argv[1:], None, None
     if "--shots" in args:
@@ -639,7 +694,7 @@ def main():
     data = json.load(urllib.request.urlopen(base + "data/diagram.json"))
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for name, run in (("phone", phone), ("desktop", desktop), ("panel", panel), ("viewer", viewer)):
+        for name, run in (("phone", phone), ("desktop", desktop), ("panel", panel), ("viewer", viewer), ("thing", thing)):
             if only in (None, name):
                 run(p, browser, base, data, shots)
         browser.close()

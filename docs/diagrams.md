@@ -46,6 +46,7 @@ own source words into a `basis`; `shapes_of()` to turn a closed mesh into prisms
   "format": "diagram", "version": 1,
   "id": "example-house", "title": "Example house", "about": "...",
   "units": "in",
+  "subject": "building",         // or "object": a machine, a cart, a chair. See "A thing, not a building"
   "generated": {"by": "model/diagram.py", "source_sha256": "..."},
   "frame": {"x": "...", "y": "...", "z": "...",      // words, for people and agents
             "up_bearing": 300,   // compass bearing of +y: the north arrow. Same number as the mini map's
@@ -53,7 +54,7 @@ own source words into a `basis`; `shapes_of()` to turn a closed mesh into prisms
   "eras": [{"id": "existing", "name": "Existing"}, {"id": "proposed", "name": "Proposed"}],  // oldest first
   "era": "proposed",             // the one shown first (default: the last)
   "storeys": [], "rooms": [], "walls": [], "openings": [], "stairs": [], "items": [],
-  "sides": [], "cuts": [], "grid": {}, "linework": [], "notes": []
+  "levels": [], "sides": [], "cuts": [], "grid": {}, "linework": [], "notes": []
 }
 ```
 
@@ -160,6 +161,23 @@ mechanical vent`; `ground paving fence tree lot`; `neighbour`; `other`.
 Prefer prisms: a box is 60 bytes and exact. Round things get 24 sides. Keep meshes light: 60,000
 triangles in all is the budget for a phone.
 
+## A thing, not a building
+
+`"subject": "object"` says the file is one thing made of `items`: a cart, a machine, a chair. No rooms, no walls
+(a file with either is refused). One storey, the floor it stands on.
+
+- **Views:** from above (nothing cut until someone lowers the cut; a storey `cut` starts it lower), its `sides`, and
+  sections anywhere. No ceiling, wall or roof plan. Without `sides` the front is at the bottom of the plan.
+- **Sizes:** overall width, depth and height are worked out from the parts, each end as sure as the part that reaches
+  it, so one guessed handle makes the length a guess. Each part has its own size under "Sizes of parts".
+- **Parts:** any item type but `site` and `context` ones, which are the floor and what stands beside it. `other` is
+  the plain choice; `beam` or `column` is listed as the frame.
+- **Versions:** `eras` work as usual: the thing alone, and with something mounted on it.
+- The words change too: no floors, rooms, walls or outside in the page. `tools/fixtures/tea-cart.json` is a whole one.
+
+`levels` names heights: `{"id": "seat", "name": "Seat", "z": 19, "basis": "measured"}`, `z` absolute. They are drawn and
+dimensioned on sides and whole sections, of a building too.
+
 ## sides, cuts, grid, linework, notes
 
 - `sides`: the outside views, `{"id", "name", "look": [dx, dy]}`, `look` pointing at the house.
@@ -259,7 +277,7 @@ the cut and below the ceiling (wall cabinets, a pendant) is `overhead`, dashed.
 
 ## Detail
 
-| | Floor | Room | Outside |
+| | Floor | Room, or any view of a thing | Outside |
 | --- | --- | --- | --- |
 | Always | walls, openings, swings, stairs, names, areas | same, only the picked rooms and their walls, 18" of the next room faded out | the building, ground line |
 | On at first | fixtures; overall and room sizes | furniture, fixtures, trim, overhead; openings with sill, head and size; every wall's length; names of things | porch, roof, trim; storey, sill, head and roof heights |

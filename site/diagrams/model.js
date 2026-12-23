@@ -16,7 +16,7 @@
 import {BASIS, FORMAT, LAYERS, TYPE_LAYER, VERSION, worst} from './contract.js';
 import {regions} from './hlr.js';
 
-const LISTS = ['storeys', 'rooms', 'walls', 'openings', 'stairs', 'items', 'sides', 'cuts', 'eras', 'linework', 'notes'];
+const LISTS = ['storeys', 'rooms', 'walls', 'openings', 'stairs', 'items', 'levels', 'sides', 'cuts', 'eras', 'linework', 'notes'];
 export const TRIANGLES = 60000;   // the budget for a phone
 
 // ---------------------------------------------------------------- plane geometry, for project.js
@@ -94,8 +94,9 @@ export function loadModel(json) {
   const J = Object.fromEntries(LISTS.map(k => [k, Array.isArray(json[k]) ? json[k] : []]));
   const known = t => ({...t, basis: BASIS.includes(t.basis) ? t.basis : 'unknown'});
   const eras = J.eras, era = eras.some(e => e.id === json.era) ? json.era : eras.at(-1)?.id;
-  const m = {json, id: json.id, title: json.title, about: json.about, frame: {turn: 0, ...json.frame}, eras, era, cuts: J.cuts, linework: J.linework, grid: json.grid, notes: [...J.notes], cache: new Map()};
+  const m = {json, id: json.id, title: json.title, about: json.about, object: json.subject === 'object', frame: {turn: 0, ...json.frame}, eras, era, cuts: J.cuts, linework: J.linework, grid: json.grid, notes: [...J.notes], cache: new Map()};
   m.storeys = J.storeys.map(s => ({...known(s), ceiling: s.ceiling ?? null, cut: s.cut ?? 48, short: s.short || s.name}));
+  m.levels = J.levels.map(known);
   m.rooms = J.rooms.filter(r => r.poly?.length > 2).map(r => {
     const t = {...known(r), label: r.label || r.name, holes: r.holes || [], open: r.open || []}, n = r.poly.length;
     // from here on a room's basis is its outline's; its heights keep the room's own unless the data says otherwise
@@ -124,21 +125,25 @@ export function loadModel(json) {
   const c = Math.cos(m.frame.turn * Math.PI / 180), s = Math.sin(m.frame.turn * Math.PI / 180), tidy = v => Math.round(v * 1e9) / 1e9 || 0;
   m.turn = {c: tidy(c), s: tidy(s)};
   m.sides = J.sides.length ? J.sides.map(t => { const l = Math.hypot(...t.look); return {...t, look: t.look.map(v => tidy(v / l))}; })
-    : [['bottom', 0, 1], ['right', -1, 0], ['top', 0, -1], ['left', 1, 0]].map(([id, u, v]) => {
+    : [['bottom', 0, 1], ['right', -1, 0], ['top', 0, -1], ['left', 1, 0]].map(([id, u, v]) => {   // for a thing, its front is at the bottom of the plan unless "sides" says
       const look = [tidy(u * c + v * s), tidy(v * c - u * s)], way = compass(m, [-look[0], -look[1]]);
-      return {id, name: way ? `${way} side` : `Side at the ${id} of the plan`, look};
+      return {id, name: way ? `${way} side` : m.object ? {bottom: 'Front', right: 'Right side', top: 'Back', left: 'Left side'}[id] : `Side at the ${id} of the plan`, look};
     });
   const pts = [], zs = [];
   for (const w of m.walls) { pts.push(...footprintOf(w)); zs.push(...w.z, ...(w.top || []).map(p => p[1])); }
-  for (const i of m.items) if (BUILDING.has(i.layer) && i.shapes.length) { pts.push([i.box[0], i.box[1]], [i.box[3], i.box[4]]); zs.push(i.box[2], i.box[5]); }
+  for (const i of m.items) if ((m.object ? isPart(m, i) : BUILDING.has(i.layer)) && i.shapes.length) { pts.push([i.box[0], i.box[1]], [i.box[3], i.box[4]]); zs.push(i.box[2], i.box[5]); }
   for (const r of m.rooms) { pts.push(...r.poly); const z = roomZ(m, r); zs.push(z.floor, z.top); }
   if (!zs.length) for (const t of m.storeys) zs.push(t.z, t.z + (t.ceiling ?? 96));
   if (!pts.length) for (const o of m.openings) { const f = frameOf(o.line); pts.push(...quad(f, o.t, ...o.u)); }
   m.bounds = pts.length ? boxOf(pts) : [0, 0, 120, 120];
   m.z = [Math.min(...zs), Math.max(...zs)];
+  if (m.object) m.storeys.forEach((s, i) => { if (J.storeys[i].cut == null) s.cut = Math.ceil(m.z[1] - s.z) + 1; });   // a thing seen from above isn't cut unless someone asks
   return m;
 }
 const BUILDING = new Set(['walls', 'openings', 'structure', 'roof', 'exterior', 'stairs']);
+// Is this one of the things the drawing is about: named, sized? In a building that is what stands in its rooms; in a
+// diagram of a thing it is every part of it, and not the floor it stands on or what is beside it.
+export const isPart = (m, i) => m.object ? i.layer !== 'site' && i.layer !== 'context' : i.layer === 'furniture' || i.layer === 'fixtures';
 const zAt = (s, x, y) => typeof s === 'number' ? s : s[0] + s[1] * x + s[2] * y;
 function shapesBox(shapes) {
   const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], add = (x, y, z) => { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z; if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y; if (z > b[5]) b[5] = z; };
@@ -349,14 +354,14 @@ export function floorArea(m, storeyId, era = m.era) {   // of one version: 'both
 }
 
 export function layersPresent(m) {
-  const on = new Set(['dims-overall', 'dims-mine', 'grid']), dims = (...l) => l.forEach(x => on.add(x));
+  const on = new Set(['dims-overall', 'dims-mine', 'grid', ...(m.object ? ['site'] : [])]), dims = (...l) => l.forEach(x => on.add(x));
   if (m.walls.length || m.rooms.length) on.add('walls');
   if (m.openings.length) { on.add('openings'); dims('dims-openings', 'dims-heights'); if (m.openings.some(o => o.swing)) on.add('swings'); if (m.openings.some(o => o.tag)) on.add('tags'); }
   if (m.stairs.length) on.add('stairs');
   if (m.rooms.length) dims('names', 'areas', 'structure', 'dims-rooms', 'dims-heights');
   for (const i of m.items) {
     on.add(i.layer);
-    if (i.layer === 'furniture' || i.layer === 'fixtures') { dims('dims-items', 'labels'); const s = m.by.storeys.get(i.storey); if (i.box[2] >= s.z + s.cut) on.add('overhead'); }
+    if (isPart(m, i)) { if (m.object) dims('dims-heights'); dims('dims-items', 'labels'); const s = m.by.storeys.get(i.storey); if (i.box[2] >= s.z + s.cut) on.add('overhead'); }
   }
   if ([m.storeys, m.rooms, m.walls, m.openings, m.stairs, m.items].some(l => l.some(t => t.basis === 'estimated' || t.basis === 'unknown' || Object.values(t.basis_of || {}).some(b => b === 'estimated' || b === 'unknown')))) on.add('estimated');
   return new Set(LAYERS.map(l => l.id).filter(id => on.has(id)));
@@ -370,6 +375,7 @@ export function capabilities(m, {storey, rooms = [], era = m.era} = {}) {
   const plan = on || m.walls.some(w => here(w) && w.z[0] < z && w.z[1] > z) || m.openings.some(o => here(o) && o.line) || line('plan', v => v.storey === s.id);
   const up = solid.some(i => i.shapes.length && i.box[5] > z && i.box[2] < top + 1 && (['services'].includes(i.layer) || i.type === 'beam' || (i.type === 'ceiling' && i.box[2] > z)));
   const wall = rooms.length === 1 && m.by.rooms.has(rooms[0]);
+  if (m.object) { const ok = solid.some(i => isPart(m, i) && i.shapes.length) ? OK : no('No solids are in the data'), not = no('This is a thing, not a building'); return {plan: ok, section: ok, side: ok, ceiling: not, wall: not, above: not}; }
   return {
     plan: plan ? OK : no(`Nothing is recorded on ${s.name.toLowerCase()}`),
     ceiling: up || line('ceiling', v => v.storey === s.id) ? OK : no(`No lights, beams or ceilings are in the data for ${s.name.toLowerCase()}`),
@@ -399,6 +405,7 @@ function checkNumbers(json, bad) {
   each('stairs', (s, at) => { need(at, poly(s.path) && s.path.length > 1, 'Its path needs two points or more, each two numbers'); need(at, s.z == null || range(s.z), 'Its heights "z" need two numbers'); need(at, num(s.width) && s.width > 0 && num(s.risers) && s.risers >= 1 && (s.tread == null || (num(s.tread) && s.tread > 0)), 'Its width, risers and tread have to be more than 0'); need(at, (s.shapes || []).every(shape), 'A corner of its shapes is missing or not a number'); });
   each('items', (i, at) => need(at, Array.isArray(i.shapes) && i.shapes.length && i.shapes.every(shape), 'It has no shape, or a corner that is not a number'));
   each('sides', (s, at) => need(at, xy(s.look) && Math.hypot(...s.look) > 1e-6, 'Which way it looks is not a direction'));
+  each('levels', (l, at) => { need(at, num(l.z), 'Its height "z" is not a number'); need(at, typeof l.name === 'string' && l.name.length > 0, 'A level needs a name'); });
   each('cuts', (c, at) => need(at, line(c.line), 'Its line needs two points, each two numbers'));
   for (const [k, list] of Object.entries(BASIS_FIELDS)) each(k, (t, at) => { for (const [f, b] of Object.entries(t.basis_of || {})) { need(at, list.includes(f), `"basis_of" can't name "${f}" here${list.length ? `: ${list.join(', ')}` : ', only the thing as a whole has a basis'}`); need(at, BASIS.includes(b), `"${b}" is not one of ${BASIS.join(', ')}`); } });
   const fills = ['poche', 'room', 'glass', 'thing', 'ground'], ids = new Set(LAYERS.map(l => l.id));
@@ -415,7 +422,9 @@ export function checkModel(json) {
   let m;
   try { m = loadModel(json); } catch (e) { return [{level: 'error', at: '', text: e.message}]; }
   const eras = new Set(m.eras.map(e => e.id)), nameless = new Set();
-  for (const k of ['storeys', 'rooms', 'walls', 'openings', 'stairs', 'items', 'sides', 'cuts', 'eras']) {
+  if (json.subject != null && !['building', 'object'].includes(json.subject)) bad('subject', '"subject" is "building" or "object"');
+  if (m.object && (m.rooms.length || m.walls.length)) bad('subject', 'A diagram of an object has parts ("items"), not rooms or walls');
+  for (const k of ['storeys', 'rooms', 'walls', 'openings', 'stairs', 'items', 'levels', 'sides', 'cuts', 'eras']) {
     const seen = new Set();
     for (const t of json[k] || []) {
       const at = `${k}/${t.id}`;
@@ -429,7 +438,7 @@ export function checkModel(json) {
   if (eras.has('both')) bad('eras/both', '"both" is taken: it means before and after together');
   if (json.era != null && !eras.has(json.era)) bad('era', `No era "${json.era}"`);
   if (nameless.size) odd([...nameless].join(', '), 'Some have no "basis": they are drawn as estimated');
-  json.storeys.forEach((s, i) => { if (i && s.z <= json.storeys[i - 1].z) bad(`storeys/${s.id}`, 'Storeys run lowest first'); if (s.ceiling == null) odd(`storeys/${s.id}`, 'No ceiling height'); else if (s.ceiling <= (s.cut ?? 48)) odd(`storeys/${s.id}`, 'The plan cut is above the ceiling: "cut" and "ceiling" are heights above the floor'); });
+  json.storeys.forEach((s, i) => { if (i && s.z <= json.storeys[i - 1].z) bad(`storeys/${s.id}`, 'Storeys run lowest first'); if (m.object) return; if (s.ceiling == null) odd(`storeys/${s.id}`, 'No ceiling height'); else if (s.ceiling <= (s.cut ?? 48)) odd(`storeys/${s.id}`, 'The plan cut is above the ceiling: "cut" and "ceiling" are heights above the floor'); });
   const storey = (at, id) => { if (id != null && !m.by.storeys.has(id)) bad(at, `No storey "${id}"`); };
   for (const r of json.rooms || []) {
     const at = `rooms/${r.id}`, n = r.poly?.length || 0; storey(at, r.storey);

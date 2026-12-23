@@ -1,0 +1,22 @@
+{
+ "format": "diagram", "version": 1, "id": "tea-cart", "title": "Tea cart", "units": "in", "subject": "object",
+ "about": "An invented cart, so the diagrams of a thing (not a building) have something to be checked on.",
+ "frame": {"x": "to its right", "y": "to its back", "z": "up from the floor"},
+ "eras": [{"id": "plain", "name": "Cart"}, {"id": "umbrella", "name": "With an umbrella"}], "era": "plain",
+ "storeys": [{"id": "floor", "name": "Floor", "z": 0, "basis": "measured", "source": "tape"}],
+ "levels": [{"id": "shelf", "name": "Shelf", "z": 10, "basis": "measured", "source": "tape"}, {"id": "top", "name": "Tray", "z": 30, "basis": "measured", "source": "tape"}],
+ "items": [
+  {"id": "tray", "name": "Tray", "type": "other", "basis": "measured", "source": "tape", "tol": 0.25, "shapes": [{"poly": [[-9, -15], [9, -15], [9, 15], [-9, 15]], "z": [28, 30]}]},
+  {"id": "shelf", "name": "Shelf", "type": "other", "basis": "measured", "source": "tape", "shapes": [{"poly": [[-8, -14], [8, -14], [8, 14], [-8, 14]], "z": [9, 10]}]},
+  {"id": "legs", "name": "Legs", "type": "column", "basis": "measured", "source": "tape", "shapes": [
+   {"poly": [[-8, -14], [-7, -14], [-7, -13], [-8, -13]], "z": [4, 28]}, {"poly": [[7, -14], [8, -14], [8, -13], [7, -13]], "z": [4, 28]},
+   {"poly": [[7, 13], [8, 13], [8, 14], [7, 14]], "z": [4, 28]}, {"poly": [[-8, 13], [-7, 13], [-7, 14], [-8, 14]], "z": [4, 28]}]},
+  {"id": "wheels", "name": "Wheels", "type": "other", "basis": "stated", "source": "maker", "shapes": [
+   {"poly": [[-9, -15], [-8, -15], [-8, -11], [-9, -11]], "z": [0, 4]}, {"poly": [[8, -15], [9, -15], [9, -11], [8, -11]], "z": [0, 4]},
+   {"poly": [[8, 11], [9, 11], [9, 15], [8, 15]], "z": [0, 4]}, {"poly": [[-9, 11], [-8, 11], [-8, 15], [-9, 15]], "z": [0, 4]}]},
+  {"id": "handle", "name": "Push handle", "type": "other", "basis": "estimated", "source": "photo", "shapes": [{"poly": [[-8, 15], [8, 15], [8, 18], [-8, 18]], "z": [31, 32]}]},
+  {"id": "umbrella", "name": "Umbrella", "type": "other", "basis": "estimated", "source": "idea", "eras": ["umbrella"], "shapes": [{"poly": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]], "z": [30, 72]}, {"poly": [[-24, -24], [24, -24], [24, 24], [-24, 24]], "z": [72, 74]}]}
+ ],
+ "sides": [{"id": "right", "name": "Right side", "look": [-1, 0]}, {"id": "front", "name": "Front", "look": [0, 1]}],
+ "cuts": [{"id": "A", "name": "Through the middle, end to end", "line": [[0, -24], [0, 24]], "look": "left"}]
+}

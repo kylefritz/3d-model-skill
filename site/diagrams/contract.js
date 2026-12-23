@@ -57,20 +57,23 @@ export const LAYERS = [
 // 'grid' and 'estimated' are switches, not places a prim can be: with 'estimated' off, prims and
 // dimensions whose basis isEstimate() are not drawn, and the footer says how many were left out.
 
-const LETTER = {house: 'f', floor: 'f', room: 'r', outside: 'o'};
+const LETTER = {house: 'f', floor: 'f', room: 'r', outside: 'o', object: 'r'};
+// What two groups and three layers are called when the diagram is of a thing ("subject": "object"), not a building.
+export const OBJECT_NAMES = {Building: 'Frame and floor', Contents: 'Parts', structure: 'Frame', fixtures: 'Parts', services: 'Lights and wiring', 'dims-items': 'Sizes of parts', labels: 'Names of parts', site: 'The floor'};
 // Which layers start on. In a ceiling plan the lights are the point; furniture on the floor is not.
 export function defaultLayers(kind, detail) {
   const on = new Set(LAYERS.filter(l => l.on.includes(LETTER[detail] || 'f')).map(l => l.id));
   if (kind === 'ceiling') { on.add('services'); for (const l of ['furniture', 'fixtures', 'swings', 'overhead', 'dims-items']) on.delete(l); }
   if (kind === 'wall') { on.add('trim'); on.add('dims-heights'); }
   if (kind === 'above') on.add('names');
+  if (detail === 'object') for (const l of ['site', 'services']) on.add(l);
   return on;
 }
 
 // ---------------------------------------------------------------- views
 // View: what to draw. Every field but `kind` has a default (project.js fills them in and returns the full view).
 //   kind    'plan' | 'ceiling' | 'section' | 'wall' | 'side' | 'above'     above = the outside from overhead: roof and site
-//   detail  'floor' | 'room' | 'house' | 'outside'     house = a section through every storey
+//   detail  'floor' | 'room' | 'house' | 'outside' | 'object'     house = a section through every storey; object = any view of a thing that is not a building
 //   storey  storey id (plan, ceiling, wall; a section with rooms picked)
 //   rooms   [room id, ...]     picked rooms; [] = the whole floor
 //   at      plan cut height above the storey's floor (default storey.cut, else 48)

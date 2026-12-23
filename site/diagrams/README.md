@@ -41,6 +41,9 @@ document.getElementById('plans').onclick = e => { e.preventDefault(); plans.open
 of thumb is `estimated`, even when the rest came off a tape. `tol` (inches) becomes a note under the drawing. Misspelt
 fields, missing corners and walls with no thickness are refused, not drawn.
 
+**A machine or a chair** is `"subject": "object"`: items only, no rooms or walls. It gets views from above, from its sides
+and cut, with overall sizes and the heights you name in `levels`. See "A thing, not a building" in the contract.
+
 One drawing takes at most 40 sheets of PDF: past that it is a mistake, and the page says to pick a smaller scale.
 
 ## Never edit a copy

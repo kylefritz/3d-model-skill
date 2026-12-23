@@ -12,7 +12,7 @@
 
 import {BASIS, KINDS, TYPE_LAYER, defaultLayers, isEstimate, viewKey, worst} from './contract.js';
 import {hiddenLine, regions, sliceTriangles} from './hlr.js';
-import {along, basisOf, boxOf, clipHalf, crossings, eraOf, facing, footprint, footprintOf, inPoly, inRoom, openingFrame, roomAxis, roomSize, roomWalls, roomZ, shownIn, signedArea, solids, uOf} from './model.js';
+import {along, basisOf, boxOf, clipHalf, crossings, eraOf, facing, footprint, footprintOf, inPoly, inRoom, isPart, openingFrame, roomAxis, roomSize, roomWalls, roomZ, shownIn, signedArea, solids, uOf} from './model.js';
 
 const BESIDE = 18, FRONT = 36, BELOW = 12;    // inches: of the next room beside a picked one; where a wall is looked at from; how far below the floor a plan sees
 const HAIR = 0.01;                            // the cut sits this far past the number asked for, so a thing that ends exactly there is cut, always the same way
@@ -59,7 +59,7 @@ export function completeView(m, view) {
   else if (rooms.length) rooms = rooms.filter(r => r.storey === rooms[0].storey);
   if (kind === 'wall') { if (!rooms.length) rooms = [m.rooms.find(r => r.storey === (asked || home).id && (era === 'both' || eraOf(r, era))) || m.rooms.find(r => era === 'both' || eraOf(r, era))].filter(Boolean); rooms = rooms.slice(0, 1); if (!rooms.length) kind = 'plan'; }
   const storey = (rooms.length ? m.by.storeys.get(rooms[0].storey) : asked) || home;
-  const v = {kind, detail: kind === 'side' || kind === 'above' ? 'outside' : rooms.length ? 'room' : kind === 'section' ? 'house' : 'floor'};
+  const v = {kind, detail: m.object ? 'object' : kind === 'side' || kind === 'above' ? 'outside' : rooms.length ? 'room' : kind === 'section' ? 'house' : 'floor'};
   if (kind === 'plan' || kind === 'ceiling' || rooms.length) v.storey = storey.id;
   v.rooms = rooms.map(r => r.id);
   if (kind === 'plan') v.at = Number.isFinite(q.at) && q.at > 0 ? q.at : storey.cut;
@@ -219,9 +219,9 @@ function finish(S, F, {title, subtitle, bounds, prims, chains = [], levels = [],
   const counts = {}; for (const b of BASIS) { const n = [...ids.values()].filter(x => x === b).length; if (n) counts[b] = n; }
   const all = [...notes, ...toleranceNotes(S, prims)];
   if (counts.unknown) all.push('How this was measured is not recorded');
-  if (!S.m.walls.length) all.push('Wall thickness is not in the data');
+  if (!S.m.walls.length && !S.m.object) all.push('Wall thickness is not in the data');
   if (!S.m.openings.length && S.m.walls.length) all.push('Openings are not in the data');
-  if (!S.m.rooms.length) all.push('Rooms are not in the data');
+  if (!S.m.rooms.length && !S.m.object) all.push('Rooms are not in the data');
   // a name stays only while the thing it names is drawn
   const seen = new Set(prims.filter(p => p.t !== 'text' && S.on.has(p.layer)).map(p => p.id)); prims = prims.filter(p => p.t !== 'text' || p.layer !== 'labels' || seen.has(p.id));
   const origin = F.a.map((a, i) => r3(a * F.w0)), sure = {};      // openings whose sides, sill or head are less sure than the rest
@@ -266,7 +266,7 @@ function drawPlan(S) {
   const foot = footprint(m, cz, v.era).map(l => ({pts: l.pts.map(page), tags: l.tags})), polys = new Map(rooms.map(r => [r, r.poly.map(page)]));
   const roof = roomTop(m, s, rooms), near = t => t.box[2] < cz && t.box[5] > s.z - BELOW;
   const boxes = [...polys.values()].map(boxOf);
-  if (!one) boxes.push(...foot.map(l => boxOf(l.pts)), ...solids(m).things.filter(t => show(t.ref) && ['exterior', 'stairs', 'roof'].includes(t.layer) && near(t)).map(t => pageBox(t.box)));
+  if (!one) boxes.push(...foot.map(l => boxOf(l.pts)), ...solids(m).things.filter(t => show(t.ref) && (m.object ? isPart(m, t) : ['exterior', 'stairs', 'roof'].includes(t.layer) && near(t))).map(t => pageBox(t.box)));
   if (!boxes.length) boxes.push(...m.openings.filter(o => o.line).map(o => boxOf(o.line.map(page))), pageBox([m.bounds[0], m.bounds[1], 0, m.bounds[2], m.bounds[3], 0]));
   let bounds = one ? grow(join(...boxes), BESIDE) : join(...boxes);
   const own = matching(S, l => l.storey === s.id), clip = one ? bounds : grow(bounds, 24);
@@ -278,7 +278,8 @@ function drawPlan(S) {
   for (const r of rooms) prims.push({t: 'fill', layer: 'structure', id: r.id, basis: r.basis, loops: [r.poly, ...r.holes.map(h => signedArea(h) > 0 ? [...h].reverse() : h)].map(l => l.map(p => P2(page(p)))), fill: 'room', edges: r.poly.map((_, i) => r.open.includes(i) ? est(r.basis) : r.basis), ...changed(S, r)});
   if (own) { prims.push(...readable(own)); if (own.bounds) bounds = own.bounds; }
   else prims.push(...scene(S, F, {keep, clip, far: up ? roof - cz + 2 : at + BELOW}).prims);
-  const base = {title: one ? `${rooms.map(r => r.name).join(', ')}, ${up ? 'ceiling' : 'plan'}` : `${s.name} ${up ? 'ceiling plan' : 'plan'}`, subtitle: up ? 'What is overhead, laid out like the floor plan' : `Cut ${inchText(at)} above the floor, looking down`, bounds, prims, chains, notes: up ? ceilingNote(m, rooms) : []};
+  const whole = m.object && cz >= m.z[1] - HAIR;   // nothing of the thing is above the cut
+  const base = {title: one ? `${rooms.map(r => r.name).join(', ')}, ${up ? 'ceiling' : 'plan'}` : m.object ? whole ? 'From above' : 'Cut level, from above' : `${s.name} ${up ? 'ceiling plan' : 'plan'}`, subtitle: up ? 'What is overhead, laid out like the floor plan' : whole ? 'Looking straight down, nothing cut' : `Cut ${inchText(at)} above the floor, looking down`, bounds, prims, chains, notes: up ? ceilingNote(m, rooms) : []};
   if (quick) return finish(S, F, base);
 
   // with no walls at this height, the rooms' own outlines
@@ -295,7 +296,7 @@ function drawPlan(S) {
   if (!up) prims.push(...stairPrims(S, s, cz, page, one ? bounds : null));
 
   // names go where there is least under them; dimensions keep off the names
-  const things = m.items.filter(i => show(i) && show(i) !== 'gone' && i.shapes.length && (i.layer === 'furniture' || i.layer === 'fixtures') && i.storey === s.id && mine(i) && (up ? i.box[5] > cz : i.box[2] < cz));
+  const things = m.items.filter(i => show(i) && show(i) !== 'gone' && i.shapes.length && isPart(m, i) && i.storey === s.id && mine(i) && (up ? i.box[5] > cz : i.box[2] < cz));
   const named = new Map(), avoid = [...things, ...(up ? m.items.filter(i => i.layer === 'services' && show(i) && i.storey === s.id) : [])].map(i => pageBox(i.box));
   for (const r of rooms) {
     const p = polys.get(r), b = boxOf(p), W = Math.min(72, (b[2] - b[0]) * 0.62), H = Math.min(26, (b[3] - b[1]) * 0.3), c = roomy(p, r.holes.map(h => h.map(page)), avoid, W, H), z = roomZ(m, r);
@@ -340,6 +341,7 @@ function drawPlan(S) {
   }
   if (!one) chains.push(...outsideChains(foot.length ? foot : [...indoor.map(r => ({pts: polys.get(r), tags: r.poly.map((_, i) => ({id: r.id, basis: r.open.includes(i) ? est(r.basis) : r.basis}))}))]));
   for (const i of things) chains.push(...itemChains(i, page));
+  if (m.object) chains.push(...sizeChains(S, F, solids(m).things));
   return finish(S, F, base);
 }
 
@@ -348,7 +350,7 @@ const overlap = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[
 const nearPt = (p, q, e = 0.5) => Math.abs(p[0] - q[0]) < e && Math.abs(p[1] - q[1]) < e;
 const samePair = (a, b, p, q) => (nearPt(a, p) && nearPt(b, q)) || (nearPt(a, q) && nearPt(b, p));
 // What a solid covers from above.
-function shadow(s) {
+export function shadow(s) {
   if (s.poly) return s.poly;
   const p = []; for (let i = 0; i + 2 < s.v.length; i += 3) p.push([s.v[i], s.v[i + 1]]);   // a mesh: the hull is enough for a dashed line
   p.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -489,6 +491,28 @@ function outsideChains(loops) {
   }
   return out;
 }
+// A diagram of a thing: how big all of it is, along the bottom and, from above, up the side. Each end is as sure as the part that reaches it.
+function sizeChains(S, F, things) {
+  const {T} = solids(S.m), out = [], ends = [F.r, F.u].map(d => {
+    const e = [{x: Infinity}, {x: -Infinity}];
+    for (const t of things) {
+      const how = S.show(t.ref); if (!how || how === 'gone' || !isPart(S.m, t)) continue;
+      let lo = Infinity, hi = -Infinity; for (let q = t.t0 * 9; q < t.t1 * 9; q += 3) { const x = T[q] * d[0] + T[q + 1] * d[1] + T[q + 2] * d[2]; if (x < lo) lo = x; if (x > hi) hi = x; }
+      for (const [k, x] of [[0, lo], [1, hi]]) { const by = k ? x - e[k].x : e[k].x - x; if (by > 0.05 || (by > -0.05 && BASIS.indexOf(t.basis) < BASIS.indexOf(e[k].basis))) e[k] = {x: by > 0 ? x : e[k].x, basis: t.basis, id: t.id}; }
+    }
+    return e;
+  }), [[u0, u1], [v0, v1]] = ends;
+  if (u0.x > u1.x) return out;
+  out.push({layer: 'dims-overall', dir: [1, 0], out: [0, -1], tier: 1, stops: [stop([u0.x, v0.x], u0.basis, u0.id), stop([u1.x, v0.x], u1.basis, u1.id)]});
+  if (F.flat) out.push({layer: 'dims-overall', dir: [0, 1], out: [1, 0], tier: 1, stops: [stop([u1.x, v0.x], v0.basis, v0.id), stop([u1.x, v1.x], v1.basis, v1.id)]});
+  return out;
+}
+// The page box of the parts this version has, down to the floor: another version's parts don't make room for themselves.
+function partsBox(S, F, us) {
+  const b = [Infinity, S.m.storeys[0].z, -Infinity, -Infinity];
+  for (const t of solids(S.m).things) if (S.show(t.ref) && isPart(S.m, t)) for (const [i, j] of [[0, 1], [3, 1], [3, 4], [0, 4]]) { const u = t.box[i] * F.r[0] + t.box[j] * F.r[1]; b[0] = Math.min(b[0], u); b[1] = Math.min(b[1], t.box[2]); b[2] = Math.max(b[2], u); b[3] = Math.max(b[3], t.box[5]); }
+  return b[0] < b[2] ? b : [us[0], S.m.z[0], us[1], S.m.z[1]];
+}
 // A thing's own width and depth, square to itself.
 function itemChains(i, page) {
   const pts = i.shapes.flatMap(shadow), first = shadow(i.shapes[0]), long = first.map((p, k) => { const q = first[(k + 1) % first.length]; return [q[0] - p[0], q[1] - p[1]]; }).reduce((a, b) => Math.hypot(...b) > Math.hypot(...a) + 1e-6 ? b : a), l = Math.hypot(...long);
@@ -505,6 +529,7 @@ const across = d => p => p[0] * d[1] - p[1] * d[0];
 function levelsOf(m, show, [lo, hi], storeys, ground) {
   const out = [], add = (z, name, basis, short = name) => { if (z >= lo - 0.01 && z <= hi + 0.01 && !out.some(l => Math.abs(l.z - z) < 0.05)) out.push({v: r3(z), name, short, z: r3(z), basis}); };
   if (ground) add(ground.z, 'Ground', ground.basis);
+  for (const l of m.levels) if (show(l)) add(l.z, l.name, l.basis, l.short);
   for (const s of storeys) { add(s.z, s.name, s.basis, s.short); if (s.ceiling != null) add(s.z + s.ceiling, `${s.short} ceiling`, basisOf(s, 'ceiling'), 'Ceiling'); }
   return out.sort((a, b) => a.v - b.v);
 }
@@ -513,7 +538,7 @@ function groundOf(m, show) { const g = m.items.find(i => i.type === 'ground' && 
 function topOf(S, F, [u0, u1]) {
   let best = null;
   for (const t of solids(S.m).things) {
-    if (!S.show(t.ref) || S.show(t.ref) === 'gone' || (t.layer !== 'walls' && t.layer !== 'roof')) continue;
+    if (!S.show(t.ref) || S.show(t.ref) === 'gone' || (S.m.object ? !isPart(S.m, t) : t.layer !== 'walls' && t.layer !== 'roof')) continue;
     const us = [[0, 1], [3, 1], [3, 4], [0, 4]].map(([i, j]) => t.box[i] * F.r[0] + t.box[j] * F.r[1]); if (Math.min(...us) > u1 - 0.1 || Math.max(...us) < u0 + 0.1) continue;
     if (!best || t.box[5] > best.z + 0.01) best = {z: t.box[5], basis: t.ref.basis};
   }
@@ -533,7 +558,7 @@ function drawSection(S) {
   }); });
   const us = [U(a), U(b)].sort((p, q) => p - q), zs = cuts.flatMap(c => [c.z.floor, c.z.top]);
   const bounds = one && cuts.length ? [Math.max(us[0], Math.min(...cuts.map(c => c.p[0].u)) - BESIDE), Math.min(...zs) - 12, Math.min(us[1], Math.max(...cuts.map(c => c.p[1].u)) + BESIDE), Math.max(...zs) + 12]
-    : [us[0], Math.min(m.z[0], ground ? ground.z - 8 : Infinity), us[1], m.z[1]];
+    : m.object ? partsBox(S, F, us) : [us[0], Math.min(m.z[0], ground ? ground.z - 8 : Infinity), us[1], m.z[1]];
   const clip = [bounds[0], bounds[1] - 0.01, bounds[2], bounds[3] + 0.01], own = matching(S, l => (l.storey == null || l.storey === v.storey) && sameCut(l, v)), prims = [], chains = [];
   const {prims: solid, drawn, wallCaps} = own ? {prims: readable(own), drawn: new Set(), wallCaps: []} : scene(S, F, {clip, keep: t => !(one && (t.layer === 'site' || t.layer === 'context' || (!POCHE.has(t.layer) && (t.box[2] > bounds[3] - 12.5 || t.box[5] < bounds[1] + 12.5))))});
   if (!quick) for (const c of cuts) prims.push({t: 'fill', layer: 'structure', id: c.r.id, basis: c.r.basis, loops: [[[c.p[0].u, c.z.floor], [c.p[1].u, c.z.floor], [c.p[1].u, c.z.top], [c.p[0].u, c.z.top]].map(P2)], fill: 'room', edges: [c.z.floorBasis, c.p[1].basis, c.z.ceilingBasis, c.p[0].basis], ...changed(S, c.r)});
@@ -542,7 +567,7 @@ function drawSection(S) {
   const known = m.cuts.find(c => c.look === v.look && nearPt(c.line[0], a, 0.1) && nearPt(c.line[1], b, 0.1)), way = facing(m, d);
   const storeys = one ? [m.by.storeys.get(v.storey)] : m.storeys, levels = levelsOf(m, show, [bounds[1], bounds[3]], storeys, one ? null : ground), top = one ? null : topOf(S, F, us);
   if (one && cuts.length) { levels.length = 0; const z = cuts[0].z; levels.push({v: r3(z.floor), name: 'Floor', z: r3(z.floor), basis: z.floorBasis}); if (z.ceiling != null) levels.push({v: r3(z.top), name: 'Ceiling', z: r3(z.top), basis: z.ceilingBasis}); }
-  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: 'Top of the building', short: 'Top', z: r3(top.z), basis: top.basis});
+  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: m.object ? 'Top' : 'Top of the building', short: 'Top', z: r3(top.z), basis: top.basis});
   const flat = m.stairs.filter(st => show(st) && !st.shapes?.length);
   const base = {title: one ? `${rooms.map(r => r.name).join(', ')}, section` : known ? `Section ${known.id}` : 'Section', subtitle: [known?.name, way && `${known ? 'looking' : 'Looking'} toward the ${lower(way)}`].filter(Boolean).join(', '), bounds, prims, chains, levels, notes: [...ceilingNote(m, [...new Set(cuts.map(c => c.r))]), ...flat.length && !one ? [`Not drawn in a section, its treads are not in the data: ${flat.map(st => st.name || st.id).join(', ')}`] : []]};
   if (quick) return finish(S, F, base);
@@ -571,7 +596,10 @@ function drawSection(S) {
     const right = (c.p[0].u + c.p[1].u) / 2 < box[0], x = right ? c.p[1].u : c.p[0].u;
     chains.push({layer: 'dims-openings', dir: [0, 1], out: one ? [right ? 1 : -1, 0] : null, tier: 0, stops: [stop([one ? x : x + (right ? -9 : 9), c.z.floor], c.z.floorBasis, c.r.id), stop([one ? x : x + (right ? -9 : 9), o.z[0]], basisOf(o, 'sill'), o.id), stop([one ? x : x + (right ? -9 : 9), o.z[1]], basisOf(o, 'head'), o.id), ...(c.z.ceiling != null ? [stop([one ? x : x + (right ? -9 : 9), c.z.top], c.z.ceilingBasis, c.r.id)] : [])]});
   }
-  if (!one) {
+  if (m.object) {
+    const parts = [...drawn].filter(t => isPart(m, t)), size = sizeChains(S, F, parts), x = size[0]?.stops[1].p[0] ?? bounds[2];
+    chains.push(...size, heights(levels, x)); if (levels.length > 2) chains.push({...heights([levels[0], levels.at(-1)], x, 1), layer: 'dims-overall'});
+  } else if (!one) {
     const wb = wallCaps.flatMap(c => c.loops.map(l => ({b: boxOf(l), t: c.t}))).filter(c => c.b[3] > bounds[1]);
     if (wb.length) {
       const l = wb.reduce((p, q) => q.b[0] < p.b[0] ? q : p), r = wb.reduce((p, q) => q.b[2] > p.b[2] ? q : p), y = ground?.z ?? bounds[1];
@@ -587,7 +615,7 @@ function drawSection(S) {
     prims.push({...text('stairs', st, [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], stairWords(m, st), 'note', changed(S, st)), basis: basisOf(st, 'risers')});   // a tread that is a guess says so itself
   }
   seenOpenings(S, prims, drawn, d, bounds);
-  labelThings(S, prims, d, bounds, [...drawn].filter(t => t.kind === 'item' && (t.layer === 'furniture' || t.layer === 'fixtures') && (!one || !t.room || v.rooms.includes(t.room))).map(t => t.ref), chains);
+  labelThings(S, prims, d, bounds, [...drawn].filter(t => t.kind === 'item' && isPart(m, t) && (!one || !t.room || v.rooms.includes(t.room))).map(t => t.ref), chains);
   return finish(S, F, base);
 }
 // "15 risers at 8", 10" treads"
@@ -671,7 +699,7 @@ function drawWall(S) {
 
 function drawSide(S) {
   const {m, v, show, quick} = S, side = m.sides.find(s => s.id === v.side), d = side.look, U = across(d), {T, things} = solids(m), ground = groundOf(m, show);
-  const house = things.filter(t => show(t.ref) && ['walls', 'openings', 'roof', 'exterior', 'stairs', 'structure'].includes(t.layer)), corners = t => [[0, 1], [3, 1], [3, 4], [0, 4]].map(([a, b]) => [t.box[a], t.box[b]]);
+  const house = things.filter(t => show(t.ref) && (m.object ? isPart(m, t) : ['walls', 'openings', 'roof', 'exterior', 'stairs', 'structure'].includes(t.layer))), corners = t => [[0, 1], [3, 1], [3, 4], [0, 4]].map(([a, b]) => [t.box[a], t.box[b]]);
   const pts = house.flatMap(corners), us = pts.map(U), ws = pts.map(p => p[0] * d[0] + p[1] * d[1]), F = uprightFrame(d, (ws.length ? Math.min(...ws) : 0) - 1);
   const lo = Math.min(...us), hi = Math.max(...us), zs = [Math.min(...house.map(t => t.box[2])), Math.max(...house.map(t => t.box[5]))];
   // the ground, cut just in front of the house: it hides the footings
@@ -682,7 +710,7 @@ function drawSide(S) {
   }
   const earth = u => caps.reduce((m, c) => { for (const l of c.loops) l.forEach((p, i) => { const q = l[(i + 1) % l.length]; if (p[0] > u !== q[0] > u) m = Math.max(m, p[1] + (u - p[0]) * (q[1] - p[1]) / (q[0] - p[0])); }); return m; }, -Infinity);
   const grade = us.length ? [0.02, 0.25, 0.5, 0.75, 0.98].map(k => earth(lo + (hi - lo) * k)).filter(z => z > zs[0] - 24) : [];
-  let bounds = us.length ? [lo, grade.length ? Math.min(...grade) : ground ? ground.z : zs[0], hi, zs[1]] : [0, 0, 120, 120];
+  let bounds = us.length ? [lo, grade.length ? Math.min(...grade) : ground ? ground.z : m.object ? Math.min(zs[0], m.storeys[0].z) : zs[0], hi, zs[1]] : [0, 0, 120, 120];
   const clip = [bounds[0] - 24, bounds[1] - 8, bounds[2] + 24, bounds[3] + 24];
   const hidden = behindWalls(S, d, true);
   const own = matching(S, l => l.side === v.side), {prims: whole, drawn} = own ? {prims: readable(own), drawn: new Set()} : scene(S, F, {clip, solidCaps: caps, keep: t => !(t.kind === 'item' && FLAT.has(t.type)) && !(t.room && !m.by.rooms.get(t.room)?.outdoor) && !(t.kind === 'opening' && hidden.has(t.id))});
@@ -692,11 +720,17 @@ function drawSide(S) {
     const l = clipLoop(pts, clip).map(P2), tag = tags.find(Boolean); if (l.length < 3) return [];
     return [{t: 'fill', layer: 'site', id: tag.id, basis: tag.basis, loops: [l], fill: 'ground'}, ...pts.map((p, i) => ({p, q: pts[(i + 1) % pts.length], t: tags[i]})).filter(e => e.t && e.q[0] < e.p[0]).map(e => ({s: clipSeg(e.p, e.q, clip), t: e.t})).filter(e => e.s).map(e => line('site', e.t, e.t.basis, 'profile', e.s))];
   }), ...solid];
-  if (!ground && caps.length === 0 && us.length && !own) prims.push(line('site', {id: null}, 'estimated', 'profile', [[clip[0], bounds[1]], [clip[2], bounds[1]]]));
+  const flat = m.object ? {y: m.storeys[0].z, basis: m.storeys[0].basis} : {y: bounds[1], basis: 'estimated'};   // the floor a thing stands on is in the data; the ground by a house with none isn't
+  if (!ground && caps.length === 0 && us.length && !own) prims.push(line('site', {id: null}, flat.basis, 'profile', [[clip[0], flat.y], [clip[2], flat.y]]));
   const top = topOf(S, F, [lo, hi]), levels = us.length ? levelsOf(m, show, [bounds[1], bounds[3]], m.storeys, ground) : [], chains = [];
-  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: 'Top of the building', short: 'Top', z: r3(top.z), basis: top.basis});
-  const base = {title: side.name, subtitle: 'Seen square on from outside', bounds, prims, chains, levels};
+  if (top && !levels.some(l => Math.abs(l.z - top.z) < 0.05)) levels.push({v: r3(top.z), name: m.object ? 'Top' : 'Top of the building', short: 'Top', z: r3(top.z), basis: top.basis});
+  const base = {title: side.name, subtitle: m.object ? 'Seen square on, nothing cut' : 'Seen square on from outside', bounds, prims, chains, levels};
   if (quick || !us.length) return finish(S, F, base);
+  if (m.object) {
+    chains.push(...sizeChains(S, F, house), heights(levels, hi)); if (levels.length > 2) chains.push({...heights([levels[0], levels.at(-1)], hi, 1), layer: 'dims-overall'});
+    labelThings(S, prims, d, bounds, [...drawn].filter(t => t.kind === 'item' && isPart(m, t)).map(t => t.ref), chains);
+    return finish(S, F, base);
+  }
 
   const walls = house.filter(t => t.layer === 'walls').map(t => ({t, u: corners(t).map(U)})).filter(w => w.t.box[5] > (ground?.z ?? -Infinity));
   if (walls.length) {

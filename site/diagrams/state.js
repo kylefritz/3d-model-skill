@@ -26,8 +26,8 @@ export function homeStorey(model) {
   return s.reduce((a, b) => Math.abs(b.z) < Math.abs(a.z) ? b : a, s[0])?.id;
 }
 export const isOutside = v => v.kind === 'side' || v.kind === 'above';
-export function detailOf(view) {
-  return isOutside(view) ? 'outside' : view.rooms?.length ? 'room' : view.kind === 'section' ? 'house' : 'floor';
+export function detailOf(view, model) {
+  return model?.object ? 'object' : isOutside(view) ? 'outside' : view.rooms?.length ? 'room' : view.kind === 'section' ? 'house' : 'floor';
 }
 const cutHeight = (model, storey) => find(model.storeys, storey)?.cut ?? 48;
 
@@ -38,7 +38,7 @@ export function tidyView(view, model) {
   const kind = KINDS.includes(view.kind) ? view.kind : 'plan', era = view.era ?? model.era;
   const rooms = isOutside({kind}) ? [] : (view.rooms || []).filter(id => isIn(find(model.rooms, id), era));
   const storey = rooms.length ? find(model.rooms, rooms[0]).storey : find(model.storeys, view.storey) ? view.storey : homeStorey(model);
-  const v = {kind, detail: detailOf({kind, rooms})};
+  const v = {kind, detail: detailOf({kind, rooms}, model)};
   if (kind === 'plan' || kind === 'ceiling' || kind === 'wall' || rooms.length) v.storey = storey;
   v.rooms = kind === 'wall' ? rooms.slice(0, 1) : rooms.filter(id => find(model.rooms, id).storey === storey);
   if (kind === 'plan') v.at = view.at ?? cutHeight(model, storey);

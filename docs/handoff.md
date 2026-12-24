@@ -86,5 +86,5 @@ depends on, so a site cannot go out without its handoff.
 
 The handoff sits behind whatever the site sits behind, and adding it changes nothing about who
 gets in. An agent that drives its person's signed-in browser can fetch the files; one that cannot
-is handed the kit. Do not create a service token, loosen a policy or publish a private model's kit
-to make this easier: say what it would take and let the owner decide.
+is handed the kit, or given a read-only service token. Do not let more people in or publish a private
+model's kit to make this easier: say what it would take and let the owner decide.

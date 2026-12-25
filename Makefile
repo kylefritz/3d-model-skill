@@ -31,6 +31,7 @@ check: kit test-sheets ## spec sanity, door fit, option files, size budget, draw
 	uv run tools/test_geometry_check.py
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
+	node --test tools/check_compass.mjs
 	node --test tools/check_diagram_*.mjs
 	python3 -B tools/test_diagrams_sync.py
 	python3 -B tools/diagrams_sync.py site/diagrams --check --data site/data/diagram.json --page site/index.html

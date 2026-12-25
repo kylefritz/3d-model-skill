@@ -412,8 +412,9 @@ These are part of every site, not extras. Check each one off before showing a mo
 - [ ] **Photos over the model** (`site/photos/`): every reference photo listed, pinned, and
       standable, with the Model ↔ Photo slider and `?photo=<id>` links. At least one outside
       and one inside; each with `fit_px`; none of people; private ones only behind sign-in.
-- [ ] **The north indicator**: the dial under the title, needle to true north, N upright,
-      from `site.y_bearing`; it agrees with the mini map's north arrow.
+- [ ] **The north indicator** (`site/compass/`): a dial always in sight, in orbit, plans and
+      Walk, desktop and phone; needle to true north, N upright, from `site.y_bearing`; it agrees
+      with the mini map's north arrow, and one direction you know checks its sign.
 - [ ] **The handoff** (`handoff.json`, `handoff/AGENTS.md`): `/agents.md`, `/llms.txt`, the
       agent kit zip and a "Build on this model" link, so someone else's AI can build on it.
       Section 9.
@@ -499,9 +500,10 @@ the photo over the model and a slider between them.
 
 ### The north indicator
 
-The dial under the title (`#compass`, `updateCompass()` in `app.js`; `docs/viewer.md`, "The
-north indicator"). `site.y_bearing` is the compass bearing of model +Y; the view's bearing
-is that plus the camera's turn from +Y, and the needle is rotated by minus the bearing.
+Every viewer has the dial, `site/compass/` (API, axes and placement in `docs/viewer.md`, "The
+north indicator"): `mountCompass({camera, bearing})`, then `tick()` every frame. `bearing` is the
+compass bearing of model +Y (`site.y_bearing`); the view's bearing is that plus the camera's
+turn from +Y, and the needle is rotated by minus the bearing.
 
 - **Rotate the needle, not the letter.** The N goes to the rim on the north side and stays
   upright. A whole dial that rotates, with a tick through the letter, reads as a smudge.
@@ -511,6 +513,13 @@ is that plus the camera's turn from +Y, and the needle is rotated by minus the b
   its north arrow and the dial agree; `tools/check_photos.py` checks it. Take the bearing
   from a map and check it against a dated photo's shadows. Only a model drawn with +Y to
   true north has `y_bearing: 0`.
+- **Get the sign right.** Seen from above, +X is 90 degrees clockwise of +Y. Check the dial
+  against one direction you know (which way the street front faces), not against the formula.
+- **Say how good north is.** A bearing that is only the street grid gets a `note` saying so.
+  No bearing recorded: leave the dial off and ask, never guess.
+- **Always in sight,** and clear of the panel, the header, the mini map and the walk pad, at
+  phone width too.
+- Improve it here and copy it out, as with the controls.
 
 Before you change how the viewer moves (orbit, Walk, the joystick, double-tap, zoom, trees in the
 way), read `docs/viewer.md`, "The lessons behind the controls". Each one is a thing that went wrong

@@ -39,11 +39,32 @@ screen reader) and it says which way you're facing: "Facing WNW (294°)".
 
 ![The north indicator](img/compass.png)
 
-- `updateCompass()` in `app.js` sets one CSS variable, `--north`, every frame the heading
-  changes. The view's compass bearing is `site.y_bearing` (the bearing of model +Y, in
-  `house.yaml`, taken from a map and checked against a dated photo's shadows) plus the
-  camera's turn from +Y. North is that many degrees counter-clockwise from straight up the
-  screen, so `--north` is minus the bearing.
+The module is `site/compass/` (`compass.js`, `compass.css`), self-contained like the mini map
+and the controls. To use it on another site, copy the folder, link the CSS, and:
+
+```js
+import {mountCompass} from './compass/compass.js';
+const compass = mountCompass({camera, bearing: site.y_bearing});   // parent, at, el, note: optional
+// every frame, after the camera moved:
+compass.tick();
+```
+
+- **`bearing`** is the compass bearing of the model's +Y, degrees clockwise from true north:
+  here `site.y_bearing` in `house.yaml`, taken from a map and checked against a dated photo's
+  shadows. The view's bearing is that plus the camera's turn from +Y. North is that many
+  degrees counter-clockwise from straight up the screen, so `--north`, the needle's turn, is
+  minus the view's bearing.
+- **The axes.** The model is Z up and the scene is (X, Z, -Y), as glTF gives it. Seen from
+  above, +X is 90 degrees clockwise of +Y. If your notes give +X's bearing, +Y's is that minus
+  90. The sign is easy to get backwards: face one thing whose direction you know (the street,
+  the noon sun) and read the dial.
+- **Place it** with `at: {top, left, right, bottom}` or, better for a page with breakpoints,
+  `--cp-top`, `--cp-left`, `--cp-right` and `--cp-bottom` in CSS. The colours are `--cp-surface`,
+  `--cp-needle`, `--cp-south` and `--cp-ink`. `el` draws it in an element of the page's own (this
+  viewer's `#compass`, or a slot in a header with `--cp-position: relative`). Keep it in sight in
+  every mode, orbit, plans, walking, phone, and clear of the panel, the mini map and the walk pad.
+- **`note`** says how good north is when it isn't true north: "North is the street grid, not a
+  survey." It joins the label. Don't make up a bearing: with none recorded, leave the dial off.
 - Only the needle rotates. The letter is turned out to the rim, moved, and turned back
   (`rotate(a) translateY(-16px) rotate(-a)`), so it never lies on its side. The first
   version rotated the whole dial with a tick drawn through the letter: at most headings it
@@ -53,7 +74,8 @@ screen reader) and it says which way you're facing: "Facing WNW (294°)".
 - **It agrees with the mini map.** The map draws its own north arrow from `up_bearing`, the
   bearing of the map's up, which the generator sets to the same `y_bearing`. Face the map's
   up and the two arrows are parallel; turn, and the dial's needle turns by exactly what the
-  map's marker does. `tools/check_photos.py` checks both, and that the N stays upright.
+  map's marker does. `tools/check_photos.py` checks both in orbit, a plan, a photo and a walk,
+  and that the N stays upright; `tools/check_compass.mjs` checks the arithmetic.
 - A model whose +Y is true north has `y_bearing: 0`, and then heading and bearing are the
   same number. Don't assume it: a rowhouse is drawn square to its street, not to north.
 

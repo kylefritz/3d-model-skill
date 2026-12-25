@@ -96,18 +96,8 @@ fieldset a.drawings { display: inline-block; font-size: 12px; color: var(--accen
 body[data-state="existing"] #title span::after { content: " · existing"; color: #c4561a; }
 button.wide, label.wide { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 4px 0; border-radius: 8px; background: #e8e9e4; font-size: 13px; cursor: pointer; }
 label.filepick input { display: block; margin-top: 4px; font-size: 12px; }
-/* ---- the north indicator. app.js turns --north as the camera turns. Only the needle rotates;
-   the N rides the rim on the north side and stays upright (turn out, move, turn back). The whole
-   disc used to rotate with a tick drawn through the letter: at most headings it read as a smudge. */
-#compass { position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 56px); left: max(12px, env(safe-area-inset-left));
-  width: 44px; height: 44px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 6px rgba(0,0,0,.1); }
-#compass span { position: absolute; inset: 0; transform: rotate(var(--north, 0deg)); }
-#compass span::before, #compass span::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 10px; margin-left: -3.5px; }
-#compass span::before { margin-top: -10px; background: #c4561a; clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* the north half */
-#compass span::after { background: #aab0ab; clip-path: polygon(0 0, 100% 0, 50% 100%); }                          /* the south half */
-#compass i { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; text-align: center;
-  font: 700 10px/12px system-ui, sans-serif; font-style: normal; color: #c4561a;
-  transform: rotate(var(--north, 0deg)) translateY(-16px) rotate(calc(-1 * var(--north, 0deg))); }
+/* ---- the north indicator (compass/compass.css), under the title */
+#compass { --cp-top: calc(max(12px, env(safe-area-inset-top)) + 56px); --cp-left: max(12px, env(safe-area-inset-left)); --cp-surface: var(--surface); --cp-z: auto; }
 /* ---- model details: size, counts and the work log, folded away */
 .details summary { cursor: pointer; font-weight: 650; font-size: 13px; padding: 2px 0 6px; }
 .details summary span { font-weight: 400; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }

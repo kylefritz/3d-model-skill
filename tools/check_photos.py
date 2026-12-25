@@ -136,6 +136,12 @@ def desktop(browser, base, shots):
     if shots:
         page.locator("#compass").screenshot(path=str(shots / "compass-desktop-street.png"))
 
+    # and as the camera orbits: four sides of the house, from the orbit's own target
+    for deg in (40, 130, 220, 310):
+        page.evaluate("""d => { const v = viewer, t = v.orbit.target, a = d * Math.PI / 180; v.camera.position.set(t.x - 12 * Math.sin(a), t.y + 5, t.z + 12 * Math.cos(a)); v.orbit.update(); }""", deg)
+        wait(page, "d => { const f = viewer.camera.getWorldDirection(new viewer.THREE.Vector3()), h = Math.atan2(f.x, -f.z) * 180 / Math.PI; return Math.abs((h - d + 540) % 360 - 180) < 0.3 && Math.abs((viewer.compass.heading() - document.getElementById('compass').dataset.heading + 540) % 360 - 180) < 0.1; }", deg)
+        compass(page, f"desktop orbit {deg}")
+
     # open the first photo from the panel
     first, second = photos[0], photos[1]
     page.click(f".ph-thumb[data-id='{first['id']}']")
@@ -209,6 +215,8 @@ def desktop(browser, base, shots):
     # Walk takes the card's corner: the card steps aside for the walk pad
     page.keyboard.press("g")
     check(wait(page, "viewer.controls.walk.on") and page.is_visible(".vc-pad") and not page.is_visible(".ph-card"), "desktop: walking, the card steps aside for the walk pad")
+    wait(page, "!viewer.moving()")
+    compass(page, "desktop walking")
     page.keyboard.press("Escape")
 
     # the plan views look straight down: the needle follows the top of the screen

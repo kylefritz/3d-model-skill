@@ -7,6 +7,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
 import {mountControls, emptyLink} from './viewer-controls/controls.js';
 import {mountMinimap} from './minimap/minimap.js';
+import {mountCompass} from './compass/compass.js';
 import {diagramsPanel} from './diagrams/panel.js';
 import {mountPhotos} from './photos/photos.js';
 
@@ -228,7 +229,6 @@ function applyLight() {
     const m = o.material;
     if (m.name === 'glass') { m.emissive?.set('#ffcf8a'); m.emissiveIntensity = L.glow; }
   });
-  updateCompass();
 }
 function buildLamps() {
   for (const l of contract.lights || []) {
@@ -238,7 +238,7 @@ function buildLamps() {
     lamps.add(p);
   }
 }
-// The lot, dashed on the ground, and the north indicator that turns with the camera.
+// The lot, dashed on the ground.
 let lotLine = null;
 function buildLot() {
   const g = contract.site.ground + 0.03, pts = contract.site.lot.map(([x, z]) => new THREE.Vector3(x, g, z));
@@ -246,30 +246,10 @@ function buildLot() {
   lotLine.computeLineDistances();
   scene.add(lotLine);
 }
-// The north indicator (#compass): its needle points at true north as it lies on the screen.
-// site.y_bearing is the compass bearing of model +Y (house.yaml `site`, taken from a map); the
-// viewer's (x, -z) is the model's (x, y), so the view's bearing is y_bearing plus the camera's
-// turn from +Y, and north is that many degrees counter-clockwise from straight up the screen.
-// The mini map draws its own north arrow from the same number (minimap.up_bearing = y_bearing,
-// the bearing of the map's up): face the map's up and the two arrows are parallel.
-const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
-const facing = new THREE.Vector3();
-let compassAt = null;
-function updateCompass() {
-  if (!contract) return;
-  camera.getWorldDirection(facing);
-  // Looking straight down (a plan cut) or up, forward has no direction on the ground: the top of
-  // the screen does. Without this the needle spun on rounding noise in the plan views.
-  if (Math.abs(facing.y) > 0.99) { const down = facing.y < 0; facing.set(0, 1, 0).applyQuaternion(camera.quaternion); if (!down) facing.negate(); }
-  const heading = ((contract.site.y_bearing + Math.atan2(facing.x, -facing.z) * 180 / Math.PI) % 360 + 360) % 360;
-  if (heading.toFixed(1) === compassAt) return;
-  compassAt = heading.toFixed(1);
-  const el = $('compass'), says = `Facing ${POINTS[Math.round(heading / 22.5) % 16]} (${Math.round(heading) % 360}°). The needle points north.`;
-  el.style.setProperty('--north', `${-heading}deg`);
-  el.dataset.heading = compassAt;
-  el.title = says;
-  el.setAttribute('aria-label', says);
-}
+// The north indicator (compass/): site.y_bearing is the compass bearing of model +Y (house.yaml
+// `site`, taken from a map). The mini map draws its own north arrow from the same number
+// (minimap.up_bearing = y_bearing, the bearing of the map's up), so the two agree.
+let compass = null;
 // The evidence layer: the registered scan as points, and the model ghosted to see through it.
 let scanPoints = null;
 async function applyEvidence() {
@@ -1140,7 +1120,7 @@ renderer.setAnimationLoop(time => {
     const t = (performance.now() - touring.start) / 1000, end = touring.tour.keys.at(-1).at;
     if (!touring.busy) { touring.busy = true; tourFrame(touring.tour, Math.min(t, end), true).then(() => { if (touring) touring.busy = false; }); }
     if (t > end + 0.5) playTour(null);
-    updateCompass();
+    compass?.tick();
     map?.tick();
     renderer.render(scene, camera);
     return;
@@ -1148,7 +1128,7 @@ renderer.setAnimationLoop(time => {
   const dt = Math.min(0.05, (time - lastTime) / 1000);
   lastTime = time;
   controls.update(dt);   // walk, keys, flights between views, and orbit
-  updateCompass();
+  compass?.tick();
   map?.tick();
   refs?.tick();
   renderer.render(scene, camera);
@@ -1164,6 +1144,7 @@ renderer.setAnimationLoop(time => {
   for (const [i, v] of views.entries()) $('view').add(new Option(v.name, i));
   const q = new URLSearchParams(location.search);
   readQuery(q);
+  compass = mountCompass({camera, bearing: contract.site.y_bearing, el: $('compass')});
   buildLamps();
   buildLot();
   mountRefs();
@@ -1179,7 +1160,7 @@ renderer.setAnimationLoop(time => {
   await photoFromQuery(q);
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)
   for (const [i, t] of (contract.tours || []).entries()) $('tour-pick').add(new Option(t.name, i));
-  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, plans, refs, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
+  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, compass, plans, refs, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
     tours: contract.tours,
     // one deterministic frame of a tour, as a JPEG data URL: what tools/record_tour.py captures
     async tourFrame(i, t) { renderer.setAnimationLoop(null); refs?.hide(true); await tourFrame(contract.tours[i], t); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.92); }};

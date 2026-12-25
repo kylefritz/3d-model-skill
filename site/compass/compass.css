@@ -1,0 +1,18 @@
+/* compass.css: the dial from compass.js. Only the needle turns; the N rides the rim on the north
+   side and stays upright (turn out, move, turn back). Turning the whole disc, with a tick through
+   the letter, read as a smudge at most headings.
+   A page places it with --cp-top / --cp-left / --cp-right / --cp-bottom, and themes it with the
+   colours. In a flex row (a header) set --cp-position: relative and --cp-top, --cp-left: auto. */
+.cp { position: var(--cp-position, fixed); z-index: var(--cp-z, 3); flex: none;
+  top: var(--cp-top, 12px); left: var(--cp-left, 12px); right: var(--cp-right, auto); bottom: var(--cp-bottom, auto);
+  width: 44px; height: 44px; border-radius: 50%; background: var(--cp-surface, rgba(255, 255, 255, .92));
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .14); -webkit-user-select: none; user-select: none; }
+.cp span { position: absolute; inset: 0; transform: rotate(var(--north, 0deg)); }
+.cp span::before, .cp span::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 10px; margin-left: -3.5px; }
+.cp span::before { margin-top: -10px; background: var(--cp-needle, #c4561a); clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* the north half */
+.cp span::after { background: var(--cp-south, #8d9591); clip-path: polygon(0 0, 100% 0, 50% 100%); }                          /* the south half */
+.cp i { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; text-align: center;
+  font: normal 700 10px/12px system-ui, sans-serif; color: var(--cp-ink, #c4561a);
+  transform: rotate(var(--north, 0deg)) translateY(-16px) rotate(calc(-1 * var(--north, 0deg))); }
+/* a mouse can hover it to read which way you face; a finger drags the model straight through it */
+@media not (hover: hover) { .cp { pointer-events: none; } }

@@ -1,9 +1,9 @@
 // Cloudflare Workers: the same site/ folder GitHub Pages serves, plus a small script for the
 // viewer's comments (/api/*, in a free D1 database). Details in docs/publish.md and docs/comments.md.
 //   make deploy-cloudflare
-// First deploy lands on <name>.<your-subdomain>.workers.dev. For your own domain, the
-// zone has to be on Cloudflare; uncomment routes and redeploy (Cloudflare makes the DNS
-// record and the certificate). No account_id here: wrangler asks, or reads
+// Put your domain in "routes" before the first deploy. Its zone has to be on Cloudflare, which
+// makes the DNS record and the certificate. No domain? Set "workers_dev" to true and it lands on
+// <name>.<your-subdomain>.workers.dev. No account_id here: wrangler asks, or reads
 // CLOUDFLARE_ACCOUNT_ID from the environment.
 //
 // Comments: `npx wrangler@4 d1 create 3d-model-comments`, paste its database_id below, then
@@ -15,6 +15,17 @@
   // wrangler dev runs a bundled workerd that may not know a very new date; keep this one it supports.
   "compatibility_date": "2026-10-30",
   "main": "worker/index.js",
+  // One address. A sign-in in front of your domain doesn't cover a copy on workers.dev or a preview.
+  "workers_dev": false,
+  "preview_urls": false,
+  // On from the first deploy, so the record is there when something breaks. All three by name:
+  // "enabled" alone turns on only the logs.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 1 },
+    "issues": { "enabled": true }
+  },
   "assets": {
     "directory": "./site",
     "binding": "ASSETS",

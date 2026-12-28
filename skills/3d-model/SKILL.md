@@ -253,8 +253,9 @@ Ask: **"GitHub Pages or Cloudflare?"** Then follow `docs/publish.md`.
   checks and deploys on push to `main`. Enable it with
   `gh api -X POST repos/OWNER/REPO/pages -f build_type=workflow`.
 - **Cloudflare Workers static assets** (for a real house with its own domain).
-  `npx wrangler@4 deploy` with `wrangler.jsonc`, plus a `custom_domain` route if the zone
-  is on Cloudflare. Tokens stay in the environment, never in git.
+  `npx wrangler@4 deploy` with `wrangler.jsonc`: a `custom_domain` route for its one address
+  (`workers_dev` and `preview_urls` stay off, so nothing gets round a sign-in), and logs, traces
+  and issues on from the first deploy. Tokens stay in the environment, never in git.
 
 Publishing is outward-facing. Confirm before the first deploy, and strip private notes
 (addresses, correspondence, security details) from anything that goes into a GLB.

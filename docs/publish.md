@@ -9,7 +9,7 @@ small Worker and a free D1 database ([comments.md](comments.md)).
 | | GitHub Pages | Cloudflare Workers |
 | --- | --- | --- |
 | Setup | One setting, then push | A Cloudflare account and `wrangler` |
-| URL | `you.github.io/repo` | `name.you.workers.dev`, or your own domain |
+| URL | `you.github.io/repo` | Your own domain, or `name.you.workers.dev` |
 | Builds | In GitHub Actions on every push | On your machine (or CI if you add it) |
 | Good for | An open-source example, a demo | A real house you'll keep revising, behind your own domain |
 | Comments | No (static only; the button hides) | Yes: a Worker and a free D1 database |
@@ -47,6 +47,12 @@ for the viewer's comments ([comments.md](comments.md)):
   "name": "3d-model-skill",
   "compatibility_date": "2026-10-30",
   "main": "worker/index.js",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true,
+                     "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 },
+                     "traces": { "enabled": true, "head_sampling_rate": 1 },
+                     "issues": { "enabled": true } },
   "assets": { "directory": "./site", "binding": "ASSETS", "not_found_handling": "none",
               "run_worker_first": ["/api/*"] },
   "d1_databases": [{ "binding": "DB", "database_name": "3d-model-comments",
@@ -58,20 +64,29 @@ for the viewer's comments ([comments.md](comments.md)):
 $ make check
 $ npx wrangler@4 login                          # once
 $ npx wrangler@4 d1 create 3d-model-comments    # once; paste the database_id into wrangler.jsonc
-$ make deploy-cloudflare                        # migrations, then deploy -> https://3d-model-skill.<you>.workers.dev
+                                                # once; put your domain in "routes" (below)
+$ make deploy-cloudflare                        # migrations, then deploy -> https://house.example.com
 ```
 
 No comments wanted: delete the `d1_databases` block. Only `/api/*` runs the script, so the
 static files are still served as assets (free, not counted as requests).
 
-For your own domain, the domain's DNS has to be on Cloudflare. Add a route and deploy
-again. Cloudflare creates the DNS record and the certificate:
+**Give it one address.** Put your domain in a route. Its DNS has to be on Cloudflare, which
+creates the record and the certificate:
 
 ```jsonc
 "routes": [{ "pattern": "house.example.com", "custom_domain": true }]
 ```
 
-The hostname can't already have a CNAME record. Delete it first.
+The hostname can't already have a CNAME record. Delete it first. No domain? Set `workers_dev`
+to `true`, and the site is at `https://3d-model-skill.<you>.workers.dev`. With neither, the
+deploy ends in "No targets deployed" and nobody can open it. Don't turn on `workers_dev` or
+`preview_urls` beside a domain that has a sign-in: the sign-in doesn't cover those addresses.
+
+**Logs, traces and issues are on from the first deploy**, so the record is there when something
+breaks: your Worker's Observability tab in the dashboard, or `npx wrangler@4 tail 3d-model-skill`.
+Keep all three keys, because `enabled` alone turns on only the logs. Static files are served
+without running the script, so they don't show up there.
 
 Running from CI or an agent's shell: create an API token with the "Edit Cloudflare
 Workers" template and set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the

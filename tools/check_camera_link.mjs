@@ -155,6 +155,19 @@ test('coming to rest: once, 400 ms after you stop somewhere new, and never for w
   s.camera.position.x += 0.001; run(2000); assert.equal(rested, 2, 'less than the link can say');
 });
 
+test('a link that says where it stands is told once: setting the opening view may have written over it', () => {
+  for (const q of ['cam=1,2,3,4,5,6', 'cam=1,2,3,90,0&walk=0.4', 'walk=3,-4,0.4,90,0']) {
+    let rested = 0;
+    const s = setup({onRest: () => rested++});
+    let t = 0;
+    const run = ms => { for (const end = t + ms; t < end; t += 16) s.link.tick(t); };
+    s.link.open(query(q));
+    run(300); assert.equal(rested, 0, `${q}: not before it stands still`);
+    run(2000); assert.equal(rested, 1, `${q}: once, without anyone moving`);
+    s.link.open(query('')); run(2000); assert.equal(rested, 1, 'a plain link after it moves nothing and is not news');
+  }
+});
+
 test('coming to rest counts what else the link says: the lens, on foot or not, where the orbit aims', () => {
   let rested = 0;
   const s = setup({onRest: () => rested++});

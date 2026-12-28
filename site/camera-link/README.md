@@ -41,8 +41,10 @@ A site that keeps its link after the `#` does the same with `location.hash`.
 - **A plain link never starts on foot.** `open()` returns null and moves nothing when the link has no
   place in it, so the page stays on the view it opened with. Only a link copied on foot opens on foot.
 - **The view first, then `open()`.** The "each view's own" lens takes its angle from the view on screen.
+  Give `open()` the query as the page got it: on many sites setting a view rewrites the address.
 - **`onRest` is called once, when the camera has come to rest somewhere new**: after a drag, a flight, a
-  walk, a new lens. Never while loading, so a link stays as it came until someone moves.
+  walk, a new lens. A plain link stays plain until someone moves. A link with a place in it is told once
+  after it opens, so the address has that place whatever the opening view wrote.
 - **`params()` says null for a key to leave out**, `walk` when you're not on foot, `lens` when it's each
   view's own. Pass the nulls on, or an old `walk` stays in the link.
 - **Keep the camera out of a link that only names a view**, so it stays short. Compare with where the view

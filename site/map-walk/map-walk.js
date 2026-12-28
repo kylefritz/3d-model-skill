@@ -26,7 +26,7 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
   solid = h => !glass(materialOf(h)), ground = null, before = null, say = null}) {
   const rx = -uz, rz = ux;   // the map's right on the ground
   const scene = (x, y, height) => [x * rx + y * ux, height, x * rz + y * uz];
-  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), v = new THREE.Vector3();
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), v = new THREE.Vector3(), turn = new THREE.Matrix3();
 
   // The lowest surface that faces up and has headroom over it. Lowest, so under a porch roof you land
   // on the porch and not on its roof. Faces up, so never the underside of something: in a double-sided
@@ -42,7 +42,8 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
     ray.layers.mask = camera.layers.mask;   // a design state that isn't on show holds nobody up
     for (const h of ray.intersectObjects([].concat((typeof root === 'function' ? root() : root) ?? []), true)) {
       if (!h.face || !shown(h.object) || !solid(h, storey)) continue;
-      found.push({y: h.point.y, faces: v.copy(h.face.normal).transformDirection(h.object.matrixWorld).y, of: h.object});
+      // faces: 1 is up, 0 a wall, -1 an underside, however unevenly the part is scaled
+      found.push({y: h.point.y, faces: v.copy(h.face.normal).applyNormalMatrix(turn.getNormalMatrix(h.object.matrixWorld)).y, of: h.object});
     }
     const g = ground?.(sx, sz, SKY);
     if (g != null) found.push({y: g, faces: 1, of: null});

@@ -304,7 +304,8 @@ export function mountControls(o) {
 
   // ------------------------------------------------ walk
   const ray = new THREE.Raycaster(), rot = new THREE.Euler(0, 0, 0, 'YXZ'), UP = new THREE.Vector3(0, 1, 0);
-  const tmp = {f: new THREE.Vector3(), r: new THREE.Vector3(), d: new THREE.Vector3(), o: new THREE.Vector3(), n: new THREE.Vector3()};
+  const tmp = {f: new THREE.Vector3(), r: new THREE.Vector3(), d: new THREE.Vector3(), o: new THREE.Vector3(), n: new THREE.Vector3(), m: new THREE.Matrix3()};
+  const facing = h => tmp.n.copy(h.face.normal).applyNormalMatrix(tmp.m.getNormalMatrix(h.object.matrixWorld));   // which way it faces in the scene, however unevenly the part is scaled
   let walking = false, floorY = null, floorAt = 0, lift = 0, glide = null, fly = null, look = null;
   const insideOf = new Set();   // objects whose back face we met first: we started inside them, they don't stop us
   const targets = () => [].concat(o.walkMeshes?.() || []);
@@ -326,8 +327,7 @@ export function mountControls(o) {
       for (const hit of cast(tmp.o, dir, dist + tune.radius)) {
         if (insideOf.has(hit.object)) continue;
         if (!hit.face) return true;
-        tmp.n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-        if (tmp.n.dot(dir) > 0) { insideOf.add(hit.object); continue; }
+        if (facing(hit).dot(dir) > 0) { insideOf.add(hit.object); continue; }
         return true;
       }
     }
@@ -343,7 +343,7 @@ export function mountControls(o) {
       return y != null && y >= feet - tune.floorFar ? y : null;
     }
     tmp.o.set(x, feet + tune.knee, z);
-    const hit = cast(tmp.o, tmp.d.set(0, -1, 0), tune.knee + tune.floorFar).find(h => !h.face || tmp.n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5);
+    const hit = cast(tmp.o, tmp.d.set(0, -1, 0), tune.knee + tune.floorFar).find(h => !h.face || facing(h).y > 0.5);
     return hit ? hit.point.y : null;
   }
   const probeFloor = () => floorUnder(camera.position.x, camera.position.z, camera.position.y - tune.eye - lift);
@@ -353,7 +353,7 @@ export function mountControls(o) {
     const t = orbit.target;
     const y = hooks.floor ? (r => (r === THREW ? null : yOf(r)))(hooks.floor({x: t.x, z: t.z, feet: t.y + 1})) : (() => {
       tmp.o.set(t.x, t.y + 2, t.z);
-      const hit = cast(tmp.o, tmp.d.set(0, -1, 0), 60).find(h => !h.face || tmp.n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5);
+      const hit = cast(tmp.o, tmp.d.set(0, -1, 0), 60).find(h => !h.face || facing(h).y > 0.5);
       return hit ? hit.point.y : null;
     })();
     if (y == null) return false;
@@ -435,7 +435,7 @@ export function mountControls(o) {
     const hit = o.pick?.(cx, cy);
     if (!hit) return;
     if (walking) {
-      const ny = hit.face ? tmp.n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y : 1;
+      const ny = hit.face ? facing(hit).y : 1;
       if (ny > 0.7) {   // onto a floor: stand there, and look up into the room if you were looking down at the spot
         glide = {from: camera.position.clone(), to: new THREE.Vector3(hit.point.x, hit.point.y + tune.eye, hit.point.z), t: 0, fromPitch: rot.x, toPitch: arrivalPitch(rot.x, tune)};
         floorY = hit.point.y; lift = 0; return;

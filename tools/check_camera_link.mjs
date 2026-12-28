@@ -1,0 +1,169 @@
+// node --test tools/check_camera_link.mjs
+// The camera in the link (site/camera-link/): what it writes, that it reads its own links and the older
+// ones, that a plain link moves nothing, and when it says the camera came to rest. Real three.js, no page;
+// the controls are a stand-in that records what was asked of them (tools/check_links.py uses the real ones).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../site/vendor/three.module.js';
+import {cameraLink} from '../site/camera-link/camera-link.js';
+
+const near = (a, b, what = '', by = 0.0051) => assert.ok(a != null && Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
+const nearAll = (a, b, what, by) => { assert.equal(a.length, b.length, what); a.forEach((v, i) => near(v, b[i], `${what} [${i}]`, by)); };
+const query = o => new URLSearchParams(typeof o === 'string' ? o : Object.entries(o).filter(([, v]) => v != null));
+
+function setup(options = {}) {
+  const camera = new THREE.PerspectiveCamera(50, 1.5), orbit = {target: new THREE.Vector3()}, asked = [];
+  let lens = {}, floorY = null, flying = false;
+  const look = (eye, target) => { camera.position.fromArray(eye); camera.lookAt(...target); camera.updateMatrixWorld(); };
+  const controls = {
+    walk: {on: false, probe: () => ({floorY}), start(at) { asked.push(['walk', at]); this.on = true; floorY = at.floor; look(at.eye, at.target); }},
+    flyTo(eye, target, how) { asked.push(['fly', {eye, target}, how]); controls.walk.on = false; look(eye, target); orbit.target.fromArray(target); },
+    fov: {params: () => ({...lens}), read(q) { lens = q.get('lens') ? {lens: q.get('lens'), ...(q.has('fov') && {fov: Number(q.get('fov'))})} : {}; }},
+    moving: () => flying,
+  };
+  const link = cameraLink({camera, orbit, controls, ...options});
+  return {link, camera, orbit, controls, asked, look, fly: on => { flying = on; }, setLens: l => { lens = l; }, setFloor: y => { floorY = y; }};
+}
+// stand somewhere on foot, as the controls would
+function onFoot(s, x, z, floor, heading, pitch) {
+  const h = heading * Math.PI / 180, p = pitch * Math.PI / 180, eye = [x, floor + 1.6, z];
+  s.controls.walk.on = true; s.setFloor(floor);
+  s.look(eye, [eye[0] + Math.sin(h) * Math.cos(p), eye[1] + Math.sin(p), eye[2] - Math.cos(h) * Math.cos(p)]);
+}
+const headingOf = ({eye: e, target: t}) => (Math.atan2(t[0] - e[0], e[2] - t[2]) * 180 / Math.PI + 360) % 360;
+const pitchOf = ({eye: e, target: t}) => Math.atan2(t[1] - e[1], Math.hypot(t[0] - e[0], t[2] - e[2])) * 180 / Math.PI;
+
+test('looking around: eye and target, to the centimetre, in the scene frame or the model frame', () => {
+  for (const zUp of [false, true]) {
+    const s = setup({zUp});
+    s.camera.position.set(12.3456, 4.5, -7.001); s.orbit.target.set(1, -0.001, 2.25);
+    const p = s.link.params();
+    assert.equal(p.cam, zUp ? '12.35,7,4.5,1,-2.25,0' : '12.35,4.5,-7,1,0,2.25', 'no trailing zeros, no -0');
+    assert.deepEqual([p.walk, p.lens, p.fov], [null, null, null], 'null: not in the link');
+    const at = s.link.read(query(p));
+    nearAll(at.eye, [12.3456, 4.5, -7.001], 'eye'); nearAll(at.target, [1, 0, 2.25], 'target');
+    assert.equal(at.floor, null, 'not on foot');
+  }
+});
+
+test('on foot: the eye, the way you face and the floor come back, whichever way you look', () => {
+  for (const zUp of [false, true]) for (const [heading, pitch] of [[0, 0], [90, 0], [180, -20], [270, 35], [359.98, 0], [33.3, -80]]) {
+    const s = setup({zUp});
+    onFoot(s, 3.21, -4.56, -2.6, heading, pitch);
+    const p = s.link.params(), n = p.cam.split(',').map(Number);
+    assert.equal(p.walk, -2.6);
+    for (const v of p.cam.split(',')) assert.match(v, /^-?\d+(\.\d{1,2})?$/, 'short enough to read out');
+    nearAll(n.slice(0, 3), zUp ? [3.21, 4.56, -1] : [3.21, -1, -4.56], 'eye');
+    near((n[3] - heading + 540) % 360, 180, 'heading', 0.06); assert.ok(n[3] >= 0 && n[3] < 360, `heading ${n[3]}`);
+    near(n[4], pitch, 'pitch', 0.06);
+    const at = s.link.read(query(p));
+    nearAll(at.eye, [3.21, -1, -4.56], 'eye again');
+    near((headingOf(at) - heading + 540) % 360, 180, 'heading again', 0.06); near(pitchOf(at), pitch, 'pitch again', 0.06);
+    assert.equal(at.floor, -2.6);
+  }
+});
+
+test('on foot before the floor is known: the floor is an eye height down', () => {
+  const s = setup();
+  onFoot(s, 0, 0, 0.5, 0, 0); s.setFloor(null);
+  assert.equal(s.link.params().walk, 0.5);
+});
+
+test('the model frame by hand: Z up, heading clockwise from +Y', () => {
+  const s = setup({zUp: true}), at = s.link.read(query('cam=2,5,4.6,90,0&walk=3'));
+  nearAll(at.eye, [2, 4.6, -5], 'eye: scene (x, z, -y)');
+  assert.ok(at.target[0] > 4.9 && Math.abs(at.target[2] + 5) < 1e-6, 'heading 90 faces +X');
+  const north = s.link.read(query('cam=2,5,4.6,0,0&walk=3'));
+  assert.ok(north.target[2] < -7.9, 'heading 0 faces +Y');
+});
+
+test('open: a link made on foot starts walking there, another one goes there at once', () => {
+  const s = setup();
+  const foot = s.link.open(query('cam=1,3.6,2,90,0&walk=2'));
+  assert.equal(s.asked[0][0], 'walk'); assert.equal(s.asked[0][1], foot); assert.equal(foot.floor, 2);
+  s.link.open(query('cam=9,8,7,1,2,3'));
+  assert.deepEqual(s.asked[1], ['fly', {eye: [9, 8, 7], target: [1, 2, 3]}, {instant: true}]);
+  assert.equal(s.asked.length, 2);
+});
+
+test('a plain link moves nothing and never starts on foot', () => {
+  for (const q of ['', 'view=street', 'walk=0', 'walk=', 'cam=', 'lens=eye']) {
+    const s = setup();
+    assert.equal(s.link.open(query(q)), null, q);
+    assert.deepEqual(s.asked, [], q);
+  }
+});
+
+test('a cam that is not a place is left to the site', () => {
+  for (const cam of ['A1B2C3D4E5F6', '112233445566', 'front-door', '1,2,3', '1,2,3,4', '1,2,3,4,5,6,7', '1,2,,4,5,6', '1,2,3,4,5,x', '1,2,3,4,5,Infinity', ' , , , , , '])
+    assert.equal(setup().link.read(query({cam})), null, cam);
+});
+
+test('the view angle: written when it is not the view\'s own, read back before anything else', () => {
+  const s = setup();
+  s.setLens({lens: 'custom', fov: 70});
+  assert.deepEqual([s.link.params().lens, s.link.params().fov], ['custom', 70]);
+  s.link.open(query('lens=eye'));
+  assert.deepEqual([s.link.params().lens, s.link.params().fov], ['eye', null]);
+  s.link.open(query(''));
+  assert.equal(s.link.params().lens, null, 'a link without one goes back to the view\'s own');
+});
+
+test('older links: six numbers to one, two or three decimals, under the name the site used', () => {
+  nearAll(setup().link.read(query('cam=1.234,2.5,3,4.1,5,6')).target, [4.1, 5, 6], 'three decimals');
+  nearAll(setup({zUp: true}).link.read(query('cam=-12.3,40.1,8.0,0.5,2.0,1.5')).eye, [-12.3, 8, -40.1], 'model frame, one decimal');
+  const s = setup({key: 'v', zUp: true});
+  nearAll(s.link.read(query('v=1.00,2.00,3.00,4.00,5.00,6.00&cam=9,9,9,9,9,9')).eye, [1, 3, -2], 'v=');
+  assert.equal(s.link.params().cam, undefined); assert.equal(s.link.params().v.split(',').length, 6);
+});
+
+test('older links on foot: walk=X,Y,floor,heading,pitch in the model frame, whole or in part', () => {
+  const s = setup({zUp: true, groundAt: (x, y) => (x === 7 ? null : x + y)});
+  const at = s.link.read(query('walk=4.50,-6.25,0.90,90.00,10.00'));
+  nearAll(at.eye, [4.5, 2.5, 6.25], 'eye'); assert.equal(at.floor, 0.9);
+  near(headingOf(at), 90, 'heading', 0.01); near(pitchOf(at), 10, 'pitch', 0.01);
+  const bare = s.link.read(query('walk=1,2'));
+  assert.equal(bare.floor, 3, 'no floor in the link: the ground there'); near(headingOf(bare), 180, 'and facing -Y', 0.01); near(pitchOf(bare), 0, 'level', 0.01);
+  assert.equal(s.link.read(query('walk=1,2,0')).floor, 0, 'a floor at zero is a floor');
+  assert.equal(s.link.read(query('walk=1,2,5,0,0&cam=1,1,1,2,2,2')).floor, 5, 'it says more than the cam beside it');
+  assert.equal(s.link.read(query('walk=7,2')), null, 'no ground there: the view the page opened with');
+  nearAll(s.link.read(query('walk=7,2&cam=1,1,1,2,2,2')).eye, [1, 1, -1], 'no ground there: the cam beside it', 0.0051);
+  assert.equal(setup().link.read(query('walk=1,2')), null, 'nobody to ask for the ground');
+});
+
+test('walk= that is not a height, with a good cam: still on foot, on the floor an eye height down', () => {
+  near(setup().link.read(query('cam=0,2.1,0,0,0&walk=yes')).floor, 0.5, 'floor');
+  near(setup().link.read(query('cam=0,2.1,0,0,0&walk=')).floor, 0.5, 'floor');
+});
+
+test('coming to rest: once, 400 ms after you stop somewhere new, and never for where the page opened', () => {
+  let rested = 0;
+  const s = setup({onRest: () => rested++});
+  let t = 0;
+  const run = ms => { for (const end = t + ms; t < end; t += 16) s.link.tick(t); };
+  s.camera.position.x = 1; run(2000);
+  assert.equal(rested, 0, 'still loading: nobody opened a link yet');
+  s.link.open(query('')); run(2000);
+  assert.equal(rested, 0, 'the opening view is not news');
+  s.camera.position.x = 5; run(300); assert.equal(rested, 0, 'not yet');
+  s.camera.position.x = 6; run(300); assert.equal(rested, 0, 'it moved again');
+  run(300); assert.equal(rested, 1, 'at rest');
+  run(3000); assert.equal(rested, 1, 'once');
+  s.camera.position.x = 8; s.fly(true); run(2000); assert.equal(rested, 1, 'not in the middle of a flight');
+  s.fly(false); run(500); assert.equal(rested, 2);
+  s.camera.position.x = 9; run(100); s.camera.position.x = 8; run(2000); assert.equal(rested, 2, 'back where it was');
+  s.camera.position.x += 0.001; run(2000); assert.equal(rested, 2, 'less than the link can say');
+});
+
+test('coming to rest counts what else the link says: the lens, on foot or not, where the orbit aims', () => {
+  let rested = 0;
+  const s = setup({onRest: () => rested++});
+  let t = 0;
+  const rest = () => { for (const end = t + 600; t < end; t += 16) s.link.tick(t); return rested; };
+  s.link.open(query(''));
+  s.setLens({lens: 'eye'}); assert.equal(rest(), 1);
+  s.orbit.target.x = 3; assert.equal(rest(), 2);
+  onFoot(s, 0, 0, 0, 0, 0); assert.equal(rest(), 3);
+  onFoot(s, 0, 0, 0, 40, 0); assert.equal(rest(), 4, 'turned on the spot');
+  s.link.open(query('cam=9,9,9,0,0,0')); assert.equal(rest(), 5, 'a later link (a comment\'s "Go there") is news');
+});

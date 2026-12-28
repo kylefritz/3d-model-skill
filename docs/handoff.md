@@ -85,6 +85,9 @@ depends on, so a site cannot go out without its handoff.
 ## Access
 
 The handoff sits behind whatever the site sits behind, and adding it changes nothing about who
-gets in. An agent that drives its person's signed-in browser can fetch the files; one that cannot
-is handed the kit, or given a read-only service token. Do not let more people in or publish a private
+gets in. An agent that drives its person's signed-in browser can fetch the files. One that cannot
+should be able to sign in as that person: on Cloudflare Access, turn on Managed OAuth for the site
+(it admits nobody new; the site's own policies decide) and say in `AGENTS.md` how to use it, or
+`cloudflared access login` and `cloudflared access curl`. Otherwise it is handed the kit. Don't give
+other people's agents a service token: it doesn't say who is asking and skips the sign-in list. Do not let more people in or publish a private
 model's kit to make this easier: say what it would take and let the owner decide.

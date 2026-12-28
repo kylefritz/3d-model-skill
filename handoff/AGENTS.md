@@ -22,9 +22,8 @@ a real model and replace every fact.
 
 ## Getting the data
 
-Every file below is at {{url}}/ plus its path, and all of it is one zip, [{{kit}}]({{kit}}). The
-site is public, so a plain fetch works. `kit/manifest.json` lists each file with its size and
-SHA-256. The whole source is in the repository above.
+{{no_login}}
+- The whole source is in the repository above.
 
 ## Frame and units
 
@@ -86,33 +85,20 @@ draw, write a note and send it; the model's keeper answers under the note.
 
 ## Conventions
 
-- **Data first.** The house is the YAML; the GLBs, the drawings and the viewer are built from it.
-  Nothing is hand-edited in the outputs.
-- **A source for every value.** New numbers say who measured them, with what, and when.
-- **Real forms, not scan meshes.** Scans and photographs are for measuring and checking.
-- **Colours come from a maker's chip or a sampled photograph**, never a colour name.
+{{conventions}}
 - **One contract.** `controls.json` is what the generator and the viewer both read; an option is
   added in `data/options.yaml`, never in the viewer alone.
-- **No people, no private detail** in anything published.
 
 ## Building on it
 
-- Work in the model frame and say which units you use in every file you make.
-- **Layer, do not edit.** Put a furniture plan or a proposed wall in its own file with
-  `kind: proposed` and who asked for it, and its own GLB or SVG over the base. Leave the base files
-  as they are, so your work survives the next rebuild.
-- Refer to parts by their ids and node names; they are stable across rebuilds.
-- To add geometry to the scene, load `model/house.glb` plus the option GLBs the chosen values name
-  in `controls.json` `slots`, and add nodes of your own.
+{{building}}
+- Work in the model frame, and say which units in every file you make.
+- Point at parts by their ids and node names; they are stable across rebuilds.
+- The house on screen is `model/house.glb` plus the option GLBs the chosen values name in
+  `controls.json` `slots`: load those together, and add nodes of your own.
 
 ## Proposing changes
 
-You cannot change the published model; its keeper rebuilds it from the YAML.
-
-- **A wrong number, or a new measurement**: leave a comment on the part (or open an issue) with
-  the value, how it was measured and when. A tape measurement beats an estimate.
-- **A bigger change**: edit a copy of the YAML, keeping a `source` on every value, and send the
-  changed file or a diff with the version you started from (`kit/manifest.json` `built_from`). With
-  access to the repository, open a pull request: `make check` must pass.
-- **A proposal, not a correction**: send it as its own layer; it is shown as an option beside the
-  existing house, not drawn into it.
+{{proposing}}
+- Where comments are off, open an issue on the repository. A pull request is welcome too: `make check`
+  must pass.

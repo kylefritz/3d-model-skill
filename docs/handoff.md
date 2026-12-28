@@ -38,9 +38,14 @@ Write it by hand, per model, in `handoff/AGENTS.md`. The check requires a headin
 8. **Proposing changes**: the agent cannot edit the published model; say how a correction, a
    bigger change and a proposal each reach the person who keeps it.
 
-`handoff/AGENTS.md` in this repo is the example; copy its shape and replace every fact. Also say
-how to get the data: for a site behind a login, a plain fetch gets a login page, so the person
-downloads the kit and hands it over.
+`handoff/AGENTS.md` in this repo is the example; copy its shape and replace every fact.
+
+**Take the sections every guide shares from `tools/handoff-parts/`.** How to get the data, comments,
+conventions, layering and proposing changes say nearly the same on every site, and copies drift. Write
+`{{signin}}`, `{{comments}}`, `{{conventions}}`, `{{building}}` or `{{proposing}}` under your own
+heading, give the few words they need in `handoff.json` (`"words"`), and add the site's own points
+below. [The folder's README](../tools/handoff-parts/README.md) lists the parts and their words. The
+frame, the files, the ids and what is measured stay hand-written.
 
 ## What goes in the kit
 
@@ -68,11 +73,12 @@ python3 tools/agent_kit.py handoff.json          # make kit: writes site/agents.
 python3 tools/agent_kit.py handoff.json --check  # part of make check and CI
 ```
 
-`tools/agent_kit.py` uses only the standard library; copy it into any model repo. The zip is
-byte-identical for the same inputs. The check fails when:
+`tools/agent_kit.py` uses only the standard library; copy it and `tools/handoff-parts/` into any model
+repo. The zip is byte-identical for the same inputs. The check fails when:
 
 - `handoff/AGENTS.md` lacks a heading about the frame, files, measured, comments, conventions or
   changes, or does not use `{{files}}` and `{{kit}}`;
+- it holds a `{{name}}` that is neither a shared part nor one of the site's words;
 - the viewer page has no link to `agents.md` or to the kit;
 - a kit file is missing, empty, stale, or in the zip but not in `handoff.json`;
 - a picture is listed without `image_ok` (why it is safe to hand out);
@@ -87,7 +93,8 @@ depends on, so a site cannot go out without its handoff.
 The handoff sits behind whatever the site sits behind, and adding it changes nothing about who
 gets in. An agent that drives its person's signed-in browser can fetch the files. One that cannot
 should be able to sign in as that person: on Cloudflare Access, turn on Managed OAuth for the site
-(it admits nobody new; the site's own policies decide) and say in `AGENTS.md` how to use it, or
+(it admits nobody new; the site's own policies decide). `{{signin}}` tells the agent how to use it, or
 `cloudflared access login` and `cloudflared access curl`. Otherwise it is handed the kit. Don't give
-other people's agents a service token: it doesn't say who is asking and skips the sign-in list. Do not let more people in or publish a private
-model's kit to make this easier: say what it would take and let the owner decide.
+other people's agents a service token: it doesn't say who is asking and skips the sign-in list. Do not
+let more people in or publish a private model's kit to make this easier: say what it would take and let
+the owner decide.

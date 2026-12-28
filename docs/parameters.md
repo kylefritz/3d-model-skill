@@ -159,9 +159,10 @@ back to that door's first color if not. Every value stays legal.
 ## Shareable links
 
 Every non-default setting goes in the query string (`?cladding=lap&body=sw6204&view=street`).
-The Share button copies it, and opening it restores the same look. The README screenshots
-are made from those same links (`tools/screenshots.py`), so any image can be reproduced
-from its query string.
+The Share button copies it, and opening it restores the same look. Once you have moved, it also says
+where you stand (`cam`, `walk`, `lens`, `fov`: `site/camera-link/`), so don't give a parameter one of
+those names. The README screenshots are made from those same links (`tools/screenshots.py`), so any
+image can be reproduced from its query string.
 
 ## Adding a parameter
 

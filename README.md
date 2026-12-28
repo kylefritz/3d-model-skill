@@ -34,6 +34,8 @@ LiDAR scans to plan a back porch. Every dimension says where it came from
   depth, with a cut list and a buy list. Web pages you can read on a phone, and PDFs.
 - **A mini map**: a small plan with the rooms and the yard named and the camera marked. Tap
   a room and you are walking in it, on that floor ([docs/minimap.md](docs/minimap.md)).
+- **Links that remember where you stand**: move or walk, and the address follows. Reload or send
+  it, and it opens in the same place, on foot if you were ([how](site/camera-link/README.md)).
 - **2D diagrams**: tap a room, a floor or the outside and get a plan, a ceiling plan, a section you
   can drag, a wall square on, a side or the roof, with its dimensions. Turn layers on and off, measure
   between any two points, share the link, or save SVG, PNG, PDF to scale or DXF. It is one folder of

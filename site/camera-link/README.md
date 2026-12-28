@@ -1,0 +1,88 @@
+# camera-link
+
+The camera in the page's link: where you are, which way you look, the view angle, and whether you're
+on foot. Move, and the address follows; reload, or send the link, and it opens in the same place. One
+file, no three.js of its own. It works with the shared controls (`viewer-controls/`).
+
+## In the link
+
+| | |
+|---|---|
+| Looking around | `cam=<eye x,y,z>,<target x,y,z>` |
+| On foot | `cam=<eye x,y,z>,<heading>,<pitch>&walk=<height of the floor>` |
+| The view angle | `lens=` and, for a custom one, `fov=`: the controls' own keys |
+
+Meters to the centimeter, degrees to a tenth, the heading clockwise from the model's +Y.
+
+## Use
+
+```js
+import {cameraLink} from './camera-link/camera-link.js';
+
+const asked = new URLSearchParams(location.search);   // once, at the top: before anything writes the link
+const link = cameraLink({camera, orbit, controls, onRest: writeLink});
+
+function writeLink() {
+  const q = new URLSearchParams(location.search);
+  for (const [k, v] of Object.entries(link.params())) v == null ? q.delete(k) : q.set(k, v);
+  history.replaceState(null, '', '?' + String(q).replaceAll('%2C', ','));
+}
+
+// on load
+showView(viewNamed(asked.get('view')) ?? views[0], {instant: true});   // the opening view, always first
+const at = link.open(asked);                                           // then the link's own place, if it has one
+if (at?.floor != null) liftPlanCut();                                  // on foot: put back what a floor plan hides
+// every frame, after controls.update(dt)
+link.tick();
+```
+
+A site that keeps its link after the `#` does the same with `location.hash`.
+
+- **A plain link never starts on foot.** `open()` returns null and moves nothing when the link has no
+  place in it, so the page stays on the view it opened with. Only a link copied on foot opens on foot.
+- **The view first, then `open()`.** The "each view's own" lens takes its angle from the view on screen.
+- **`onRest` is called once, when the camera has come to rest somewhere new**: after a drag, a flight, a
+  walk, a new lens. Never while loading, so a link stays as it came until someone moves.
+- **`params()` says null for a key to leave out**, `walk` when you're not on foot, `lens` when it's each
+  view's own. Pass the nulls on, or an old `walk` stays in the link.
+- **Keep the camera out of a link that only names a view**, so it stays short. Compare with where the view
+  lands, not with its numbers: an orbit that stays above its target lifts an eye that looks up.
+  `atView()` in `site/app.js` does it.
+- **Don't write in mid-flight.** If something else on the page writes the link too, wait while
+  `controls.moving()`.
+- Someone who rose off the floor (E) comes back at standing height, in the same spot.
+
+## Older links
+
+Links outlive the code that wrote them. These open too:
+
+| In the link | Option |
+|---|---|
+| `cam=` with six numbers, to any precision, in the scene's frame (Y up) | none |
+| the same in the model's frame (Z up) | `zUp: true` |
+| the same under another key, such as `v=` | `key: 'v'` |
+| `walk=X,Y[,floor[,heading[,pitch]]]`, on foot, in the model's frame | none; `groundAt(x, y)` finds a floor the link doesn't give |
+| `cam=` that isn't six or five numbers (an id, a device's address) | none: `open()` returns null, and the value is the site's to use |
+
+`zUp` and `key` also say how new links are written, so a site's old and new links read alike.
+
+A bare `fov=` with no `lens=` is the site's: some scripts meant vertical degrees by it. Set that angle
+yourself when `asked.has('fov') && !asked.has('lens')`.
+
+## API
+
+`cameraLink({camera, orbit, controls, key = 'cam', zUp = false, eye = 1.6, groundAt, onRest})` returns
+
+- `params()`: `{cam, walk, lens, fov}`, strings and numbers for the link, null to leave a key out.
+- `open(query)`: go there at once. Returns `{eye, target, floor}` in the scene's coordinates, `floor` null
+  when it isn't on foot, or null when the link has no place.
+- `read(query)`: the same answer without moving.
+- `tick()`: every frame.
+
+`eye` is the standing eye height, the same as the controls' `tuning.eye`.
+
+## Tests
+
+`node --test tools/check_camera_link.mjs`: every format above, there and back, in both frames; a plain link;
+when `onRest` is called and when it isn't. `uv run tools/check_links.py URL` (`make test-links`): on a desktop
+and a phone, drag or walk somewhere, reload, and stand in the same place.

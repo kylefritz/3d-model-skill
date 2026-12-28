@@ -37,6 +37,16 @@ It needs a server, so it works on the **Cloudflare** host only: a small Worker
   **Go there** puts the design and the camera back where the note was written; **Picture**
   opens what was sent.
 
+## The panel and the viewer
+
+The panel here is an older copy of the one in
+[feedback-skill](https://github.com/kylefritz/feedback-skill), which has moved on: voice notes, menus that
+keep working while you comment, a signed-in name. What a panel needs from this viewer is one object in
+`site/app.js`, `forComments`, in the shape that panel's `mountComments()` takes: `target`, `pick`,
+`project`, `frame`, `view`, `goTo`, `link` and `hold`. A viewer that wants the shared panel mounts it with
+that object and drops the inline one; the comment above `forComments` says what goes. Its
+`docs/adopting.md` covers the server and the table.
+
 ## Set it up (Cloudflare)
 
 ```

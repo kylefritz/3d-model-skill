@@ -134,8 +134,12 @@ def desktop(browser, base, shots):
     page.keyboard.press("]")
     f1 = page.evaluate("viewer.camera.fov")
     check(f1 > f0 + 2, f"] widens the view ({f0:.1f}° -> {f1:.1f}°)")
-    page.wait_for_timeout(500)
-    check("lens=custom" in page.url and "fov=" in page.url, "the link carries the view angle")
+    try:   # the link is written once the camera has come to rest
+        page.wait_for_function("/lens=custom/.test(location.search) && /fov=/.test(location.search)", timeout=20000)
+        linked = True
+    except Exception:
+        linked = False
+    check(linked, "the link carries the view angle")
     page.keyboard.press("[")
     check(page.evaluate("viewer.camera.fov") < f1, "[ narrows it")
     page.evaluate("viewer.controls.fov.set('eye')")

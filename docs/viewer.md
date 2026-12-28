@@ -101,7 +101,9 @@ Double-tap ignores what the cut removed.
 
 ## Save and share
 
-- **Share** copies a link with every non-default setting, the view, the light and the state.
+- **Share** copies a link with every non-default setting, the view, the light, the state, and where you
+  are: the camera, the view angle, and whether you're on foot. The address bar keeps up as you move, so a
+  reload opens in the same place. The module is `site/camera-link/`.
 - **Save choices (.json)** and **Load choices** move a design between browsers or people.
   Browser storage doesn't cross domains or devices; a file does.
 - **Save this view (.png)** renders and captures in one go (no `preserveDrawingBuffer`).
@@ -138,9 +140,9 @@ Orbit by default, at `rotateSpeed` 0.45 so a swipe doesn't spin the house. The s
 in both modes: **W/S** forward and back (move in and out), **A/D** step or slide sideways and
 never turn, **Q/E** down and up, **←/→** turn (circle the target), **Shift** runs, **G** walks
 and **Esc** stops right where you are. **[** and **]** narrow and widen the view angle, and the
-**View angle** section of the panel has lens presets (Eye 43 mm, iPhone 1× and 0.5×); the link
-remembers it. Double-tap flies to a spot, or in Walk goes there. Walk puts a joystick under the
-left thumb on touch screens and speeds up while held. The full set of rules is in the skill.
+**View angle** section of the panel has lens presets (Eye 43 mm, iPhone 1× and 0.5×). Double-tap
+flies to a spot, or in Walk goes there. Walk puts a joystick under the left thumb on touch screens
+and speeds up while held. The full set of rules is in the skill.
 
 **Zoom acts on the model, never the page.** A trackpad pinch or Ctrl/⌘-scroll over the panel
 would scale the whole page, text and all. The controls cancel Ctrl-wheel events anywhere and
@@ -152,7 +154,7 @@ the camera. The viewport meta has `maximum-scale=1,user-scalable=no`, and `html,
 
 A small plan in the corner: rooms and places by name, a tab per floor, the camera marked. Tap
 a room to walk in it. The module is `site/minimap/`; the contract, the wiring and the layout
-rules are in [minimap.md](minimap.md).
+rules are in [minimap.md](minimap.md); `site/map-walk/` finds the floor and starts Walk.
 
 ## The 2D diagrams
 
@@ -185,9 +187,10 @@ only behind sign-in) are in [photos.md](photos.md).
 - **Inside views widen the lens** on a narrow phone instead of backing the camera out
   through the wall.
 - **A first visit opens on an overview, never on foot.** An empty link shows the first view;
-  pressing Walk from there starts at the main entrance. Test for the empty link before anything writes to the address
-  (setting the opening view adds `view=`), and give the walk start an explicit floor
-  height, or it lands on an upper floor that sits over the entrance.
+  pressing Walk from there starts at the main entrance. Only a link copied on foot opens on
+  foot. Test for the empty link before anything writes to the address (setting the opening view
+  adds `view=`), and give the walk start an explicit floor height, or it lands on an upper floor
+  that sits over the entrance.
 - **Interior doors** can be left out when they don't help anyone read the model, or drawn
   semi-transparent so they don't block the view. One shut door that "was just blocking
   stuff" got removed. Exterior doors stay solid.
@@ -224,7 +227,8 @@ For when you change them:
   starts inside (the first hit is a back face), or a start inside a chair can't move. Find
   the floor with a down ray from knee height, throttled to about every 90 ms, and climb
   steps up to about 0.35 m. Leave doors out of the wall test so doorways are open, and
-  ignore roofs and trees. Big ground meshes go on a grid lookup, not a raycast.
+  ignore roofs and trees. Big ground meshes go on a grid lookup, not a raycast: `site/footing/`
+  has that, the steps and the cracks to step over.
 - **Zoom acts on the model, never the page:** cancel Ctrl-wheel everywhere and hand it to
   the canvas, cancel Safari's `gesture*` events, make Ctrl/⌘ ± dolly the camera, and set
   `user-scalable=no` and `touch-action: pan-x pan-y` on the page.

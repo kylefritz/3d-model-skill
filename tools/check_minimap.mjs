@@ -41,6 +41,17 @@ test('the middle of a room looks along its long axis', () => {
   assert.ok(inside(data.rooms[0].poly, s.x, s.y));
 });
 
+test('the middle of an L-shaped room or deck: never in its notch, from either side', () => {
+  const poly = [[0, 0], [9, 0], [9, 1.2], [3, 1.2], [3, 6], [0, 6]], [cx, cy] = centroid(poly);   // the middle is in the short wide leg, the long axis runs along the other
+  const den = {...data, outline: null, rooms: [{id: 'ell', name: 'Ell', level: 'main', floor: 0, poly}], places: []}, deck = {...den, rooms: [], places: [{id: 'ell', name: 'Ell', floor: 0, poly}]};
+  for (const d of [den, deck]) for (const from of [null, [-20, cy], [20, cy]]) {
+    const s = pickSpot(d, main, null, cx, cy, from);
+    assert.equal(s.id, 'ell');
+    assert.ok(inside(poly, s.x, s.y), `from ${from}: ${s.x.toFixed(2)}, ${s.y.toFixed(2)}`);
+    assert.ok(Math.abs(s.look[0] - s.x) > 1, 'still looks along it');
+  }
+});
+
 test('a tap in a gap snaps to the nearest room, or misses', () => {
   assert.equal(pickSpot(data, main, 'today', 2, 4.5).id, 'kitchen');
   assert.deepEqual(pickSpot(data, main, 'today', 9, 9), {miss: 'no-room'});

@@ -112,12 +112,14 @@ export function pickSpot(data, sheet, variant, x, y, from = null) {
   const places = (data.places || []).filter(p => live(p) && onSheet(p, sheet));
   const eye = data.eye ?? 1.6;
   const spot = (e, px, py, look, floor = e.floor) => ({x: px, y: py, floor: floor ?? null, eye, look, name: e.name || null, id: e.id || null, kind: e.kind || 'room', sheet: sheet.id});
+  // a step back from the middle of an L can end in its notch, in the wall: then back into the shape
+  const within = (poly, px, py) => inside(poly, px, py) ? [px, py] : pullInside(poly, px, py);
   const intoRoom = (r, px, py) => {
     const [sx, sy] = pullInside(r.poly, px, py), [cx, cy] = centroid(r.poly);
     if (Math.hypot(sx - cx, sy - cy) > 0.8) return spot(r, sx, sy, [cx, cy]);
     // on the middle (the label): look along the room, onward from where you were
     const [ux, uy, len] = longAxis(r.poly), sign = from && (cx - from[0]) * ux + (cy - from[1]) * uy < 0 ? -1 : 1;
-    return spot(r, cx - sign * ux * len * 0.2, cy - sign * uy * len * 0.2, [cx + sign * ux * len, cy + sign * uy * len]);
+    return spot(r, ...within(r.poly, cx - sign * ux * len * 0.2, cy - sign * uy * len * 0.2), [cx + sign * ux * len, cy + sign * uy * len]);
   };
   // a named point (a gate, a bench): near enough is on it
   for (const p of places) if (!p.poly && p.at && Math.hypot(x - p.at[0], y - p.at[1]) <= (p.radius ?? 2.5)) return spot(p, p.at[0], p.at[1], p.look || data.focus || null);
@@ -143,7 +145,7 @@ export function pickSpot(data, sheet, variant, x, y, from = null) {
     }
     if (Math.hypot(x - c[0], y - c[1]) > 1.5) return spot(p, x, y, p.look || c);
     const [ux, uy, len] = longAxis(p.poly), sign = from && (c[0] - from[0]) * ux + (c[1] - from[1]) * uy < 0 ? -1 : 1;
-    return spot(p, c[0] - sign * ux * Math.min(len * 0.2, 4), c[1] - sign * uy * Math.min(len * 0.2, 4), p.look || [c[0] + sign * ux * len, c[1] + sign * uy * len]);
+    return spot(p, ...within(p.poly, c[0] - sign * ux * Math.min(len * 0.2, 4), c[1] - sign * uy * Math.min(len * 0.2, 4)), p.look || [c[0] + sign * ux * len, c[1] + sign * uy * len]);
   }
   return {x, y, floor: null, eye, look: data.focus || null, name: null, id: null, kind: 'ground', sheet: sheet.id};
 }

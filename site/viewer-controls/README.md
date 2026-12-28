@@ -118,20 +118,22 @@ The readout says both the angle across the diagonal and the full-frame lens it i
 
 `onChange` fires when walk starts or stops, when the view angle changes, and once whenever a move
 these controls made comes to rest: keys or the stick let go, a walk look-drag ended, a glide or a
-flight landed. Write the link there (debounced if you like) and it follows a walk without polling
-the camera. OrbitControls drags are the site's own: listen to `orbit`'s `end` for those.
+flight landed. Use it for whatever should follow a move. **For the camera in the page's link, use
+`camera-link/`**: it covers OrbitControls drags too, which are the site's own and don't come through here,
+and it reads the link back, on foot included.
 
 ## A site's own footing: `hooks.floor`, `hooks.walled`, `hooks.startAt`
 
 By default walk raycasts `walkMeshes()`: down from knee height for the floor (every 90 ms), along
 the move at knee and eye height for walls. A site whose ground is a scan of half a million
 triangles (too slow to raycast every frame), or that knows its own rules (steps up to 35 cm,
-doors open, no walking off the edge of the ground), supplies both instead:
+doors open, no walking off the edge of the ground), supplies both instead. `footing/` makes them:
 
 ```js
+const feet = footing({THREE, camera, floors: () => floorMeshes, walls: () => wallMeshes, ground: surfaceGrid(THREE, scan)});
 hooks: {
-  floor: ({x, z, feet}) => grid.highestSurfaceUnder(x, z, feet + STEP),        // y, {y}, or null
-  walled: ({x, z, feet}, dir, dist) => hitsWall(x, z, feet, dir, dist) || !floorAt(x + dir.x * dist, z + dir.z * dist),
+  floor: feet.floor,       // ({x, z, feet}) => y, {y}, or null
+  walled: feet.walled,     // ({x, z, feet}, dir, dist) => true when a wall stops that move
   startAt: () => photoSpot() || {eye: frontSteps.eye, target: frontSteps.look, floor: frontSteps.floor},
 }
 ```

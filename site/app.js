@@ -6,6 +6,8 @@ import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
 import {mountControls, emptyLink} from './viewer-controls/controls.js';
+import {cameraLink} from './camera-link/camera-link.js';
+import {mapWalk} from './map-walk/map-walk.js';
 import {mountMinimap} from './minimap/minimap.js';
 import {mountCompass} from './compass/compass.js';
 import {diagramsPanel} from './diagrams/panel.js';
@@ -15,6 +17,7 @@ const $ = id => document.getElementById(id);
 const firstVisit = emptyLink();   // read before anything writes the link: a first visit opens on the first view, never on foot
 let opening = null;               // where the camera stood on a first visit: Walk from there starts at the entrance
 let controls = null;              // the shared keys, walk, view angle and zoom guard (viewer-controls/)
+let camLink = null;               // where you are, in the page's link (camera-link/)
 let refs = null;                  // reference photos over the model (photos/)
 
 // ---------------------------------------------------------------- scene
@@ -681,7 +684,8 @@ $('prev-view').onclick = () => showView(selected - 1);
 $('next-view').onclick = () => showView(selected + 1);
 $('view').onchange = e => showView(Number(e.target.value));
 
-function linkURL() {
+// `exact` keeps the camera in the link even where the view's name says it already: a comment's link.
+function linkURL(exact = false) {
   const p = new URLSearchParams();
   const s = proposed();
   for (const f of fields.values()) {
@@ -691,9 +695,20 @@ function linkURL() {
   if (state === 'existing') p.set('state', 'existing');
   for (const [k, v] of Object.entries(display)) if (v !== DISPLAY_DEFAULTS[k]) p.set(k, typeof v === 'boolean' ? Number(v) : v);
   p.set('view', views[selected].name.toLowerCase().replace(/\W+/g, '-'));
-  if (refs?.standing()) p.set('photo', refs.standing().id);   // a reference photo is its own camera and lens
-  else for (const [k, v] of Object.entries(controls.fov.params())) p.set(k, v);   // lens, and the angle when it's custom
-  return location.pathname + '?' + p;
+  const {cam, ...rest} = camLink.params(), photo = refs?.standing();   // where you are; the view angle, and on foot or not
+  if (photo) p.set('photo', photo.id);                                 // a reference photo is its own camera and lens
+  else for (const [k, v] of Object.entries(rest)) if (v != null) p.set(k, v);
+  if (exact || !photo && !atView()) p.set('cam', cam);
+  return location.pathname + '?' + String(p).replaceAll('%2C', ',');
+}
+// Standing where the chosen view stands, or on the way there: its name says it, and the link stays short.
+// The orbit lifts an eye that is lower than what it looks at, so this compares with where the view lands.
+function atView() {
+  if (controls.walk.on) return false;
+  if (controls.moving()) return true;
+  const target = new THREE.Vector3(...views[selected].target), eye = new THREE.Vector3(...views[selected].eye).sub(target), at = new THREE.Spherical().setFromVector3(eye);
+  at.phi = Math.min(at.phi, orbit.maxPolarAngle);
+  return camera.position.distanceTo(eye.setFromSpherical(at).add(target)) < 0.02 && orbit.target.distanceTo(target) < 0.02;
 }
 // The other way: a link's settings, light and state (at start, and for a comment's "Go there").
 function readQuery(q) {
@@ -707,13 +722,11 @@ function readQuery(q) {
   if (q.get('state') === 'existing') { proposedSettings = {...settings}; settings = fix({...settings, ...contract.existing}); state = 'existing'; }
   document.body.dataset.state = state;
 }
-// The named view, then `cam` (eye and target, six numbers) if the link has one: comments do.
+// The named view, then the link's own place if it has one: looking around, or on foot.
 function viewFromQuery(q) {
   const vi = views.findIndex(v => v.name.toLowerCase().replace(/\W+/g, '-') === q.get('view'));
   showView(vi < 0 ? 0 : vi, false);
-  const cam = (q.get('cam') || '').split(',').map(Number);
-  if (cam.length === 6 && cam.every(Number.isFinite)) { camera.position.fromArray(cam); orbit.target.fromArray(cam, 3); orbit.update(); }
-  controls.fov.read(q);
+  if (camLink.open(q)?.floor != null) { clip = null; applyClip(); }   // on foot, a plan cut would take the ceiling away
 }
 function syncURL() {
   clearTimeout(syncURL.t);
@@ -771,9 +784,9 @@ controls = mountControls({
     fullscreen: () => document.body.classList.toggle('full'),   // hide the panels: the picture alone
     escape: () => { document.body.classList.remove('full', 'panel-open'); if (refs?.selected()) { refs.leave(); refs.select(null); } },
     onWalk: on => { if (on) refs?.leave(); document.body.classList.toggle('walking', on); $('walk').textContent = on ? 'Finish' : 'Walk'; },
-    onChange: () => { if (views.length) syncURL(); },
   },
 });
+camLink = cameraLink({camera, orbit, controls, onRest: syncURL});
 fit();
 $('walk').onclick = () => controls.walk.toggle();
 // Commenting: a tap drops a pin. The shared controls stand aside while noting (hooks.blocked).
@@ -817,45 +830,17 @@ function mountRefs() {
 
 // ---------------------------------------------------------------- mini map (minimap/, docs/minimap.md)
 // The map says where in plan (the model's x and y, meters) and, for a room, the floor's height.
-// Outside it doesn't know the height, so a ray straight down finds it: the lowest thing that
-// faces up with headroom over it. Lowest, so under the porch roof you land on the porch floor,
-// not the roof; headroom, so on the rear landing you stand on the landing, not in the ground under it.
-let map = null;
-const HEADROOM = 1.9, down = new THREE.Raycaster(), UP = new THREE.Vector3();
-function shownDeep(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
-function groundAt(x, y) {
-  down.set(new THREE.Vector3(x, 150, -y), new THREE.Vector3(0, -1, 0));
-  let above = Infinity, low = null, lowest = null;
-  for (const h of down.intersectObject(root, true)) {       // nearest first: from the sky down
-    if (!h.face || !h.object.isMesh || !shownDeep(h.object)) continue;
-    const m = [].concat(h.object.material)[0];
-    if (m?.transparent && m.opacity < 0.9) continue;
-    if (UP.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.5) {
-      lowest = h.point.y;
-      if (above - h.point.y >= HEADROOM) low = h.point.y;
-    }
-    above = h.point.y;
-  }
-  return low ?? lowest;
-}
-function mapGo(spot) {
-  const floor = spot.floor ?? groundAt(spot.x, spot.y);
-  if (floor == null) { toast('No ground to stand on there'); return; }
-  if (touring) playTour(null);
-  clip = null; applyClip();                                  // a plan cut would hide the room you land in
-  document.body.classList.remove('panel-open');
-  const y = floor + spot.eye, look = spot.look && Math.hypot(spot.look[0] - spot.x, spot.look[1] - spot.y) > 0.05 ? spot.look : [spot.x, spot.y + 1];
-  controls.walk.start({eye: [spot.x, y, -spot.y], target: [look[0], y, -look[1]], floor});   // the map's own line says where you landed
-}
+// map-walk/ does the rest: finds the ground where the map doesn't know it, starts Walk there, and
+// tells the map where the camera is.
+let map = null, toWalk = null;
 function mountMap() {
-  if (!contract.minimap) return;
-  const f = new THREE.Vector3();
-  map = mountMinimap({
-    data: contract.minimap, open: innerWidth > 720, storageKey: `minimap-${contract.name}`,
-    // the glTF is Y-up: a model point (x, y, z) is (x, z, -y) in the scene
-    pose() { camera.getWorldDirection(f); return {x: camera.position.x, y: -camera.position.z, heading: Math.atan2(f.x, -f.z) * 180 / Math.PI}; },
-    go: mapGo, say: toast,
+  const data = contract.minimap;
+  if (!data) return;
+  toWalk = mapWalk({
+    THREE, camera, controls, data, root: () => root, say: toast,
+    before() { if (touring) playTour(null); clip = null; applyClip(); document.body.classList.remove('panel-open'); },   // a plan cut would hide the room you land in
   });
+  map = mountMinimap({data, open: innerWidth > 720, storageKey: `minimap-${contract.name}`, pose: toWalk.pose, go: toWalk.go, say: toast});
 }
 
 // ---------------------------------------------------------------- 2D diagrams (diagrams/, docs/diagrams.md)
@@ -868,13 +853,39 @@ const plans = diagramsPanel({
 $('plans').onclick = e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); if (touring) playTour(null); plans.open(); };
 
 // ---------------------------------------------------------------- comment
-// Tap things to drop numbered pins (each keeps its 3D point and what it hit), or draw with the
-// pen, then write a note. Send posts it with a picture of the view to worker/index.js (D1);
-// tools/comments.py (make comments) is how an agent reads and answers them. Pen strokes are
-// drawn on the screen, not in 3D, so the view holds still while there is drawing on it.
-// The button only shows where /api/comments answers: GitHub Pages and `make serve` have no API.
-let noting = false, tool = 'point', pins = [], strokes = [], undo = [], inkStroke = null;
-const ink = $('ink'), inkCtx = ink.getContext('2d'), INK = '#c4561a';
+// What a comment panel needs from this viewer, as the options mountComments() takes in the shared one
+// (github.com/kylefritz/feedback-skill). The panel after this is an older copy of that. To swap it in,
+// delete from "The panel" down to commentsOn(), and where commentsOn() was called:
+//   notes = mountComments({...forComments, page: contract.name, button: $('comment')});
+// Then notes.isMarking() answers where this file asks `noting`, and notes.tick() replaces placePins().
+const pinAt = new THREE.Vector3();
+const forComments = {
+  target: canvas,
+  pick(x, y) { const h = pick(x, y); return h && {x: h.point.x, y: h.point.y, z: h.point.z, ...pieceOf(h.object)}; },   // the scene's meters
+  project(p) {   // where a pin is on the screen now, or null when it's out of the picture
+    pinAt.set(p.x, p.y, p.z).project(camera);
+    if (pinAt.z > 1 || Math.abs(pinAt.x) > 1.1 || Math.abs(pinAt.y) > 1.1) return null;
+    const b = canvas.getBoundingClientRect();
+    return [b.left + (pinAt.x + 1) / 2 * b.width, b.top + (1 - pinAt.y) / 2 * b.height];
+  },
+  // This frame, with a reference photo laid over the model drawn in: it's part of what the note is about.
+  // Rendered and read in the same task, so the frame is still there without preserveDrawingBuffer.
+  frame() {
+    renderer.render(scene, camera);
+    const ph = refs?.opacity() ? refs.over.querySelector('img') : null;
+    if (!ph?.complete || !ph.naturalWidth) return canvas;
+    const out = Object.assign(document.createElement('canvas'), {width: canvas.width, height: canvas.height}), g = out.getContext('2d');
+    const c = canvas.getBoundingClientRect(), b = ph.getBoundingClientRect(), s = out.width / c.width;
+    g.drawImage(canvas, 0, 0);
+    g.globalAlpha = refs.opacity();
+    g.drawImage(ph, (b.left - c.left) * s, (b.top - c.top) * s, b.width * s, b.height * s);
+    return out;
+  },
+  view: () => linkURL(true).split('?')[1],                              // the design, the light and the camera
+  goTo: v => goThere(v.includes('=') ? `?${v}` : `?cam=${v}`),          // an older note's is the camera alone
+  link: () => location.origin + linkURL(true),
+  hold(on) { orbit.enabled = !on && !controls.walk.on && !touring; },   // the view holds still under ink
+};
 // What a pin hit. Pieces can carry glTF extras kp_id / kp_label (GLTFLoader puts them in
 // userData); without them it's the node's name, which here is the material's (paint.trim), and its slot.
 function pieceOf(o) {
@@ -882,6 +893,30 @@ function pieceOf(o) {
   for (; o; o = o.parent) { id ??= o.userData.kp_id; label ??= o.userData.kp_label; name ??= o.userData.name; slot ??= o.userData.slot; }
   return {id: id || name || null, label: label || (name ? (slot && slot !== 'shell' ? `${name} (${slot})` : name) : null)};
 }
+async function goThere(link) {
+  const q = new URL(link, location.href).searchParams;
+  if (touring) playTour(null);
+  refs?.leave();
+  readQuery(q);
+  refs?.setPins(display.pins);
+  buildPanel();
+  await applySlots();
+  viewFromQuery(q);
+  await photoFromQuery(q);
+}
+// A link to a reference photo opens standing in it, the photo over the model.
+async function photoFromQuery(q) {
+  const p = q.has('photo') ? refs?.byId(q.get('photo')) : null;
+  if (p) await refs.stand(p, {instant: true});
+}
+
+// The panel. Tap things to drop numbered pins (each keeps its 3D point and what it hit), or draw with the
+// pen, then write a note. Send posts it with a picture of the view to worker/index.js (D1);
+// tools/comments.py (make comments) is how an agent reads and answers them. Pen strokes are
+// drawn on the screen, not in 3D, so the view holds still while there is drawing on it.
+// The button only shows where /api/comments answers: GitHub Pages and `make serve` have no API.
+let noting = false, tool = 'point', pins = [], strokes = [], undo = [], inkStroke = null;
+const ink = $('ink'), inkCtx = ink.getContext('2d'), INK = '#c4561a';
 // The ink is sized and drawn from its own on-screen box, never innerWidth/innerHeight. On a phone
 // the fixed box and innerHeight differ while the address bar shows or hides, and strokes sized
 // from innerHeight were stretched onto the taller box: they landed below the finger.
@@ -911,32 +946,29 @@ function hint() {
   $('note-hint').textContent = tool === 'pen' ? 'Draw on the view. It holds still while there is drawing on it; Undo to free it.'
     : strokes.length ? 'Tap things to number them. The view holds still while there is drawing on it.'
     : 'Tap things to number them. Drag to move around; pins stay put.';
-  orbit.enabled = !noting || (tool === 'point' && !strokes.length);
+  forComments.hold(noting && (tool === 'pen' || strokes.length > 0));
   document.body.classList.toggle('inking', noting && tool === 'pen');
   for (const b of document.querySelectorAll('#note-tool button')) b.setAttribute('aria-pressed', b.dataset.tool === tool);
   $('note-undo').disabled = !undo.length;
 }
 function setTool(t) { tool = t; hint(); }
 function addPin(x, y) {
-  const hit = pick(x, y);
+  const hit = forComments.pick(x, y);
   if (!hit) { if (display.ghost) toast('Turn off “Ghost the model” to point at things'); return; }
-  const {id, label} = pieceOf(hit.object);
   const el = document.createElement('div');
   el.className = 'pin';
   el.textContent = pins.length + 1;
   $('pins').append(el);
-  pins.push({point: hit.point.clone(), id, label, el});
+  pins.push({...hit, el});
   undo.push('pin');
-  if (label) toast(`${pins.length}: ${label}`);
+  if (hit.label) toast(`${pins.length}: ${hit.label}`);
   hint();
 }
-const pinAt = new THREE.Vector3();
 function placePins() {
   for (const p of pins) {
-    pinAt.copy(p.point).project(camera);
-    const off = pinAt.z > 1 || Math.abs(pinAt.x) > 1.1 || Math.abs(pinAt.y) > 1.1;
-    p.el.hidden = off;
-    if (!off) { p.el.style.left = (pinAt.x + 1) / 2 * innerWidth + 'px'; p.el.style.top = (1 - pinAt.y) / 2 * innerHeight + 'px'; }
+    const at = forComments.project(p);
+    p.el.hidden = !at;
+    if (at) { p.el.style.left = at[0] + 'px'; p.el.style.top = at[1] + 'px'; }
   }
 }
 function clearNote() { for (const p of pins) p.el.remove(); pins = []; strokes = []; undo = []; drawInk(); }
@@ -966,22 +998,12 @@ ink.addEventListener('pointercancel', () => { inkStroke = null; });
 addEventListener('keydown', e => { if (e.key === 'Escape' && noting) noteMode(false); });
 const camKey = () => [...camera.position.toArray(), ...orbit.target.toArray()].map(v => v.toFixed(3)).join(',');
 // The picture: this frame, the pen on top, the pins as numbered dots, at most 1600 px wide.
-// Render and read in the same task, so the frame is still there without preserveDrawingBuffer.
 function snapshot() {
-  renderer.render(scene, camera);
-  const src = renderer.domElement, k = Math.min(1, 1600 / src.width), w = Math.round(src.width * k), h = Math.round(src.height * k);
+  const src = forComments.frame(), k = Math.min(1, 1600 / src.width), w = Math.round(src.width * k), h = Math.round(src.height * k);
   const out = Object.assign(document.createElement('canvas'), {width: w, height: h}), g = out.getContext('2d');
   g.drawImage(src, 0, 0, w, h);
   sizeInk();
-  const c = src.getBoundingClientRect(), s = w / c.width;   // client px -> picture px, from the frame's own box
-  // a reference photo laid over the model is part of what the note is about: draw it in
-  const ph = refs?.opacity() ? refs.over.querySelector('img') : null;
-  if (ph?.complete && ph.naturalWidth) {
-    const b = ph.getBoundingClientRect();
-    g.globalAlpha = refs.opacity();
-    g.drawImage(ph, (b.left - c.left) * s, (b.top - c.top) * s, b.width * s, b.height * s);
-    g.globalAlpha = 1;
-  }
+  const c = canvas.getBoundingClientRect(), s = w / c.width;   // client px -> picture px, from the frame's own box
   g.drawImage(ink, (inkBox.left - c.left) * s, (inkBox.top - c.top) * s, inkBox.width * s, inkBox.height * s);
   placePins();
   for (const p of pins) {
@@ -1000,8 +1022,8 @@ $('note-send').onclick = async () => {
   if (!body && !pins.length && !strokes.length) { toast('Write a note, tap something, or draw first'); return; }
   const author = $('note-author').value.trim();
   try { localStorage.setItem('note-author', author); } catch {}
-  const c = {model: contract.name, author, body, link: `${location.origin}${linkURL()}&cam=${camKey()}`, show: state, cam: camKey(),
-    pins: pins.map(p => ({x: p.point.x, y: p.point.y, z: p.point.z, id: p.id, label: p.label})), strokes: strokes.length,
+  const c = {model: contract.name, author, body, link: forComments.link(), show: state, cam: camKey(),
+    pins: pins.map(({x, y, z, id, label}) => ({x, y, z, id, label})), strokes: strokes.length,
     image: snapshot(), website: $('note-website').value};
   $('note-send').disabled = true;
   try {
@@ -1029,22 +1051,6 @@ async function loadNotes(openList) {
       || '<li class="meta">No notes yet.</li>';
     for (const b of ol.querySelectorAll('[data-link]')) b.onclick = () => goThere(b.dataset.link);
   } catch (e) { console.error(e); list.querySelector('summary').textContent = 'Earlier notes (couldn’t load)'; }
-}
-async function goThere(link) {
-  const q = new URL(link, location.href).searchParams;
-  if (touring) playTour(null);
-  refs?.leave();
-  readQuery(q);
-  refs?.setPins(display.pins);
-  buildPanel();
-  await applySlots();
-  viewFromQuery(q);
-  await photoFromQuery(q);
-}
-// A link to a reference photo opens standing in it, the photo over the model.
-async function photoFromQuery(q) {
-  const p = q.has('photo') ? refs?.byId(q.get('photo')) : null;
-  if (p) await refs.stand(p, {instant: true});
 }
 function commentsOn() { fetchNotes().then(d => { if (Array.isArray(d.comments)) $('comment').hidden = false; }).catch(() => {}); }
 
@@ -1128,6 +1134,7 @@ renderer.setAnimationLoop(time => {
   const dt = Math.min(0.05, (time - lastTime) / 1000);
   lastTime = time;
   controls.update(dt);   // walk, keys, flights between views, and orbit
+  camLink.tick();
   compass?.tick();
   map?.tick();
   refs?.tick();
@@ -1160,7 +1167,7 @@ renderer.setAnimationLoop(time => {
   await photoFromQuery(q);
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)
   for (const [i, t] of (contract.tours || []).entries()) $('tour-pick').add(new Option(t.name, i));
-  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, compass, plans, refs, groundAt, contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
+  window.viewer = {THREE, scene, camera, renderer, sun, root, orbit, settings: () => settings, set, setState, state: () => state, display, applyLight, slots: () => Object.fromEntries([...slots].map(([k, v]) => [k, v.url])), controls, map, compass, plans, refs, link: camLink, forComments, groundAt: (x, y) => toWalk?.groundAt(x, y), contract, walkPace: () => controls.walk.pace(), touch: () => controls.touch(), moving: () => controls.moving() || !!touring,   // for tests and the console
     tours: contract.tours,
     // one deterministic frame of a tour, as a JPEG data URL: what tools/record_tour.py captures
     async tourFrame(i, t) { renderer.setAnimationLoop(null); refs?.hide(true); await tourFrame(contract.tours[i], t); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.92); }};

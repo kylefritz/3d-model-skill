@@ -33,6 +33,7 @@ check: kit test-sheets ## spec sanity, door fit, option files, size budget, draw
 	node --test tools/check_minimap.mjs
 	node --test tools/check_compass.mjs
 	node --test tools/check_diagram_*.mjs
+	node --test tools/check_camera_link.mjs tools/check_map_walk.mjs tools/check_footing.mjs
 	python3 -B tools/test_diagrams_sync.py
 	python3 -B tools/diagrams_sync.py site/diagrams --check --data site/data/diagram.json --page site/index.html
 	uv run tools/check_refs.py
@@ -61,6 +62,10 @@ test-controls:    ## the shared controls on a running `make serve`: keys, walk, 
 
 test-minimap:     ## the mini map on a running `make serve`: tap rooms and places, land in Walk on that floor (desktop and phone)
 	uv run tools/check_minimap.py http://localhost:8000/
+
+.PHONY: test-links
+test-links:       ## the camera in the link on a running `make serve`: move or walk, reload, stand in the same place (desktop and phone)
+	uv run tools/check_links.py http://localhost:8000/
 
 test-photos:      ## reference photos on a running `make serve`: stand in one, the photo over the model, slider, prev/next, ?photo=; and the north indicator
 	uv run tools/check_photos.py http://localhost:8000/

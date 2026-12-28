@@ -405,8 +405,10 @@ These are part of every site, not extras. Check each one off before showing a mo
 
 - [ ] **The shared controls** (`site/viewer-controls/`): the one key map, Walk, the joystick,
       the view angle, the `?` help. Below.
-- [ ] **The mini map** (`site/minimap/`): rooms and places by name, a tab per floor, tap to
-      walk there. The generator writes it from the model's own rooms.
+- [ ] **The mini map** (`site/minimap/`, with `site/map-walk/`): rooms and places by name, a tab per
+      floor, tap to walk there. The generator writes it from the model's own rooms.
+- [ ] **The camera in the link** (`site/camera-link/`): move, reload, and stand in the same place, on
+      foot if you were on foot. A plain link opens on the overview, never on foot.
 - [ ] **The 2D diagrams** (`site/diagrams/`): plans, sections, walls and sides of any room, floor or the
       outside, dimensioned, from the generator's `diagram.json`; the page, and the button in the viewer. Below.
 - [ ] **Photos over the model** (`site/photos/`): every reference photo listed, pinned, and
@@ -423,7 +425,8 @@ These are part of every site, not extras. Check each one off before showing a mo
 - [ ] **A look record** (`model/looks/`), two rounds or more, nothing open, its sheets in the pull
       request; and `make geometry` clean but for its ledger. Section 5.
 - [ ] **Browser checks pass on a desktop and a phone**: `make test-controls`,
-      `make test-minimap`, `make test-diagrams`, `make test-photos` (they drive the page; reading code isn't a test).
+      `make test-links`, `make test-minimap`, `make test-diagrams`, `make test-photos` (they drive the page; reading
+      code isn't a test).
 
 ## Viewer controls
 
@@ -439,6 +442,7 @@ supplies hooks (what's solid, its views, design states for P, a sun clock for `,
 - **Improve it here, copy it out.** A site that needs a change forks the one function, then
   sends the fix back to `viewer-controls/` so every site gets it.
 - Keys pause while any field has focus and while a comment panel is open (`hooks.blocked`).
+- **Ground that is a scan, or stairs to climb:** `site/footing/` gives Walk its floor and walls.
 
 ### The mini map
 
@@ -450,9 +454,9 @@ or a name starts Walk there, standing on that floor.
 - **The generator writes the map** (the contract's `minimap` key) from the same data as the
   geometry: outline, room polygons with each floor's height, places. Don't draw it by hand in
   the viewer. No room data yet: map the outline and the named places, and say so.
-- **The viewer supplies `pose` and `go`, nothing else.** `go` gets the spot and its floor
-  height and calls `walk.start({eye, target, floor})`. Where the map gives no floor (open
-  ground), cast a ray down and take the lowest surface that faces up with 1.9 m of headroom.
+- **The viewer supplies `pose` and `go`, nothing else, and `site/map-walk/` makes both.** Don't write
+  the ray down to the ground again: five of the seven sites that did got it wrong. Tap a
+  neighbor's house and a bush by the wall to see that it's right.
 - **Keep it clear of the walk pad and the joystick** on every screen (`--mm-max-h`,
   `--mm-top`), a "Map" pill on a phone until asked for, hidden in full screen and while
   commenting.

@@ -14,7 +14,7 @@ up, facing into the room.
 `site/viewer-controls/`. It draws SVG from data and knows nothing about three.js or about
 any one house. The viewer supplies two things: where the camera is, and how to walk
 somewhere. To use it on another site, copy the folder, write the `minimap` key from your
-own model data, and supply `pose` and `go`.
+own model data, and supply `pose` and `go`: `site/map-walk/` makes both.
 
 ## Where the data comes from
 
@@ -51,6 +51,7 @@ bearing that is, and the map draws a north arrow from it. It is the same number 
   ],
   "outline": [[x, y], ...],      // the house footprint, drawn on every sheet
   "focus": [x, y],               // a point to face from open ground (the house)
+  "floors": {"second": 3.048},   // optional: each level's floor height, for a place on a level whose own floor is null
   "rooms": [
     {"id": "kitchen", "name": "Kitchen", "label": "Kitchen",   // label "" draws no text
      "level": "first",           // the sheet level it is drawn on
@@ -65,7 +66,7 @@ bearing that is, and the map draws a north arrow from it. It is the same number 
      "at": [x, y],               // label position, and where a point is drawn
      "look": [x, y],             // optional: what to face on arrival
      "floor": null,              // null = the map doesn't know; the viewer finds the ground
-     "level": "second",          // optional: only on that level's sheet (an upstairs deck)
+     "level": "second",          // optional: only on that level's sheet (an upstairs deck); see `floors`
      "stand": "beside",          // optional: don't stand in it, stand next to it (water)
      "radius": 0.9,              // optional, points: how near a tap counts (default 2.5)
      "variants": ["existing"]}
@@ -103,12 +104,14 @@ place of the built example can be reached by tapping its label.
 
 ```js
 import {mountMinimap} from './minimap/minimap.js';
+import {mapWalk} from './map-walk/map-walk.js';
 
+const toWalk = mapWalk({THREE, camera, controls, data: contract.minimap, root: () => model, before, say: toast});
 const map = mountMinimap({
   data: contract.minimap,
   variant: settings.state,               // optional
-  pose: () => ({x, y, heading}),         // camera in map coordinates; heading clockwise from the map's up
-  go(spot) { /* walk there */ },
+  pose: toWalk.pose,                     // () => {x, y, heading}: the camera on the map, heading clockwise from its up
+  go: toWalk.go,                         // (spot) => walk there
   say: toast,                            // optional
   storageKey: 'minimap-example-house',   // remembers open / big / closed and the sheet
   open: innerWidth > 720,                // first visit: open on desktop, a "Map" pill on a phone
@@ -117,24 +120,12 @@ map.tick();                // every frame
 map.setVariant('existing');   // when the model's state changes
 ```
 
-`site/app.js` does this in `mountMap()`. The glTF is Y-up, so a model point (x, y, z) is
-(x, z, −y) in the scene, and `pose` is
-`{x: camera.position.x, y: -camera.position.z, heading: atan2(f.x, -f.z)}` with `f` the
-camera's forward vector.
+`site/app.js` does this in `mountMap()`. **`site/map-walk/` is the piece between the map and the shared
+controls**, and its README has the rules: which floor you land on where the map doesn't know it, a map
+whose up isn't the model's +Y, glass, and ground that is a scan. `before` is the site's: stop a tour,
+lift a plan cut (it would hide the room you land in), close a panel.
 
-`mapGo(spot)` is the `go` callback:
-
-1. `floor = spot.floor ?? groundAt(spot.x, spot.y)`.
-2. Stops a tour and clears a plan cut (it would hide the room you land in).
-3. `controls.walk.start({eye, target, floor})` with the eye `spot.eye` above the floor and
-   the target at eye height toward `spot.look`. Give the walk the floor outright: a ray
-   from the eye can land on the wrong storey.
-
-**`groundAt` finds the floor where the map doesn't know it.** It casts a ray straight down
-and takes the lowest surface that faces up, is visible, is not glass and has 1.9 m of
-headroom over it. Lowest, so under a porch roof you land on the porch floor and not on the
-roof. Headroom, so on a landing you stand on the landing and not in the ground under it.
-If nothing has headroom it takes the lowest.
+Give Walk the floor outright, as `go` does: a ray from the eye can land on the wrong storey.
 
 The returned object is `{el, tick, setVariant, setSheet, sheet, open, close, isOpen,
 resize, destroy}`. `window.viewer.map` exposes it for tests.
@@ -171,5 +162,11 @@ Things that went wrong while building it, worth checking on a new site:
   box's width; it has to come from the scale the plan is really drawn at.
 - **The rear landing put people in the ground.** "The lowest surface that faces up" is the
   dirt under the concrete. Require headroom.
+- **People stood inside the neighbor's house.** Its block is hollow, and seen from above its underside
+  is a level surface with a whole house of headroom. Two sites had left out "faces up" and two
+  tested "level" instead; on three of the four, a quarter or more of the taps on open ground ended
+  inside a building. It looks fine until you tap a neighbor, so tap one.
+- **Tapping a bush put people on the roof.** Something low covered the ground, so the next floor with
+  headroom was the roof over it.
 - **A toast over the tabs.** On a phone the page's toast sits where the map's tabs are; the
   map's own line under the plan already says where you landed, so `go` doesn't toast.

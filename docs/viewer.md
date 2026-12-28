@@ -228,10 +228,9 @@ For when you change them:
 - **Zoom acts on the model, never the page:** cancel Ctrl-wheel everywhere and hand it to
   the canvas, cancel Safari's `gesture*` events, make Ctrl/⌘ ± dolly the camera, and set
   `user-scalable=no` and `touch-action: pan-x pan-y` on the page.
-- **Trees never block the model.** Draw them in leaf; fade or cut whole any tree between
-  the camera and the orbit target or near the camera (per-tree base attribute, decided in
-  the vertex shader). Hide them in the colour pass only, never the shadow pass
-  (`customDepthMaterial` without the cut), so sun studies stay right.
+- **Trees never block the model.** A tree in the way goes, whole, and its shadow stays:
+  `cutBlockers` in the shared controls. How to draw trees, and how to cut them out of merged
+  geometry, is in [model.md](model.md), "Site, terrain and sun".
 - **Nothing over the middle:** the comment panel docks right on a desktop and is a short
   bottom sheet on a phone. Interior doors can be left out or drawn semi-transparent when
   they only block the view; exterior doors stay solid. Floor views clip under that floor's

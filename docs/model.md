@@ -94,8 +94,10 @@ rasters out of git.
   depth-test lines.
 - **Low decks are classed as ground** in lidar. Search level patches in every class.
 - **Trees** come from canopy-height peaks; drop peaks over roofs, decks and roads (those
-  are structures). Draw trees as forms, not a point layer, and in leaf: bare trees look
-  sad. **Trees never block the view of the model.** Fade or cut, whole, any tree between
+  are structures). Draw them as forms, not a point layer: a trunk, a few limbs and a crown
+  in leaf, faint enough to see the house through; a conifer is a trunk and stacked cones.
+  Never bare branches, even if the lidar was flown in winter: bare trees look sad.
+  **Trees never block the view of the model.** Fade or cut, whole, any tree between
   the camera and the orbit target or close to the camera. Tag each tree's vertices with its
   base (a vertex attribute, set once per tree) and decide in the vertex shader; never cut
   per vertex, because a sliced crown looks like a broken model. Hide a blocking tree in
@@ -105,9 +107,9 @@ rasters out of git.
   the cut never has to switch off for a sun study.
 - **Sun and shadow.** A first-surface DSM blocks every ray under an overhanging crown, so
   model crowns as ellipsoids (base from canopy-return percentiles, top from the lidar) and
-  solid structures as voxels. Bare deciduous trees need invisible, shadow-only crowns in
-  leaf season. Horizons from a wide bare-earth DEM tell you how late the morning sun comes
-  over a ridge.
+  solid structures as voxels. A crown drawn faint still shades like a full one in leaf
+  season: give it an invisible, shadow-only crown. Horizons from a wide bare-earth DEM tell
+  you how late the morning sun comes over a ridge.
 - **Time series in local time:** never reshape a year of 5-minute steps into 288 per day.
   DST days have 23 and 25 hours and everything after shifts. Index by local date and
   minute.

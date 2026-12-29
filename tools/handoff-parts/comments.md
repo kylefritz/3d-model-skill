@@ -5,19 +5,20 @@ sees the notes, and the replies {{keeper}}'s agents write under them.
 - `GET {{url}}/api/me` returns `{"email": ...}`: who you are signed in as.
 - `GET {{url}}/api/comments?page={{comment_page}}` returns `{"comments": [...]}`, newest first, up to
   100: `id`, `created`, `author`, `body`, `link`, `view`, `viewport`, `pins`, `strokes`, `has_image`,
-  `status`, `reply`, `replied`. Where people can record a note there is also `audio` and, once someone
-  has written it down, `transcript`.
+  `status` (`open`, `done`, or `wontfix`: it stays as it is), `reply`, `replied`. A spoken note also has
+  `audio` (its `type` and `seconds`) and, once someone has written it down, `transcript`.
 - `GET {{url}}/api/comments/<id>.jpg` is the picture sent with a note (pen marks exist only there), and
   `GET {{url}}/api/comments/<id>/audio` its recording.
 - `POST {{url}}/api/comments` leaves a note and answers `201` with `{"ok": true, "id": "c_..."}`:
 
       {"page": "{{comment_page}}",
-       "body": "the note, 4000 characters at most",
+       "body": "the note",
        "view": "what you were looking at: the address's part after ? or #, or a few words",
        "link": "the viewer's address there, on {{url}}",
        "pins": [{"x": X, "y": Y, "z": Z, "id": "the part's name in the model", "label": "optional"}]}
 
-  `page`, `view` and `link` are required, and a body or a pin. Pins are in {{pin_frame}}, 40 at most.
+  `page`, `view` and `link` are required, and a body or a pin. Pins are in {{pin_frame}}.
+  What goes over 4,000 characters or 40 pins is cut off.
 
 **Ask the person you work for before you post**, and show them the words: the note goes out under their
 name. Say in it that an AI wrote it. If you can't reach the site, write the note out and let them leave

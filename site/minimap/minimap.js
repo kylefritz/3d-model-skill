@@ -275,9 +275,9 @@ export function mountMinimap(o) {
 
   let last = '';
   function tick() {
+    const p = o.follow || state !== 'closed' ? o.pose?.() : null;
+    if (o.follow) follow(p);   // closed as well: it opens on your floor after a new walk, too
     if (state === 'closed' || !marker) return;
-    const p = o.pose?.();
-    if (o.follow) follow(p);
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) { marker.setAttribute('visibility', 'hidden'); return; }
     // off this sheet: the marker waits on the edge nearest to where you are, fainter
     const [x0, y0, x1, y1] = sheet.bounds, m = 6 / scale;

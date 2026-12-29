@@ -20,6 +20,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from engine import launch, safe_area
+
 failures = []
 
 
@@ -206,6 +208,14 @@ def follows(browser, base):
     page.evaluate(FRAMES)
     page.click(".mm-pill")
     check(sheet() == "second", f"follow: opened again after the stairs, it shows the floor you're on ({sheet()})")
+    page.click(".mm-tabs button[data-sheet='lot']")
+    page.click(".mm-close")
+    page.evaluate("viewer.controls.walk.stop()")
+    page.evaluate(FRAMES)
+    page.evaluate(WALK_IN, "front-bedroom")
+    page.evaluate(FRAMES)
+    page.click(".mm-pill")
+    check(sheet() == "second", f"follow: and after a new walk on that floor, started while it was closed ({sheet()})")
     page.evaluate(WALK_IN, "kitchen")
     page.evaluate(FRAMES)
     page.click(".mm-tabs button[data-sheet='lot']")
@@ -324,12 +334,16 @@ def sideways(p, browser, base, shots):
     page = browser.new_page(**p.devices["iPhone 13 landscape"])
     errors = ready(page, base, "?view=street")
     check(page.is_visible(".mm-pill") and not page.is_visible(".mm-map"), "sideways: the map starts as a pill")
-    insets = page.context.new_cdp_session(page)
+    insets = safe_area(page)
     page.evaluate(LONG_NAMES)
     for w, h, notch in ((750, 342, 0), (740, 330, 0), (844, 390, 59), (852, 344, 59), (932, 430, 0), (667, 375, 0), (568, 320, 0)):
         label = f"sideways {w}x{h}{' with a notch' if notch else ''}"
         page.set_viewport_size({"width": w, "height": h})
-        insets.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": notch, "right": notch, "bottom": 21 if notch else 0}})
+        if notch and not insets(left=notch, right=notch, bottom=21):
+            print(f"skip {w}x{h} with a notch: this engine can't pretend one")
+            continue
+        if not notch:
+            insets()
         page.evaluate("viewer.controls.walk.on && viewer.controls.walk.stop(); viewer.map.open()")
         fits(page, label, PAGE)
         if w > 720:   # narrower, the row of floors scrolls
@@ -401,7 +415,7 @@ def main():
         del args[i:i + 2]
     base = args[0] if args else "http://localhost:8000/"
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = launch(p)
         desktop(browser, base, shots)
         follows(browser, base)
         phone(p, browser, base, shots)

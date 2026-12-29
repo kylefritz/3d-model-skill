@@ -89,6 +89,27 @@ yourself when `asked.has('fov') && !asked.has('lens')`.
 
 `eye` is the standing eye height, the same as the controls' `tuning.eye`.
 
+## Writing the link: `linkWriter()`
+
+Safari lets a page call `history.replaceState` 100 times in 10 seconds (Safari 27 on a Mac and on an
+iPhone, measured; older ones counted over 30 seconds). After that every call throws a `SecurityError`
+until the time is up. `onRest` is far below that, but a slider's `input` handler
+runs 60 times a second: a site that writes the link from one (the view angle, the sun, a door) is over
+the limit after two seconds of dragging on an iPhone. The error lands in the handler, and in whatever
+writes the link next, Share included.
+
+```js
+import {cameraLink, linkWriter} from './camera-link/camera-link.js';
+
+const write = linkWriter();                       // {every: 400} ms by default
+function writeLink() { write('?' + String(query()).replaceAll('%2C', ',')); }
+```
+
+`write(url)` writes the first link at once and then at most one each `every` ms; the newest always
+lands. Give it a function instead and it asks for the link when it writes. `write.now()` writes what is waiting, for code that reads `location.href` straight after. It
+never throws. Chromium and Firefox have no such limit, so only a count shows the fault there:
+`tools/check_links.py` counts.
+
 ## Tests
 
 `node --test tools/check_camera_link.mjs`: every format above, there and back, in both frames; a plain link;

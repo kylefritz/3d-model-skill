@@ -24,6 +24,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from engine import launch, safe_area
+
 failures = []
 
 
@@ -393,7 +395,7 @@ def pad_layout(p, browser, base, shots):
     page = browser.new_page(**p.devices["iPhone 13"])
     page.goto(base + "?view=inside")
     page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
-    insets = page.context.new_cdp_session(page)
+    insets = safe_area(page)
     box = lambda sel: page.evaluate(BOX, sel)
     apart = lambda a, bs: not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for b in bs)
 
@@ -405,7 +407,11 @@ def pad_layout(p, browser, base, shots):
     for w, h, notch in ((390, 664, 0), (375, 553, 0), (750, 342, 0), (844, 390, 59), (568, 320, 0)):
         label = f"{w}x{h}{' with a notch' if notch else ''}"
         page.set_viewport_size({"width": w, "height": h})
-        insets.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": notch, "right": notch, "bottom": 21 if notch else 0}})
+        if notch and not insets(left=notch, right=notch, bottom=21):
+            print(f"skip {w}x{h} with a notch: this engine can't pretend one")
+            continue
+        if not notch:
+            insets()
         page.wait_for_function("([w, h]) => innerWidth === w && innerHeight === h", arg=[w, h])
         walk()
         stick, rise, stop, hint = (box(s) for s in (".vc-stick", ".vc-rise", ".vc-finish", ".vc-hint-touch"))
@@ -417,7 +423,7 @@ def pad_layout(p, browser, base, shots):
         check(page.evaluate("([x, y]) => !document.elementFromPoint(x, y)?.closest('.vc-pad')", [(hint[0] + hint[2]) / 2, (hint[1] + hint[3]) / 2]), f"{label}: a tap on the hint goes to the model")
         if shots:
             page.screenshot(path=str(shots / f"controls-pad-{w}x{h}.png"))
-    insets.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": 0, "right": 0, "bottom": 0}})
+    insets()
     page.set_viewport_size({"width": 844, "height": 390})
     page.wait_for_function("innerWidth === 844 && innerHeight === 390")
     page.evaluate("document.body.style.cssText = '--vc-right: 300px; --vc-under: 100px'")
@@ -561,7 +567,7 @@ def main():
         del args[i:i + 2]
     base = args[0] if args else "http://localhost:8000/"
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = launch(p)
         desktop(browser, base, shots)
         opening(browser, base)
         after_a_drag(browser, base)

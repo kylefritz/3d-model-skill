@@ -14,11 +14,12 @@ sees the notes, and the replies {{keeper}}'s agents write under them.
 
       {"page": "{{comment_page}}",
        "body": "the note",
-       "view": "what you were looking at: the address's part after ? or #, or a few words",
+       "view": "{{view_form}}",
        "link": "the viewer's address there, on {{url}}",
        "pins": [{"x": X, "y": Y, "z": Z, "id": "the part's name in the model", "label": "optional"}]}
 
-  `page`, `view` and `link` are required, and a body or a pin. Pins are in {{pin_frame}}.
+  `page`, `view` and `link` are required, and a body or a pin. Write `view` in exactly that form: it is
+  where the note's **Go there** button takes people. Pins are in {{pin_frame}}.
   A `body` over 4,000 characters, a `view` over 2,000 and pins past the 40th are cut off.
 
 **Ask the person you work for before you post**, and show them the words: the note goes out under their

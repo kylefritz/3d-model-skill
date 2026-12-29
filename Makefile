@@ -1,4 +1,4 @@
-.PHONY: build geometry drawings diagram-data test-diagrams break-diagrams sheets test-sheets scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
+.PHONY: build hints-check geometry drawings diagram-data test-diagrams break-diagrams sheets test-sheets scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
 # what site/index.html always loads with fetch(), so the browser can start on it with the page (docs/publish.md)
 PRELOAD = --fetch controls.json --fetch stats.json --fetch model/house.glb
@@ -6,6 +6,9 @@ PRELOAD = --fetch controls.json --fetch stats.json --fetch model/house.glb
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
 	python3 -B tools/preload_hints.py site/index.html $(PRELOAD)
+
+hints-check:      ## is the committed page's preload list current? Runs first in `make check`, before `build` rewrites it
+	python3 -B tools/preload_hints.py site/index.html --check $(PRELOAD)
 
 geometry: build   ## do the parts fit: overlaps, floating parts, doors that hit something, faces that flicker (docs/geometry-check.md)
 	uv run model/geometry.py
@@ -39,7 +42,7 @@ scan-sheets: build ## site/scan/sheets: the scan beside the model, linked from t
 kit: sheets scan-sheets   ## site/agents.md, llms.txt and kit/<name>-agent-kit.zip from handoff.json: what another person's AI needs to build on the model
 	python3 tools/agent_kit.py handoff.json
 
-check: kit test-sheets ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff, the parts against each other
+check: hints-check kit test-sheets ## spec sanity, door fit, option files, size budget, drawn = cut = bought, the key map, the mini map's picks, the camera solve, the agent handoff, the parts against each other
 	uv run model/check.py
 	uv run model/geometry.py
 	uv run tools/test_geometry_check.py
@@ -59,7 +62,6 @@ check: kit test-sheets ## spec sanity, door fit, option files, size budget, draw
 	python3 tools/agent_kit.py handoff.json --check
 	python3 -m unittest tools/test_agent_kit.py
 	python3 -B tools/test_preload_hints.py
-	python3 -B tools/preload_hints.py site/index.html --check $(PRELOAD)
 
 check-drawings:   ## with `make serve` running: readable labels, then PDFs
 	uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf

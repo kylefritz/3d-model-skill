@@ -64,6 +64,7 @@ WORDS = {
     "keeper": "the owner",
     "comment_page": "toy-page",
     "pin_frame": "feet, as in `data/rooms.yaml`",
+    "view_form": "six numbers in feet: the camera, then the point it looks at",
 }
 
 

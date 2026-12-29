@@ -16,9 +16,11 @@ Phone: an inside view widens the lens instead of backing out, and the joystick w
 on top of everything, and a viewer whose startAt/floor/walled hooks all throw still walks.
 The buttons keep clear of a notch and of what the page says it covers (--vc-right, --vc-under), and
 the hint is all on screen, lets taps through, and goes after a few seconds.
+The README names everything the controls ask of `orbit`, for whoever hands in an object of their own.
 Headless WebGL is slow, so it waits on state, never on a fixed time.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -27,6 +29,9 @@ from playwright.sync_api import sync_playwright
 from engine import launch, safe_area
 
 failures = []
+# what the README says an object of your own needs in place of OrbitControls
+README = (Path(__file__).parent.parent / "site/viewer-controls/README.md").read_text()
+STAND_IN = set(re.findall(r"`(\w+)(?:\(\))?`", README.partition("**An orbit of your own**")[2].partition("\n\n")[0]))
 
 
 def check(ok, msg):
@@ -227,11 +232,13 @@ def desktop(browser, base, shots):
       const T = viewer.THREE, cam = new T.PerspectiveCamera(50, 1, 0.1, 100);
       cam.position.set(0, 2, 10);
       const orbit = Object.assign(new T.EventDispatcher(), {enabled: true, target: new T.Vector3(), minDistance: 0.1, maxDistance: 100, update() { cam.lookAt(this.target); }});
+      window.__asked = new Set();   // what the controls ask of it
+      const asked = new Proxy(orbit, {get(o, k) { window.__asked.add(String(k)); return typeof o[k] === 'function' ? o[k].bind(o) : o[k]; }});
       const canvas = document.createElement('canvas');
       document.body.append(canvas);
       window.__act = false;
       window.__changes = 0;
-      window.__vc2 = m.mountControls({THREE: T, camera: cam, orbit, canvas, hooks: {active: () => window.__act,
+      window.__vc2 = m.mountControls({THREE: T, camera: cam, orbit: asked, canvas, hooks: {active: () => window.__act,
         floor: () => window.__floor ?? null, walled: () => !!window.__wall, onChange: () => { window.__changes++; }}});
       window.__cam2 = cam; window.__orbit2 = orbit;
       let t = performance.now();
@@ -285,6 +292,9 @@ def desktop(browser, base, shots):
     check(mid == c0 and c1 == c0 + 1, f"onChange fires once when a walk comes to rest, not every frame ({c0} -> {mid} -> {c1})")
     page.evaluate("__vc2.walk.stop(); window.__floor = null")
     page.evaluate("__vc2.destroy()")
+    asked = set(page.evaluate("[...__asked]"))
+    check("dispatchEvent" in asked and asked <= STAND_IN,
+          f"the README names all that the controls ask of a stand-in orbit (missing: {sorted(asked - STAND_IN)})")
 
     # the lens control in the panel
     if shots:

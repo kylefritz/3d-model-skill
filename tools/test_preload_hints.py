@@ -108,6 +108,15 @@ class Hints(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("gone.glb", r.stderr)
 
+    def test_check_needs_no_built_files(self):
+        # so it can run before the build, which would rewrite the list and hide that the committed one was old
+        (self.dir / "stats.json").write_text("{}")
+        self.assertEqual(self.run_tool("--fetch", "stats.json").returncode, 0)
+        (self.dir / "stats.json").unlink()
+        self.assertEqual(self.run_tool("--check", "--fetch", "stats.json").returncode, 0)
+        r = self.run_tool("--check", "--fetch", "stats.json", "--fetch", "model/gone.glb")
+        self.assertIn("out of date", r.stderr)
+
     def test_a_module_preloaded_before_the_import_map_is_refused(self):
         self.page.write_text(PAGE.replace('<link rel="stylesheet"', '<link rel="modulepreload" href="app.js">\n<link rel="stylesheet"'))
         r = self.run_tool()
@@ -122,7 +131,6 @@ class Hints(unittest.TestCase):
         self.assertIn('<link rel="modulepreload" href="parts/walk.js">', html)
         self.assertLess(html.index("preload:end"), html.index("</head>"))
 
-    @unittest.skipUnless((ROOT / "site/model/house.glb").is_file(), "the example isn't built yet: make build")
     def test_the_example_s_own_page_is_current(self):
         r = subprocess.run([sys.executable, "-B", str(TOOL), str(ROOT / "site/index.html"), "--check", *EXAMPLE], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -71,6 +71,13 @@ opening = camera.position.clone();       // where it lands. Don't ask if the lin
 panel.append(controls.fov.element);      // the lens control, where the site likes
 ```
 
+**An orbit of your own** in place of OrbitControls, such as a test's stand-in, needs `target`, `enabled`,
+`minDistance`, `maxDistance`, `update()`, `addEventListener()`, `removeEventListener()` and `dispatchEvent()`.
+`maxPolarAngle` and `enableDamping` are used when they're there. three's `EventDispatcher` has the three for
+events: `Object.assign(new THREE.EventDispatcher(), {target, enabled: true, …})`. `dispatchEvent()` is needed
+since 3d-model-skill #47, where a move by the keys began to send `start` and `end`. Without it the first such
+move throws "orbit.dispatchEvent is not a function".
+
 Returns `{walk, fov, help, flyTo, update, lookTarget, active, moving, touch, hookErrors, keys, destroy}`:
 
 - `lookTarget(ahead = 3)`: what the camera looks at, in walk and orbit alike. `orbit.target`
@@ -229,7 +236,7 @@ meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-m
 hooks that throw guarded with their fallbacks, `autoFov` with `fitted`, `arrivalPitch`, `blocks`
 on hidden groups and clipping planes, the mm readout). `uv run tools/check_controls.py URL`: a
 person's session on a desktop and a phone, onChange once when a walk comes to rest, `start` and `end`
-around a move by the keys, plus Walk at
+around a move by the keys, that this README names all a stand-in orbit needs, plus Walk at
 390x844 and 669x755 with touch (joystick, up/down and Stop walking on top, the joystick walks),
 a viewer whose `startAt`, `floor` and `walled` all throw still walking, and the pad's layout on small
 phones both ways round, beside a notch, a docked panel and a taller bar.

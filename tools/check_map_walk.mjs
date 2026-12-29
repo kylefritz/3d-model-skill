@@ -8,6 +8,7 @@ import {mapWalk} from '../site/map-walk/map-walk.js';
 
 const near = (got, want, what = '') => assert.ok(got != null && Math.abs(got - want) < 1e-6, `${what} ${got} is not ${want}`);
 const mat = o => new THREE.MeshBasicMaterial({side: THREE.DoubleSide, ...o});   // most exported models are double-sided
+const one = () => mat({side: THREE.FrontSide});   // and some aren't: a ray down goes in through a roof and never sees an underside
 // a box by its plan centre (scene x, z), its size and the heights of its bottom and top
 function box(x, z, w, d, y0, y1, material = mat()) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, y1 - y0, d), material);
@@ -19,6 +20,9 @@ function sheet(y, size = 60, material = mat()) {
   m.position.y = y;
   return m;
 }
+// a clipped bush, or anything too steep to stand on
+const bush = (x = 0, z = 0) => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.2, 16), mat()); m.position.set(x, 0.7, z); return m; };
+const ceiling = (y, size) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(Math.PI / 2), mat()); m.position.y = y; return m; };
 // several of them as one mesh, the way an exporter merges a layer
 function merged(...parts) {
   const at = parts.flatMap(p => { p.updateMatrix(); return [...p.geometry.toNonIndexed().applyMatrix4(p.matrix).attributes.position.array]; });
@@ -37,6 +41,13 @@ function setup(things, options = {}) {
   }}};
   return {root, camera, controls, said, ...mapWalk({THREE, camera, controls, root: () => root, say: s => said.push(s), ...options})};
 }
+// tap the map there: where you end up, in map coordinates, or null
+function tap(s, spot) {
+  s.controls.walk.started = null;
+  s.go({floor: null, eye: 1.6, look: null, ...spot});
+  const at = s.controls.walk.started;
+  return at && {x: at.eye[0], y: 0 - at.eye[2], floor: at.floor, look: [at.target[0], 0 - at.target[2]]};
+}
 
 test('open ground, and a porch: the floor under the roof, not the roof', () => {
   const s = setup([sheet(0), box(10, 0, 4, 4, 0.1, 0.5), box(10, 0, 5, 5, 3, 3.2)]);
@@ -50,10 +61,108 @@ test('the underside of something tall is not a floor: you never land inside it',
   const s = setup([sheet(0), box(0, 0, 1, 1, 0.02, 3)]);
   near(s.groundAt(0, 0), 3);
   near(setup([sheet(0), box(0, 0, 0.1, 0.1, 0.2, 5), box(0, 0, 2, 2, 5.1, 5.3)]).groundAt(0, 0), 0, 'a downspout under the eaves: its top is no place to stand either');
+  const spout = setup([sheet(0), box(0, 0, 0.1, 0.1, -0.3, 5), box(0, 0, 0.8, 0.8, 5.1, 5.3)]);
+  assert.equal(spout.groundAt(0, 0), null, 'one that runs into the ground: not up on the roof');
+  near(tap(spout, {x: 0, y: 0}).floor, 0, 'but beside it');
   near(setup([sheet(0), box(0, 0, 3, 3, 0, 2.5)]).groundAt(0.4, 0), 2.5, 'a shed flush with flat ground');
   const chimney = box(0, 0, 1, 1, 0.02, 3); chimney.add(box(0, 0, 0.4, 0.4, 1.9, 2.2)); chimney.updateMatrixWorld(true);
   near(setup([sheet(0), chimney]).groundAt(0.4, 0), 3, 'its shoulder');
   near(setup([sheet(0), merged(box(0, 0, 2, 2, 0.02, 3), box(0, 0, 4, 4, 6, 6.2))]).groundAt(0, 0), 3, 'on the shed, not on the canopy that is part of the same mesh');
+});
+
+test('a block let into the ground: on top of it, never inside it', () => {
+  // The house next door, sunk a little so that it meets a sloping lawn without a gap. From above there is
+  // a roof, and then grass with a whole house of headroom over it.
+  for (const [what, m] of [['one-sided faces', one], ['double-sided', mat]]) {
+    const house = (a, b) => box(0, 0, 8, 10, a, b, m());
+    near(setup([sheet(0), house(-0.3, 4.5)]).groundAt(0, 0), 4.5, what);
+    near(setup([sheet(0), house(-0.3, 4.5), box(0, 0, 9, 11, 4.5, 4.7, m())]).groundAt(0, 0), 4.7, `${what}, with a roof on it`);
+    near(setup([sheet(0), house(0.3, 4.5)]).groundAt(0, 0), 4.5, `${what}, clear of the ground on the low side of a slope`);
+    near(setup([house(-0.3, 4.5)], {ground: () => 0}).groundAt(0, 0), 4.5, `${what}, on ground from a height grid`);
+    const holding = thing => setup([sheet(0), Object.assign(merged(house(-0.3, 4.5), thing), {material: m()})]);
+    near(holding(box(0, 0, 8, 10, 2.5, 2.8)).groundAt(0, 0), 4.5, `${what}, with an upper floor in it, in the same mesh`);
+    near(holding(bush()).groundAt(0.1, 0), 4.5, `${what}, with a bush in it: a tap right on the seam between two of its triangles`);
+  }
+});
+
+test('a block with a roof too steep to stand on: beside it, and deep inside it nowhere', () => {
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(8, 12, 4).rotateY(Math.PI / 4), one());   // four steep sides on the block's top
+  roof.position.y = 10.5;
+  const s = setup([sheet(0), box(0, 0, 8, 10, -0.3, 4.5, one()), roof]), at = tap(s, {x: 3.8, y: 0});
+  near(at.floor, 0, 'a tap near its edge');
+  assert.ok(at.x > 4, `clear of the wall at 4: ${at.x}`);
+  assert.deepEqual(s.said, []);
+  assert.equal(s.groundAt(0.5, 0), null);
+  assert.equal(tap(s, {x: 0.5, y: 0}), null);
+  assert.deepEqual(s.said, ['No ground to stand on there']);
+});
+
+test('a wall, a hedge or a pole where you tapped: a metre beside it, on the same floor, with your back to it', () => {
+  for (const [what, w, d, a, b] of [['a wall', 0.3, 6, 0, 2.5], ['a hedge you could nearly step onto', 0.8, 6, -0.1, 2.1], ['a pole let into the ground', 0.3, 0.3, -0.5, 9]])
+    for (const look of [[5, 1], [-5, 1], null]) {
+      const at = tap(setup([sheet(0), box(0, 0, w, d, a, b, one())]), {x: 0, y: 0, look}), how = `${what}, looking at ${look}: (${at.x}, ${at.y})`;
+      near(at.floor, 0, how);
+      near(Math.hypot(at.x, at.y), 1, how);
+      assert.ok(Math.abs(at.x) > w / 2 || Math.abs(at.y) > d / 2, `${how} is clear of it`);
+      assert.ok(look ? at.x * look[0] > 0 : at.y > 0, `${how} is on the side of what you're to look at, or else up the map`);
+      near(at.look[0], 2 * at.x, how); near(at.look[1], 2 * at.y, how);   // and it isn't in your view
+    }
+});
+
+test('beside something: not into a bush, and at the first level spot', () => {
+  let looks = 0;
+  const pole = () => box(0, 0, 0.3, 0.3, -0.5, 9, one()), s = setup([sheet(0), pole()], {ground: () => { looks++; return null; }}), at = tap(s, {x: 0, y: 0, look: [1, 0]});
+  assert.deepEqual([at.x, at.y], [1, 0], 'the first place it looks');
+  assert.equal(looks, 3, 'two looks where you tapped and one beside it, not ten: each is two rays through the model');
+  const by = tap(setup([sheet(0), pole(), bush(1, 0)]), {x: 0, y: 0, look: [1, 0]});
+  near(by.floor, 0);
+  assert.ok(Math.hypot(by.x - 1, by.y) > 0.4, `clear of the bush: ${by.x}, ${by.y}`);
+  // half a metre inside a long front wall, looking along it: out by the front, on the way you look
+  const out = tap(setup([sheet(0), box(0, -1.25, 6, 3.5, -0.3, 4.5, one())]), {x: 0, y: 0, look: [5, 0]});
+  near(out.floor, 0); near(out.x, Math.SQRT1_2); near(out.y, -Math.SQRT1_2);
+});
+
+test('beside a wall, on the storey of the plan you tapped', () => {
+  // an outside wall, one box a storey: rooms on its left, and a yard a metre lower on its right
+  const rooms = y => box(-5, 0, 10, 10, y - 0.3, y), wall = (a, b) => box(0, 0, 0.3, 10, a, b), yard = sheet(-1, 30);
+  yard.position.x = 15;
+  const data = {floors: {cellar: -2.7, first: 0, second: 3}, sheets: [{id: 'c', level: 'cellar'}, {id: 'f', level: 'first'}, {id: 's', level: 'second'}]};
+  const s = setup([yard, rooms(-2.7), rooms(0), rooms(3), box(-5, 0, 10, 10, 5.7, 6), wall(-2.7, -0.3), wall(0, 2.7), wall(3, 5.7)], {data});
+  for (const [sheet, floor] of [['c', -2.7], ['f', 0], ['s', 3]]) {
+    const at = tap(s, {x: -0.05, y: 0, sheet, look: [9, 0]});   // the yard comes first: you're to look that way
+    near(at.floor, floor, sheet);
+    assert.ok(at.x < -0.15, `${sheet}: in the room, not in the yard (${at.x})`);
+  }
+});
+
+test('a place on a storey with a chimney through it: beside the chimney, on that storey', () => {
+  const data = {floors: {second: 3.1}, places: [{id: 'deck', level: 'second'}]};
+  const s = setup([sheet(0), box(0, 0, 4, 4, 3, 3.1), box(0, 0, 0.6, 0.6, -0.2, 7, one())], {data});
+  for (const [id, floor] of [['deck', 3.1], ['yard', 0]]) {
+    const at = tap(s, {x: 0, y: 0, id});
+    near(at.floor, floor, id);
+    near(Math.hypot(at.x, at.y), 1, id);
+  }
+});
+
+test('what you are under is not around you: a porch and its roof in one mesh, a beam, a deck', () => {
+  const slab = () => box(0, 0, 4, 4, 0, 0.2);
+  for (const m of [one, mat]) for (const [what, ...roof] of [['closed', box(0, 0, 5, 5, 3, 3.2)], ['one sheet', sheet(3, 5)], ['two sheets back to back', sheet(3, 5), ceiling(3, 5)]]) {
+    const porch = merged(slab(), ...roof);
+    porch.material = m();
+    near(setup([sheet(-0.1), porch]).groundAt(0, 0), 0.2, `a roof that is ${what}`);
+  }
+  const bare = merged(ceiling(-0.3, 4), box(0, 0, 5, 5, 3, 3.2));   // the slab's top was left out, because boards lie on it
+  near(setup([sheet(-1), bare, box(0, 0, 4, 4, -0.1, 0)]).groundAt(0, 0), 0, 'a slab without a top of its own');
+  const rail = box(0, 0, 4, 0.1, 0.85, 0.9, one()), beam = box(0, 0, 4, 0.2, 2.6, 2.9, one()), roof = box(0, 0, 5, 5, 2.9, 3, one());
+  near(setup([sheet(0), rail, beam, roof]).groundAt(0, 0), 0.9, 'a railing under the beam of a porch: not up on the roof');
+  // two layers of ground, the lower one hidden. From there the tank's wall hangs low, but the way up is the deck
+  near(setup([sheet(-1), sheet(0), box(0, 0, 0.2, 2, -0.3, 1.7), box(0, 0, 4, 4, 2, 2.1)]).groundAt(0, 0), 2.1, 'a deck over a tank');
+  near(setup([sheet(0), box(0, 0, 0.2, 2, -0.1, 2), box(0, 0, 4, 4, 2.2, 2.3)]).groundAt(0, 0), 2.3, 'a deck over a tank as tall as you are');
+});
+
+test('a porch with a deck over it in one mesh, and boards laid on the porch: the porch', () => {
+  near(setup([sheet(-1), merged(box(0, 0, 4, 4, -0.3, -0.1), box(0, 0, 4, 4, 3, 3.2)), box(0, 0, 4, 4, -0.1, 0)]).groundAt(0, 0), 0);
 });
 
 test('a slope in a part scaled unevenly counts as it lies: you land on a ramp, not on a bank', () => {
@@ -78,8 +187,8 @@ test('headroom: on a landing you stand on it, not in the ground under it', () =>
 });
 
 test('covered by something low, under a roof: you stay down there, never up on the roof', () => {
-  // a clipped bush by the wall: too steep to stand on, so it only covers the ground; the next thing that faces up is the roof
-  const bush = () => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.2, 16), mat()); m.position.y = 0.7; return m; }, roof = box(0, 0, 6, 6, 3, 3.2);
+  // a bush by the wall only covers the ground; the next thing that faces up is the roof
+  const roof = box(0, 0, 6, 6, 3, 3.2);
   near(setup([sheet(0), bush(), roof]).groundAt(0.1, 0), 0, 'in the bush');
   near(setup([sheet(0), sheet(0.15), bush(), roof]).groundAt(0.1, 0), 0.15, 'on the mulch, not in the ground under it');
   near(setup([sheet(0), merged(bush(), roof)]).groundAt(0.1, 0), 0, 'the bush and the roof in one mesh');
@@ -90,9 +199,7 @@ test('covered by something low, under a roof: you stay down there, never up on t
 test('headroom that is a little short: up onto the deck that takes it', () => {
   near(setup([sheet(0), box(0, 0, 4, 4, 1.8, 2.1)]).groundAt(0, 0), 2.1);
   near(setup([sheet(0), sheet(0.9), box(0, 0, 4, 4, 2.5, 2.8)]).groundAt(0, 0), 2.8, 'one step at a time');
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(Math.PI / 2), mat());
-  ceiling.position.y = 1.8;
-  near(setup([sheet(0), ceiling, sheet(2.2, 4)]).groundAt(0, 0), 2.2, 'a vault: its ceiling and the paving over it are two meshes');
+  near(setup([sheet(0), ceiling(1.8, 4), sheet(2.2, 4)]).groundAt(0, 0), 2.2, 'a vault: its ceiling and the paving over it are two meshes');
   near(setup([sheet(0), box(0, 0, 4, 4, 2, 2.3)]).groundAt(0, 0), 0, 'and not when there is headroom under it');
 });
 

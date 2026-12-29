@@ -111,6 +111,30 @@ def desktop(browser, base, shots):
     page.evaluate("window.t0 = viewer.orbit.target.clone()")
     check(hold(page, "e", "viewer.orbit.target.y > window.t0.y + 0.2"), "E rises while looking around")
 
+    # a page that listens for a drag (the orbit's start and end) hears of these moves too, and of none on foot
+    page.evaluate(FRAMES, 3)   # first it has to notice that E is up: straight on to D would be one move
+    page.evaluate("window.heard = []; for (const type of ['start', 'end']) viewer.orbit.addEventListener(type, () => heard.push(type))")
+
+    def heard(what):
+        page.evaluate(FRAMES, 3)
+        got = page.evaluate("heard.splice(0).join(' ')")
+        return got if got == what else f"NOT {what}: {got or 'nothing'}"
+
+    page.evaluate("window.t0 = viewer.orbit.target.clone()")
+    page.keyboard.down("d")
+    soon(page, "viewer.orbit.target.distanceTo(window.t0) > 0.3")
+    told = [heard("start")]
+    page.keyboard.up("d")
+    told.append(heard("end"))
+    page.keyboard.press("Control+Equal")
+    told.append(heard("start end"))
+    page.keyboard.press("g")
+    page.evaluate("window.p0 = viewer.camera.position.clone()")
+    hold(page, "w", "viewer.camera.position.distanceTo(window.p0) > 0.2")
+    told.append(heard(""))
+    page.keyboard.press("g")
+    check(not any(t.startswith("NOT") for t in told), f"moving with the keys counts as a drag does: D held, let go, zoomed in, and nothing on foot ({', '.join(t or 'nothing' for t in told)})")
+
     # G toggles Walk, P switches existing / proposed, 1-9 views
     page.keyboard.press("g")
     check(page.evaluate("viewer.controls.walk.on"), "G starts walking")
@@ -200,7 +224,7 @@ def desktop(browser, base, shots):
       const m = await import('./viewer-controls/controls.js');
       const T = viewer.THREE, cam = new T.PerspectiveCamera(50, 1, 0.1, 100);
       cam.position.set(0, 2, 10);
-      const orbit = {enabled: true, target: new T.Vector3(), minDistance: 0.1, maxDistance: 100, update() { cam.lookAt(this.target); }, addEventListener() {}, removeEventListener() {}};
+      const orbit = Object.assign(new T.EventDispatcher(), {enabled: true, target: new T.Vector3(), minDistance: 0.1, maxDistance: 100, update() { cam.lookAt(this.target); }});
       const canvas = document.createElement('canvas');
       document.body.append(canvas);
       window.__act = false;
@@ -299,8 +323,8 @@ def throwing_hooks(page, label):
       const m = await import('./viewer-controls/controls.js');
       const T = viewer.THREE, cam = new T.PerspectiveCamera(50, 1, 0.1, 100);
       cam.position.set(0, 1.6, 6);
-      const orbit = {enabled: true, target: new T.Vector3(0, 1.6, 0), minDistance: 0.1, maxDistance: 100,
-        update() { cam.lookAt(this.target); }, addEventListener() {}, removeEventListener() {}};
+      const orbit = Object.assign(new T.EventDispatcher(), {enabled: true, target: new T.Vector3(0, 1.6, 0), minDistance: 0.1, maxDistance: 100,
+        update() { cam.lookAt(this.target); }});
       orbit.update();
       const root = document.createElement('div'); root.id = 'vc-throw'; document.body.append(root);
       const canvas = document.createElement('canvas'); root.append(canvas);

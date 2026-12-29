@@ -127,6 +127,10 @@ flight landed. Use it for whatever should follow a move. **For the camera in the
 `camera-link/`**: it covers OrbitControls drags too, which are the site's own and don't come through here,
 and it reads the link back, on foot included.
 
+**Has the person left this view?** Listen for OrbitControls' own `start` and `end`. Moving with the keys and
+Ctrl/⌘ + − send both around the move, as a drag, a pinch and the wheel do. Going to a view doesn't, and nothing
+on foot does (`onWalk` tells you about that).
+
 ## A site's own footing: `hooks.floor`, `hooks.walled`, `hooks.startAt`
 
 By default walk raycasts `walkMeshes()`: down from knee height for the floor (every 90 ms), along
@@ -224,7 +228,8 @@ and on top.
 meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-material meshes,
 hooks that throw guarded with their fallbacks, `autoFov` with `fitted`, `arrivalPitch`, `blocks`
 on hidden groups and clipping planes, the mm readout). `uv run tools/check_controls.py URL`: a
-person's session on a desktop and a phone, onChange once when a walk comes to rest, plus Walk at
+person's session on a desktop and a phone, onChange once when a walk comes to rest, `start` and `end`
+around a move by the keys, plus Walk at
 390x844 and 669x755 with touch (joystick, up/down and Stop walking on top, the joystick walks),
 a viewer whose `startAt`, `floor` and `walled` all throw still walking, and the pad's layout on small
 phones both ways round, beside a notch, a docked panel and a taller bar.

@@ -81,7 +81,8 @@ switches to the first level sheet.
 ## What a tap resolves to
 
 `pickSpot(data, sheet, variant, x, y, from)` (exported, pure, no DOM) returns
-`{x, y, floor, eye, look, name, id, kind, sheet}`:
+`{x, y, floor, eye, look, name, id, kind, sheet, poly}`, where `poly` is the outline of the room or place you
+stand on, or null:
 
 - **On a named point** (a door, a gate), within its radius: the point itself.
 - **In a room**: that spot, pulled at least 0.4 m inside the walls, facing the middle of

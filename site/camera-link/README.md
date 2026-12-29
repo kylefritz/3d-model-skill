@@ -46,6 +46,9 @@ A site that keeps its link after the `#` does the same with `location.hash`.
   walk, a new lens. A plain link stays plain until someone moves, if the page doesn't write the address
   when it sets the opening view. A link with a place or a view angle in it is told once after it opens,
   so the address still has them whatever the opening view wrote.
+- **And once a second while it keeps moving**, so a reload is never far behind. Let go of a drag and the
+  view glides on for as many frames as it needs, which is seconds on a slow phone. A flight isn't told until
+  it has landed.
 - **`params()` says null for a key to leave out**, `walk` when you're not on foot, `lens` when it's each
   view's own. Pass the nulls on, or an old `walk` stays in the link.
 - **Keep the camera out of a link that only names a view**, so it stays short. Compare with where the view
@@ -90,4 +93,4 @@ yourself when `asked.has('fov') && !asked.has('lens')`.
 
 `node --test tools/check_camera_link.mjs`: every format above, there and back, in both frames; a plain link;
 when `onRest` is called and when it isn't. `uv run tools/check_links.py URL` (`make test-links`): on a desktop
-and a phone, drag or walk somewhere, reload, and stand in the same place.
+and a phone, drag or walk somewhere, reload, and stand in the same place; and the address follows while a key is still down.

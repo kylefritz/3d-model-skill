@@ -128,6 +128,14 @@ def desktop(browser, base, shots):
     back = again(page)
     check(same(here, back), f"desktop: a reload stands in the same place, same view angle ({brief(here)}; {brief(back)})")
 
+    # on the way too, not only at the end: a drag glides on for as many frames as it needs, which is seconds on a slow phone
+    page.keyboard.press("1")
+    wait(page, "!viewer.moving() && !new URLSearchParams(location.search).has('cam')")
+    page.keyboard.down("d")
+    check(wait(page, "new URLSearchParams(location.search).has('cam')"), "desktop: the address follows while you are still moving (D held down)")
+    page.keyboard.up("d")
+    check(wait(page, CAUGHT_UP), "desktop: and has the place where you stop")
+
     on_foot(page, "desktop", "kitchen", False, shots)
     page.keyboard.press("Escape")
     check(wait(page, CAUGHT_UP) and not page.evaluate("new URLSearchParams(location.search).has('walk')"), "desktop: stop walking, and the address isn't on foot any more")

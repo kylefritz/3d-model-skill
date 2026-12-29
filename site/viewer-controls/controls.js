@@ -503,6 +503,9 @@ export function mountControls(o) {
 
   // ------------------------------------------------ keys
   const MOVES = new Set(['forward', 'back', 'left', 'right', 'up', 'down', 'turnLeft', 'turnRight']);
+  // The keys move the camera past OrbitControls. A page that listens for its `start` and `end` ("has the person
+  // left this view?") hears of them all the same.
+  const tell = type => orbit.dispatchEvent({type});
   function act(id, e) {
     const big = e.shiftKey;
     switch (id) {
@@ -518,7 +521,7 @@ export function mountControls(o) {
       case 'zoomIn': case 'zoomOut': {
         const sign = id === 'zoomIn' ? 1 : -1;
         if (walking) { camera.getWorldDirection(tmp.f); tmp.f.y = 0; tmp.f.normalize().multiplyScalar(sign); move(tmp.f, tune.wheelStep * 1.5); }
-        else camera.position.sub(orbit.target).multiplyScalar(sign > 0 ? 0.8 : 1.25).add(orbit.target);
+        else { tell('start'); camera.position.sub(orbit.target).multiplyScalar(sign > 0 ? 0.8 : 1.25).add(orbit.target); tell('end'); }
         break;
       }
       case 'quick': {
@@ -568,7 +571,7 @@ export function mountControls(o) {
   // hooks.onChange also fires once whenever the camera comes to rest after these controls moved it (keys
   // or the stick let go, a walk look-drag ended, a glide or a flight landed), so a link written from
   // onChange follows a walk without the site polling the camera every frame.
-  let wasMoving = false;
+  let wasMoving = false, keying = false;   // keying: held keys are moving the orbit
   function update(dt) {
     step(dt);
     const now = !!(fly || glide || look || holdTime > 0);
@@ -584,7 +587,8 @@ export function mountControls(o) {
       else if (m === 'up') z++; else if (m === 'down') z--; else if (m === 'turnLeft') turn++; else if (m === 'turnRight') turn--;
     }
     if (walking) { x += stick[0]; y += stick[1]; }
-    const moving = x || y || z || turn;
+    const moving = x || y || z || turn, keys = !!moving && !walking && !fly && orbit.enabled;
+    if (keys !== keying) { keying = keys; tell(keys ? 'start' : 'end'); }
     holdTime = moving ? holdTime + dt : 0;
     const k = (run ? tune.run / tune.walk : 1) * holdPace(holdTime);
     if (walking) {
@@ -624,9 +628,8 @@ export function mountControls(o) {
       camera.position.lerpVectors(fly.fromPos, fly.toPos, ease(fly.t));
       orbit.target.lerpVectors(fly.fromTarget, fly.toTarget, ease(fly.t));
       if (fly.t >= 1) fly = null;
-    } else if (moving && orbit.enabled) {
+    } else if (keying) {
       // the same keys in orbit: W/S move in and out, A/D slide, Q/E rise, ←/→ circle the target
-      fly = null;
       const off = tmp.o.copy(camera.position).sub(orbit.target), dist = off.length();
       if (y) {
         const f = Math.exp(-y * tune.orbitMove * k * dt);

@@ -8,7 +8,7 @@
 //     root: () => model,             // what can hold you up or be in the way: an object, a list, or a function giving either
 //     up: [0, -1],                   // which way the map's up points on the ground: scene [x, z]. The default is
 //                                    //   the +Y of a Z-up model exported to glTF; its right is 90 degrees clockwise
-//     before(spot) {},               // about to go: lift a plan cut, stop a tour, close a card
+//     before(spot) {},               // about to go (not where there's nothing at all): lift a plan cut, stop a tour, close a card
 //     say(text) {},                  // the page's toast: "No ground to stand on there"
 //     solid: (hit, storey) => true,  // what can hold you up; left out, everything but glass
 //     ground: (x, z, top) => y,      // ground the model doesn't hold (a height grid), scene coordinates; or null
@@ -23,6 +23,10 @@ const SKY = 5000;     // a ray down starts higher than any site, and a ray up as
 const DECK = 0.5;     // a deck or a porch floor is thinner than this
 const TOUCH = 0.02;   // nearer than this, one thing stands on the other
 const ROUND = [0, 1, -1, 2, -2, 3, -3, 4].map(k => k * Math.PI / 4);   // straight ahead first, then ever further round
+const within = (poly, x, y) => poly.filter(([x0, y0], i) => {   // inside the outline: an odd number of its sides lie to the right
+  const [x1, y1] = poly.at(i - 1);
+  return (y0 > y) !== (y1 > y) && x < x0 + (y - y0) * (x1 - x0) / (y1 - y0);
+}).length % 2 === 1;
 
 export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz] = [0, -1], headroom = 1.9,
   solid = h => !glass(materialOf(h)), ground = null, before = null, say = null}) {
@@ -33,13 +37,13 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
   // Everything at a spot, from the sky down. A ray down sees the tops; with one-sided faces an underside
   // shows only to a ray up. The two together say what is closed: a top that has an underside of the same
   // mesh below it knows how far `down` the thing goes. A roof made of one sheet has none, and closes nothing.
-  function column(x, y, storey) {
+  function column(x, y, storey, anything = false) {   // anything: also what is hidden now, or holds nobody up
     const [sx, , sz] = scene(x, y, 0), things = [].concat((typeof root === 'function' ? root() : root) ?? []);
-    ray.layers.mask = camera.layers.mask;   // a design state that isn't on show holds nobody up
+    ray.layers.mask = anything ? -1 : camera.layers.mask;   // a design state that isn't on show holds nobody up
     const cast = way => {
       // a hair to the side: on the seam between two triangles (the middle of a box) a ray hits both, or neither
       ray.set(v.set(sx + 1e-6, -way * SKY, sz + 1.7e-6), axis.set(0, way, 0));
-      return ray.intersectObjects(things, true).filter(h => h.face && shown(h.object) && solid(h, storey)).map(h => ({y: h.point.y, of: h.object,
+      return ray.intersectObjects(things, true).filter(h => h.face && (anything || shown(h.object) && solid(h, storey))).map(h => ({y: h.point.y, of: h.object,
         // 1 is up, 0 a wall, -1 an underside, however unevenly the part is scaled
         faces: v.copy(h.face.normal).applyNormalMatrix(turn.getNormalMatrix(h.object.matrixWorld)).y}));
     };
@@ -92,28 +96,45 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
   }
   const groundAt = (x, y, storey = null) => stand(x, y, storey)?.out ?? null;
 
-  // Where a tap puts you: the spot with its floor, or null. If something closed is in the way (a wall, a
-  // chimney, the edge of a house), that's a metre beside it with your back to it: the clear spot nearest in
-  // height to the storey of the plan you tapped, looked for on the side of what you're to look at first.
-  // With no clear spot around it, on top of it.
-  function landing(spot) {
-    const {x, y, id, sheet, look} = spot, height = e => data?.floors?.[e?.level] ?? null, storey = height(data?.places?.find(p => p.id === id));
-    const at = stand(x, y, storey);
-    if (!at?.inside) return at && {...spot, floor: at.y};
-    const plan = stand(x, y, storey ?? height(data?.sheets?.find(s => s.id === sheet))).y, off = s => Math.abs(s?.floor - plan);
-    const ahead = look ? Math.atan2(look[1] - y, look[0] - x) : Math.PI / 2, beside = [];
+  // A metre beside a spot, with your back to it: the clear place nearest in height to `floor`, looked for on the
+  // side of what you're to look at first, and only within `poly` if there is one. Null when nothing is clear.
+  function beside({x, y, look}, floor, poly = null) {
+    const ahead = look ? Math.atan2(look[1] - y, look[0] - x) : Math.PI / 2, off = s => Math.abs(s?.floor - floor), found = [];
     for (const turn of ROUND) {
-      if (off(beside.at(-1)) < 0.1) break;   // level with it is near enough: every look takes two rays
-      const dx = Math.cos(ahead + turn), dy = Math.sin(ahead + turn), there = stand(x + dx, y + dy, plan);
-      if (there?.clear) beside.push({x: x + dx, y: y + dy, floor: there.y, look: [x + 2 * dx, y + 2 * dy]});
+      if (off(found.at(-1)) < 0.1) break;   // level with it is near enough: every look takes two rays
+      const dx = Math.cos(ahead + turn), dy = Math.sin(ahead + turn);
+      const there = (!poly || within(poly, x + dx, y + dy)) && stand(x + dx, y + dy, floor);
+      if (there?.clear) found.push({x: x + dx, y: y + dy, floor: there.y, look: [x + 2 * dx, y + 2 * dy]});
     }
-    return beside.sort((a, b) => off(a) - off(b))[0] ?? (at.out == null ? null : {...spot, floor: at.out});
+    return found.sort((a, b) => off(a) - off(b))[0] ?? null;
   }
 
-  // The map's go(spot): stand there. A floor that the map gives is used as it is.
+  // Where a tap puts you: the spot with its floor, or null. If something closed is in the way (a wall, a
+  // chimney, the edge of a house), that's beside it, on the storey of the plan you tapped. With no clear spot
+  // around it, on top of it.
+  function landing(spot) {
+    const {x, y, id, sheet} = spot, height = e => data?.floors?.[e?.level] ?? null, storey = height(data?.places?.find(p => p.id === id));
+    const at = stand(x, y, storey);
+    if (!at?.inside) return at && {...spot, floor: at.y};
+    const plan = stand(x, y, storey ?? height(data?.sheets?.find(s => s.id === sheet))).y;
+    return beside(spot, plan) ?? (at.out == null ? null : {...spot, floor: at.out});
+  }
+
+  // A room gives its own floor, and that is where you stand. Only where your eyes would be inside something
+  // closed (a chimney, a fridge, a wall) it's beside that: in the same room, on its floor, if there's space.
+  function indoors(spot) {
+    const {x, y, floor} = spot, eyes = floor + spot.eye;
+    if (!column(x, y, floor).some(f => f.down < eyes && f.y > eyes)) return spot;
+    const there = beside(spot, floor, spot.poly);
+    return Math.abs(there?.floor - floor) < 0.3 ? there : spot;
+  }
+
+  // The map's go(spot): stand there. `before` runs ahead of the search, since it may bring back the very floor
+  // you tapped. With nothing at all there, it doesn't run.
   function go(spot) {
-    before?.(spot);
-    const at = spot.floor != null ? spot : landing(spot);
+    const given = spot.floor != null;
+    if (before && (given || column(spot.x, spot.y, null, true).length)) before(spot);
+    const at = given ? indoors(spot) : landing(spot);
     if (!at) { say?.('No ground to stand on there'); return; }
     const {x, y, look} = at, eye = at.floor + spot.eye, to = look && Math.hypot(look[0] - x, look[1] - y) > 0.05 ? look : [x, y + 1];
     controls.walk.start({eye: scene(x, y, eye), target: scene(to[0], to[1], eye), floor: at.floor});

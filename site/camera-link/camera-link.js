@@ -6,7 +6,7 @@
 //     camera, orbit, controls,       // controls: what mountControls() returned (viewer-controls/)
 //     zUp: false,                    // the numbers' frame: false the scene's (Y up), true the model's (Z up)
 //     key: 'cam',                    // what this site's links call the camera
-//     onRest() { writeLink(); },     // the camera came to rest: write the link again
+//     onRest() { writeLink(); },     // the camera came to rest, or has been moving for a second: write the link again
 //   });
 //   link.params()                    // {cam, walk, lens, fov} for your link; null means leave that key out
 //   link.open(query)                 // on load, after the opening view: go where the link says, on foot if it was
@@ -19,6 +19,7 @@
 // Older links open too: see read().
 
 const REST = 400;   // ms: the camera has come to rest when it hasn't moved for this long
+const EVERY = 1000; // ms: while it keeps moving, it's told this often (Safari takes 100 new addresses in 30 s)
 const DEG = Math.PI / 180;
 const round = (v, d = 2) => +v.toFixed(d);
 const numbers = s => { const n = (s ?? '').split(',').map(v => v.trim() ? Number(v) : NaN); return n.every(Number.isFinite) ? n : []; };
@@ -63,6 +64,7 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
   }
 
   let told = null, seen = null, since = 0;   // the place onRest last heard of, the place last frame, and since when
+  let from = null;                           // when it left `told`, or landed from a flight
   const place = () => JSON.stringify(params());
 
   // Go where a link stands, at once, with its view angle. A link that doesn't say moves nothing, so
@@ -79,9 +81,10 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
   function tick(now = performance.now()) {
     if (told == null) return;   // still loading
     const here = place();
-    if (here !== seen) { seen = here; since = now; return; }
-    if (here === told || now - since < REST || controls.moving()) return;
-    told = here;
+    if (here !== seen) { seen = here; since = now; }
+    if (here === told || controls.moving()) { from = now; return; }   // nothing new, or a flight: only where it lands counts
+    if (now - since < REST && now - (from ??= now) < EVERY) return;   // a drag can glide on for seconds: frames end it, not time
+    told = here; from = now;
     onRest?.();
   }
   return {params, read, open, tick};

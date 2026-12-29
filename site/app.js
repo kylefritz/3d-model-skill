@@ -782,6 +782,7 @@ controls = mountControls({
     fullscreen: () => document.body.classList.toggle('full'),   // hide the panels: the picture alone
     escape: () => { document.body.classList.remove('full', 'panel-open'); if (refs?.selected()) { refs.leave(); refs.select(null); } },
     onWalk: on => { if (on) refs?.leave(); document.body.classList.toggle('walking', on); $('walk').textContent = on ? 'Finish' : 'Walk'; },
+    onChange: () => { if (views.length) syncURL(); },   // a new view angle: in the address at once, before the camera next comes to rest
   },
 });
 camLink = cameraLink({camera, orbit, controls, onRest: syncURL});

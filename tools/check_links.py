@@ -33,9 +33,11 @@ def check(ok, msg):
 POSE = """() => { const c = viewer.camera, d = new viewer.THREE.Vector3(); c.getWorldDirection(d); const w = viewer.controls.walk.probe();
   return {eye: c.position.toArray(), dir: d.toArray(), fov: c.fov, walking: w.walking, floor: w.floorY}; }"""
 READY = "window.viewer && document.body.classList.contains('ready')"
-# the address has caught up: it says where the camera is now (six numbers looking around, five and `walk` on foot)
-CAUGHT_UP = """() => { const q = new URLSearchParams(location.search), n = (q.get('cam') || '').split(',').map(Number), p = viewer.camera.position;
-  return !viewer.moving() && n.length === (viewer.controls.walk.on ? 5 : 6) && q.has('walk') === viewer.controls.walk.on && Math.hypot(n[0] - p.x, n[1] - p.y, n[2] - p.z) < 0.02; }"""
+# the address has caught up: it is the link you would copy now, view angle and all, and the camera stands where it says.
+# The place alone won't do: the address is also written on the way, so a change that came after that isn't in it yet. Nor
+# will the link alone: on the stairs it gives the height you come to rest at, and the eye is still on its way there
+CAUGHT_UP = """() => { const n = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number), p = viewer.camera.position;
+  return !viewer.moving() && location.search.slice(1) === viewer.forComments.view() && Math.hypot(n[0] - p.x, n[1] - p.y, n[2] - p.z) < 0.02; }"""
 AT = """id => { const m = viewer.contract.minimap, r = m.rooms.find(r => r.id === id).poly, svg = document.querySelector('.mm-map');
   const c = [0, 1].map(k => r.reduce((s, p) => s + p[k], 0) / r.length), p = new DOMPoint(c[0] + 0.7, -c[1] - 0.5).matrixTransform(svg.getScreenCTM()); return [p.x, p.y]; }"""
 
@@ -129,6 +131,7 @@ def desktop(browser, base, shots):
     here = page.evaluate(POSE)
     back = again(page)
     check(same(here, back), f"desktop: a reload stands in the same place, same view angle ({brief(here)}; {brief(back)})")
+    new_angle(page)
 
     # on the way too, not only at the end: a drag glides on for as many frames as it needs, which is seconds on a slow phone
     page.keyboard.press("1")
@@ -175,6 +178,19 @@ def desktop(browser, base, shots):
     slider(page)
     check(not errors, f"desktop: no page errors {errors[:2]}")
     page.close()
+
+
+def new_angle(page):
+    """A new view angle is in the address at once. It doesn't wait for the camera to come to rest, or for a flight
+    to land, so a reload right after it keeps it. First the page is left until it has written nothing for half a
+    second: writes come 400 ms apart at least, and this one shouldn't have to wait its turn."""
+    address, link = page.evaluate("""async () => { const write = history.replaceState, start = performance.now(); let last = start;
+      history.replaceState = function (...a) { last = performance.now(); return write.apply(this, a); };
+      while (performance.now() - last < 500 && performance.now() - start < 20000) await new Promise(f => setTimeout(f, 50));
+      viewer.controls.fov.step(-1);
+      history.replaceState = write;
+      return [location.search.slice(1), viewer.forComments.view()]; }""")
+    check(address == link, f"desktop: a new view angle is in the address at once (?{address}, and the link is ?{link})")
 
 
 def slider(page):

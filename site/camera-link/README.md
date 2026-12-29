@@ -48,7 +48,10 @@ A site that keeps its link after the `#` does the same with `location.hash`.
   so the address still has them whatever the opening view wrote.
 - **And once a second while it keeps moving**, so a reload is never far behind. Let go of a drag and the
   view glides on for as many frames as it needs, which is seconds on a slow phone. A flight isn't told until
-  it has landed.
+  it has landed, and then always, also where you were before: the next step may have the same view.
+- **Give the controls' `onChange` your `writeLink` too.** A new view angle is then in the link at once.
+  `onRest` alone takes 0.4 to 1 second, or as long as a flight still has to go, and a reload before that
+  loses it. The angle's slider calls it 60 times a second, so write through `linkWriter()`.
 - **`params()` says null for a key to leave out**, `walk` when you're not on foot, `lens` when it's each
   view's own. Pass the nulls on, or an old `walk` stays in the link.
 - **Keep the camera out of a link that only names a view**, so it stays short. Compare with where the view

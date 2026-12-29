@@ -198,6 +198,17 @@ test('still moving after a second: told each second on the way, and again where 
   s.fly(false); run(300); assert.equal(rested, 5, 'not as it lands either'); run(200); assert.equal(rested, 6, 'where it landed');
 });
 
+test('where a flight lands is told, also where you were before: a page that waits for it to land has something to write', () => {
+  let rested = 0;
+  const s = setup({onRest: () => rested++});
+  let t = 0;
+  const run = ms => { for (const end = t + ms; t < end; t += 16) s.link.tick(t); };
+  s.link.open(query('')); s.camera.position.x = 5; run(1000); assert.equal(rested, 1);
+  s.fly(true); run(600); s.fly(false); run(300); assert.equal(rested, 1, 'not as it lands');
+  run(200); assert.equal(rested, 2, 'the next step has the same view: the address still named the last one');
+  run(5000); assert.equal(rested, 2, 'once');
+});
+
 test('a link that says where it stands is told once: setting the opening view may have written over it', () => {
   for (const q of ['cam=1,2,3,4,5,6', 'cam=1,2,3,90,0&walk=0.4', 'walk=3,-4,0.4,90,0']) {
     let rested = 0;

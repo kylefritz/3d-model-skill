@@ -82,7 +82,10 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
     if (told == null) return;   // still loading
     const here = place();
     if (here !== seen) { seen = here; since = now; }
-    if (here === told || controls.moving()) { from = now; return; }   // nothing new, or a flight: only where it lands counts
+    // A flight: only where it lands counts, and that is always told, also where you were before. What the page
+    // wrote as it took off, or left until it landed (a view's name, a step), isn't what was told here last.
+    if (controls.moving()) { told = ''; since = from = now; return; }
+    if (here === told) { from = now; return; }   // nothing new
     if (now - since < REST && now - (from ??= now) < EVERY) return;   // a drag can glide on for seconds: frames end it, not time
     told = here; from = now;
     onRest?.();

@@ -132,7 +132,8 @@ The readout says both the angle across the diagonal and the full-frame lens it i
 these controls made comes to rest: keys or the stick let go, a walk look-drag ended, a glide or a
 flight landed. Use it for whatever should follow a move. **For the camera in the page's link, use
 `camera-link/`**: it covers OrbitControls drags too, which are the site's own and don't come through here,
-and it reads the link back, on foot included.
+and it reads the link back, on foot included. Give `onChange` the same `writeLink` as its `onRest`, and a new
+view angle is in the link at once.
 
 **Has the person left this view?** Listen for OrbitControls' own `start` and `end`. Moving with the keys and
 Ctrl/⌘ + − send both around the move, as a drag, a pinch and the wheel do. Going to a view doesn't, and nothing

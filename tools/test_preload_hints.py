@@ -82,15 +82,15 @@ class Hints(unittest.TestCase):
         self.assertNotIn("parts/tap.js", self.hinted())
 
     def test_written_after_the_import_map_and_once(self):
-        self.assertEqual(self.run_tool("--fetch", "model/house.glb").returncode, 0)
+        self.assertEqual(self.run_tool().returncode, 0)
         html = self.page.read_text()
         self.assertLess(html.index('type="importmap"'), html.index("preload:start"))
         self.assertLess(html.index("preload:end"), html.index("</head>"))
-        self.assertIn('<link rel="preload" href="model/house.glb" as="fetch" crossorigin>', html)
-        self.assertEqual(self.run_tool("--fetch", "model/house.glb").returncode, 0)
+        self.assertNotIn('as="fetch"', html)
+        self.assertEqual(self.run_tool().returncode, 0)
         self.assertEqual(self.page.read_text(), html)
         self.assertEqual(html.count("preload:start"), 1)
-        self.assertEqual(html.replace(P.block(self.page, PAGE, ["model/house.glb"]), ""), PAGE)
+        self.assertEqual(html.replace(P.block(self.page, PAGE), ""), PAGE)
 
     def test_check_fails_when_an_import_is_added(self):
         self.run_tool()
@@ -103,19 +103,30 @@ class Hints(unittest.TestCase):
         self.assertIn("out of date", r.stderr)
         self.assertEqual(self.page.read_text(), before)
 
-    def test_a_fetch_file_must_exist(self):
-        r = self.run_tool("--fetch", "model/gone.glb")
+    def test_no_way_to_preload_the_model(self):
+        # Safari downloads a file preloaded for fetch() a second time, so the option is gone
+        r = self.run_tool("--fetch", "model/house.glb")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("gone.glb", r.stderr)
+        self.assertNotIn("preload:start", self.page.read_text())
 
-    def test_check_needs_no_built_files(self):
-        # so it can run before the build, which would rewrite the list and hide that the committed one was old
-        (self.dir / "stats.json").write_text("{}")
-        self.assertEqual(self.run_tool("--fetch", "stats.json").returncode, 0)
-        (self.dir / "stats.json").unlink()
-        self.assertEqual(self.run_tool("--check", "--fetch", "stats.json").returncode, 0)
-        r = self.run_tool("--check", "--fetch", "stats.json", "--fetch", "model/gone.glb")
-        self.assertIn("out of date", r.stderr)
+    def test_a_model_preloaded_by_hand_is_refused(self):
+        for line in ('<link rel="preload" href="model/house.glb" as="fetch" crossorigin>', "<link as=fetch href=data/site.json rel=preload>"):
+            self.page.write_text(PAGE.replace("</head>", line + "\n</head>"))
+            for args in ((), ("--check",)):
+                r = self.run_tool(*args)
+                self.assertNotEqual(r.returncode, 0, line)
+                self.assertIn("twice", r.stderr)
+        # other preloads are not its business
+        self.page.write_text(PAGE.replace("</head>", '<link rel="preload" href="a.woff2" as="font" crossorigin>\n</head>'))
+        self.assertEqual(self.run_tool().returncode, 0)
+
+    def test_one_it_wrote_before_is_taken_out(self):
+        self.run_tool()
+        old = self.page.read_text().replace("<!-- preload:end -->", '<link rel="preload" href="model/house.glb" as="fetch" crossorigin>\n<!-- preload:end -->')
+        self.page.write_text(old)
+        self.assertNotEqual(self.run_tool("--check").returncode, 0)
+        self.assertEqual(self.run_tool().returncode, 0)
+        self.assertNotIn('as="fetch"', self.page.read_text())
 
     def test_a_module_preloaded_before_the_import_map_is_refused(self):
         self.page.write_text(PAGE.replace('<link rel="stylesheet"', '<link rel="modulepreload" href="app.js">\n<link rel="stylesheet"'))
@@ -132,12 +143,10 @@ class Hints(unittest.TestCase):
         self.assertLess(html.index("preload:end"), html.index("</head>"))
 
     def test_the_example_s_own_page_is_current(self):
-        r = subprocess.run([sys.executable, "-B", str(TOOL), str(ROOT / "site/index.html"), "--check", *EXAMPLE], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-B", str(TOOL), str(ROOT / "site/index.html"), "--check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
-# what the Makefile passes for the example's page: the three files app.js asks for on every visit
-EXAMPLE = ["--fetch", "controls.json", "--fetch", "stats.json", "--fetch", "model/house.glb"]
 
 if __name__ == "__main__":
     unittest.main()

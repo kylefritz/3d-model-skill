@@ -1,7 +1,8 @@
 /* minimap.css: the plan inset from minimap.js. Theme it with the custom properties; everything
    is under .mm. A page places it by overriding --mm-top / --mm-left / --mm-right (and may hide
    it in its own full-screen mode). --mm-max-h caps the plan's height: a long narrow lot would
-   otherwise run down the screen into the walk pad. */
+   otherwise run down the screen into the walk pad. Give it a floor, as below: in a short window
+   "the height less so much" goes under zero, and the plan is gone. */
 .mm {
   --mm-surface: rgba(250, 249, 246, .95); --mm-ink: #1f2a2e; --mm-muted: #5d6b70; --mm-line: #c9cdc6;
   --mm-accent: #2f5d62; --mm-you: #c4561a;
@@ -9,7 +10,7 @@
   --mm-terrace: #d9d3c7; --mm-water: #8fcfdc; --mm-court: #b7c3a0; --mm-building: #8b8f8c;
   --mm-lawn: #c5d3ad; --mm-paving: #cfccc5;
   --mm-w: 264px; --mm-top: 118px; --mm-left: 12px; --mm-right: auto;
-  --mm-max-h: min(62dvh, calc(100dvh - var(--mm-top) - 400px));   /* stops above a walk pad in the bottom corner */
+  --mm-max-h: max(120px, min(62dvh, calc(100dvh - var(--mm-top) - 400px)));   /* stops above a walk pad in the bottom corner */
   position: fixed; top: calc(var(--mm-top) + env(safe-area-inset-top)); left: var(--mm-left); right: var(--mm-right); z-index: 3;
   font: 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--mm-ink);
   -webkit-user-select: none; user-select: none;
@@ -49,7 +50,7 @@
 /* A phone: the top-right corner, clear of the joystick and the bottom sheet; a thumb-sized pill
    when closed, and a tap on ⤢ makes it nearly full width for small rooms. */
 @media (max-width: 720px) {
-  .mm { --mm-w: 190px; --mm-top: 10px; --mm-left: auto; --mm-right: 10px; --mm-max-h: calc(100dvh - 340px); }   /* clear of the joystick and its up/down buttons */
+  .mm { --mm-w: 190px; --mm-top: 10px; --mm-left: auto; --mm-right: 10px; --mm-max-h: max(120px, calc(100dvh - 340px)); }   /* clear of the joystick and its up/down buttons */
   .mm[data-state="big"] { --mm-max-h: calc(100dvh - 170px); }
   .mm-tabs button { min-height: 34px; padding: 0 4px; }
   /* three tabs fill the row; bigger and close get a strip under the map, beside the hint,
@@ -58,4 +59,17 @@
   .mm-size, .mm-close { position: absolute; bottom: 4px; width: 32px; height: 32px; border-radius: 50%; }
   .mm-close { right: 6px; } .mm-size { right: 42px; }
   .mm-hint { position: absolute; left: 6px; right: 80px; bottom: 11px; margin: 0; }
+}
+
+/* A phone on its side: no room above the joystick, so the map opens beside it, up to "Stop walking" in the
+   middle and down to the page's bottom row. Bigger, it covers them until you pick a spot.
+   (An upright phone sharing its screen with another app is as short, and too narrow for this.) */
+@media (max-height: 500px) and (min-width: 501px) and (pointer: coarse) {
+  .mm { --mm-top: 12px; --mm-left: calc(max(16px, env(safe-area-inset-left)) + 140px); --mm-right: auto;
+    --mm-w: min(264px, calc(50vw - 25px - var(--mm-left))); --mm-max-h: calc(100dvh - 131px - max(12px, env(safe-area-inset-bottom))); }
+  .mm[data-state="big"] { --mm-left: max(12px, env(safe-area-inset-left)); --mm-max-h: calc(100dvh - 75px - max(12px, env(safe-area-inset-bottom))); }
+}
+@media (max-height: 500px) and (min-width: 501px) and (max-width: 720px) and (pointer: coarse) {   /* with its buttons under the plan, and the bottom row on a folded sheet */
+  .mm { --mm-max-h: calc(100dvh - 203px - max(12px, env(safe-area-inset-bottom))); }
+  .mm[data-state="big"] { --mm-max-h: calc(100dvh - 95px - max(12px, env(safe-area-inset-bottom))); }
 }

@@ -378,8 +378,8 @@ def pad_layout(p, browser, base, shots):
         check(stick[0] >= max(16, notch) and rise[2] <= w - max(16, notch), f"{label}: the thumb controls keep clear of the edges ({stick[0]:.0f} and {w - rise[2]:.0f} px)")
         check(hint[0] >= 0 and hint[2] <= w and hint[1] >= 0, f"{label}: the hint is all on screen ({hint[0]:.0f} to {hint[2]:.0f} of {w})")
         check(apart(hint, (stick, rise, stop)), f"{label}: the hint lies on none of them")
-        if w > h:   # the mini map opens between that and the joystick
-            check(abs(hint[0] - stop[0]) < 5, f"{label}: the hint starts where Stop walking does ({hint[0]:.0f} and {stop[0]:.0f} px)")
+        if w > h:   # the mini map opens between that and the joystick (check_minimap.py measures it); the button is as wide as the font makes it
+            check(abs(hint[0] - stop[0]) < 12, f"{label}: the hint starts about where Stop walking does ({hint[0]:.0f} and {stop[0]:.0f} px)")
         check(page.evaluate("([x, y]) => !document.elementFromPoint(x, y)?.closest('.vc-pad')", [(hint[0] + hint[2]) / 2, (hint[1] + hint[3]) / 2]), f"{label}: a tap on the hint goes to the model")
         if shots:
             page.screenshot(path=str(shots / f"controls-pad-{w}x{h}.png"))

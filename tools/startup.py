@@ -14,7 +14,8 @@ WebGL before the page runs, so any three.js page works and nothing has to be exp
 
 - programs    shader programs linked by the time the page went quiet. The same on every machine.
 - late        of those, linked more than a second after the first picture: a stutter later on
-- frozen      the longest single block of the main thread, and all of them over 50 ms added up
+- frozen      the longest single block of the main thread up to a second after the last shader, and all
+              of them over 50 ms added up
 - loaded      bytes over the network, and the largest files
 
 Programs and bytes are facts about the page and can be held to a limit. The times are this machine's,
@@ -26,6 +27,7 @@ import json
 import statistics
 import sys
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 WATCH = """(() => {
@@ -60,16 +62,24 @@ def load(browser, url, phone, quiet, limit):
     net.on("Network.loadingFinished", lambda e: sizes.__setitem__(e["requestId"], e["encodedDataLength"]))
     page.add_init_script(WATCH)
     page.goto(url, wait_until="load")
-    # quiet: nothing downloading and no new shader for a while
-    page.wait_for_function("""q => { const s = window.__startup, r = performance.getEntriesByType('resource');
-        const t = Math.max(s.last, s.first ?? Infinity, ...r.map(e => e.responseEnd), ...s.blocks.map(b => b[0] + b[1]));
-        return performance.now() - t > q; }""", arg=quiet * 1000, timeout=limit * 1000)
+    # Quiet: a picture, then nothing downloaded and no new shader for a while. Not "no long frame": a
+    # viewer that draws every frame on a slow chip is never done with those.
+    settled = True
+    try:
+        page.wait_for_function("""q => { const s = window.__startup, r = performance.getEntriesByType('resource');
+            return s.first != null && performance.now() - Math.max(s.last, s.first, ...r.map(e => e.responseEnd)) > q; }""", arg=quiet * 1000, timeout=limit * 1000)
+    except PlaywrightTimeout:
+        settled = False
     s = page.evaluate("window.__startup")
     ctx.close()
+    if s["first"] is None:
+        raise SystemExit(f"{url}: drew nothing in {limit} s. Is it a WebGL page, and did its files load?")
+    end = (s["last"] or s["first"]) + 1000     # freezes while starting, not every slow frame after it
+    s["blocks"] = [b for b in s["blocks"] if b[0] < end]
     big = sorted(((n, names.get(i, "?").split("?")[0].rsplit("/", 1)[-1] or "page") for i, n in sizes.items()), reverse=True)[:3]
     return {"programs": len(s["programs"]), "late": sum(t > s["first"] + 1000 for t in s["programs"]), "first_ms": s["first"],
             "longest_ms": max((d for _, d in s["blocks"]), default=0), "frozen_ms": sum(d for _, d in s["blocks"]),
-            "bytes": sum(sizes.values()), "largest": big, "gpu": s["gpu"]}
+            "bytes": sum(sizes.values()), "largest": big, "gpu": s["gpu"], "settled": settled}
 
 
 def measure(urls, runs=3, phone=False, quiet=2.0, limit=60):
@@ -83,7 +93,7 @@ def measure(urls, runs=3, phone=False, quiet=2.0, limit=60):
                 got.append(load(browser, url, phone, quiet, limit))
                 browser.close()
             mid = {k: statistics.median(g[k] for g in got) for k in ("programs", "late", "first_ms", "longest_ms", "frozen_ms", "bytes")}
-            out[url] = {**mid, "largest": got[0]["largest"], "gpu": got[0]["gpu"]}
+            out[url] = {**mid, "largest": got[0]["largest"], "gpu": got[0]["gpu"], "settled": all(g["settled"] for g in got)}
     return out
 
 
@@ -100,7 +110,8 @@ def main():
     for url, m in got.items():
         print(f"{url}\n  {m['programs']:.0f} shader programs ({m['late']:.0f} late), first picture {m['first_ms'] / 1000:.1f} s, "
               f"longest freeze {m['longest_ms'] / 1000:.2f} s, {m['frozen_ms'] / 1000:.2f} s in all, {m['bytes'] / 1e6:.1f} MB "
-              f"({', '.join(f'{n} {b / 1e6:.1f}' for b, n in m['largest'])})")
+              f"({', '.join(f'{n} {b / 1e6:.1f}' for b, n in m['largest'])})"
+              + ("" if m["settled"] else "\n  still downloading or compiling when the time ran out: these are at least"))
         if a.max_programs and m["programs"] > a.max_programs:
             over.append(f"{url}: {m['programs']:.0f} shader programs, limit {a.max_programs}")
         if a.max_mb and m["bytes"] > a.max_mb * 1e6:

@@ -169,7 +169,7 @@ Don't trust a render, and don't trust yourself reading one. Every link has a che
 | Room to walk | `make walkways`, in `make check` ([walkways.md](walkways.md)) | Furniture narrows the way between two rooms to under 32" |
 | Traced plan to its picture | `tools/trace_plan.py` ([capture.md](capture.md#only-a-picture-of-a-plan)) | A wall in the table has no ink under it, or a drawn wall is in no row |
 | Phone budget | `make check` | First load over 6 MB |
-| Startup | `make startup` ([publish.md](publish.md#startup-shaders-not-megabytes)) | Over 40 shader programs |
+| Startup | `make startup` ([publish.md](publish.md#startup-shaders-not-megabytes)) | Over 12 shader programs, twice what the example needs |
 | Scan to model | `make demo-scan` / `tools/register_scan.py` | Residuals over what you said the scan is good for |
 | Model to eye | `make look`, twice | The subject is cut off, a frame is black, or the [look record](look.md) leaves a defect open. The rest is reading the sheets |
 

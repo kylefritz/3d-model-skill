@@ -203,6 +203,7 @@ $ uv run tools/startup.py http://localhost:8000/ https://another.example/ --phon
 It opens each page three times in a fresh browser and counts from outside, so any three.js page works:
 programs, how many came late (a stutter after the page looks ready), the longest freeze, bytes. **Hold
 programs and bytes to a limit. Compare times only with each other**, on one machine, before and after.
+The example compiles 6 programs, and CI holds it to 12: set yours a little over what the page needs today.
 
 When the count is high:
 

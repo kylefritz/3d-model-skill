@@ -11,7 +11,7 @@ walkways: build   ## can you walk through it: the widest way between rooms, furn
 	uv run model/walk.py
 
 startup:          ## with `make serve` running: shader programs, freezes and bytes before the first picture (docs/publish.md)
-	uv run tools/startup.py http://localhost:8000/ --max-programs 40
+	uv run tools/startup.py http://localhost:8000/ --max-programs 12
 
 clay:             ## with `make serve` running: the review set in flat gray, for shape alone (docs/look.md)
 	uv run tools/look.py http://localhost:8000/ --clay

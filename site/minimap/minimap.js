@@ -12,7 +12,7 @@
 //     say(text) {},                // optional: a short message for the page's own toast
 //     parent: document.body, storageKey: 'minimap',
 //     open: true | false,          // on a first visit; left out, it is open except on a phone
-//     shrinkOnGo: true,            // on a phone the big map folds back to small after a pick
+//     shrinkOnGo: true,            // on a phone or in a low window the big map folds back to small after a pick
 //   });
 //   map.tick();                    // every frame (or whenever the camera moved): moves the marker
 //   map.setVariant('2020');        // the model changed state
@@ -27,13 +27,15 @@
 //
 // It returns {el, tick, setVariant, setSheet, sheet, open, close, isOpen, resize, destroy}.
 // Everything it draws comes from `data`; nothing here knows about any one house. Styles are in
-// minimap.css, themed with --mm-* custom properties.
+// minimap.css, themed with --mm-* custom properties. It watches its own size, so a panel that
+// narrows it needs no call.
 
 const NS = 'http://www.w3.org/2000/svg';
 const EDGE = 0.4;        // stand at least this far inside a room's walls (map units)
 const SNAP = 1.5;        // a tap this close to a room (on a wall, in a gap) counts as that room
 const BESIDE = 1.2;      // where you stand next to something you can't stand in (water)
 const PHONE = '(max-width: 720px), (max-height: 500px) and (pointer: coarse)';   // held either way: the same lines as in minimap.css
+const SMALL = '(max-width: 720px), (max-height: 500px)';   // the bigger map covers most of the view, touch screen or not
 
 const svgEl = (tag, attrs = {}, text) => {
   const e = document.createElementNS(NS, tag);
@@ -272,8 +274,8 @@ export function mountMinimap(o) {
     if (got.sheet && got.x == null) { setSheet(got.sheet); return; }
     if (got.miss) { const s = `Nothing on the ${(sheet.title || sheet.name).toLowerCase()} there`; hint.textContent = s; o.say?.(s); return; }
     hint.textContent = got.name || idle;
-    // on a phone the big map covers the view: fold it back so you see where you landed
-    if (state === 'big' && o.shrinkOnGo !== false && matchMedia(PHONE).matches) setState('open');
+    // where the big map covers the view, fold it back so you see where you landed
+    if (state === 'big' && o.shrinkOnGo !== false && matchMedia(SMALL).matches) setState('open');
     o.go?.(got);
   });
   // a mouse says what it's over before the click
@@ -299,7 +301,10 @@ export function mountMinimap(o) {
   el.querySelector('.mm-close').onclick = () => setState('closed');
   el.querySelector('.mm-size').onclick = () => setState(state === 'big' ? 'open' : 'big');
   const onResize = () => { if (state !== 'closed') draw(); };
-  addEventListener('resize', onResize);
+  // the window, a panel beside the map, a card under it. Drawing can't set it off again: the plan's box comes from
+  // the card's width, the sheet's shape and --mm-max-h, never from what is drawn in it
+  const watch = new ResizeObserver(onResize);
+  watch.observe(svg);
 
   hint.textContent = idle;
   setState(state);
@@ -309,6 +314,6 @@ export function mountMinimap(o) {
     setSheet, sheet: () => sheet.id,
     open: () => setState('open'), close: () => setState('closed'), isOpen: () => state !== 'closed',
     resize: onResize,
-    destroy() { removeEventListener('resize', onResize); el.remove(); },
+    destroy() { watch.disconnect(); el.remove(); },
   };
 }

@@ -131,7 +131,10 @@ resize, destroy}`. `window.viewer.map` exposes it for tests.
 
 ## Layout
 
-- Desktop: top left under the compass, 264 px wide. The arrows button makes it bigger.
+- Desktop: top left under the compass, 264 px wide. The arrows button makes it bigger: 440 px, or
+  what the window holds (`--mm-big-w`). **If your page has a panel beside the map, take it off that
+  width**, `min(440px, 100vw - 356px)` here, or the map and the panel cover each other's buttons. In
+  a window at most 500 px tall the bigger map folds back after a pick, as on a phone.
 - Phone (720 px and narrower): a "Map" pill top right. Open, it is 190 px wide; bigger, it
   fills the width and folds back to small after a pick so you see where you landed
   (`shrinkOnGo: false` turns that off).
@@ -139,15 +142,20 @@ resize, destroy}`. `window.viewer.map` exposes it for tests.
   at the top beside the page's title, between the joystick and "Stop walking", down to the page's
   bottom row. A title wider than 140 px, or a row of buttons along the top, needs its own
   `--mm-left` or `--mm-top`.
+- On a phone held either way the map's own two buttons are in a strip under the plan, so the floors
+  have the row above it to themselves. If you make those buttons larger, make room for them in the
+  strip in the same windows, `(max-width: 720px), (max-height: 500px) and (pointer: coarse)`, and
+  keep your page's own buttons off its right end, or nobody can close the map.
 - `--mm-max-h` caps the plan's height. A long narrow lot would otherwise run down the
   screen into the walk pad; the defaults stop above the pad on a desktop and above the
   joystick and its up/down buttons on a phone. Text and the marker size themselves from
-  the plan as drawn, so a capped plan keeps readable names.
+  the plan as drawn, so a capped plan keeps readable names. The map watches its own size: when
+  your page opens something that makes it smaller, it draws itself again.
 - **Setting `--mm-max-h` yourself? Give it a floor**, `max(120px, …)`, and look at it on a phone on
   its side. In a desktop window under 600 px tall that floor puts the map over the top of the walk
   pad: the keys still work, and closing the map brings the buttons back.
-- Place it with `--mm-top`, `--mm-left`, `--mm-right`, `--mm-w`; colour it with the other
-  `--mm-*` properties at the top of `minimap.css`. Hide it in the page's own full-screen
+- Place it with `--mm-top`, `--mm-left`, `--mm-right`, `--mm-w`, `--mm-big-w`; colour it with the
+  other `--mm-*` properties at the top of `minimap.css`. Hide it in the page's own full-screen
   and comment modes (`body.full .mm, body.noting .mm { display: none; }` here).
 - A name shows only where it fits in its room; every shape still says its name on hover
   and takes the tap. Give long names a short `label`.
@@ -159,7 +167,9 @@ browser, a desktop and an iPhone 13: it taps rooms on both floors, the porch, th
 the rear-door point, and checks each tap ends in Walk, standing in that place on its floor,
 with the marker there too, and that a tap on a neighbor's house doesn't end inside it. It also
 checks the map never covers the walk pad, the joystick or the up/down buttons, on phones held
-sideways too (one with a notch), and that a short window still has a plan in it. CI runs it.
+sideways too (one with a notch), that a short window still has a plan in it, that the bigger map
+stops at the design panel, and that names keep their size when the page makes the map smaller. CI
+runs it.
 
 Things that went wrong while building it, worth checking on a new site:
 
@@ -170,6 +180,10 @@ Things that went wrong while building it, worth checking on a new site:
   complains, so try a short window.
 - **Names shrank to nothing when the height was capped.** The text size came from the
   box's width; it has to come from the scale the plan is really drawn at.
+- **Names shrank when a card opened.** The map drew itself again only when the window changed size,
+  and a photo's card or a side panel makes it smaller without that.
+- **The third floor's tab was cut off on a phone on its side.** Its name was longer than the
+  example's. Try the map with your own.
 - **The rear landing put people in the ground.** "The lowest surface that faces up" is the
   dirt under the concrete. Require headroom.
 - **People stood inside the neighbor's house.** Its block is hollow, and seen from above its underside

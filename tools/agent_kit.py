@@ -28,6 +28,7 @@ handoff.json (paths are relative to its folder unless they start with "/", which
       "site": "site",                          the folder that is uploaded
       "page": "site/index.html",               the viewer page that must link to the handoff
       "agents": "handoff/AGENTS.md",           the hand-written instructions (see PLACEHOLDERS)
+      "words": {"keeper": "the owner"},        what the shared parts call things on this site
       "allow": ["name@example.com"],           strings the privacy scan may find (public sites)
       "files": [
         {"src": "model/existing.yaml",         the file
@@ -40,9 +41,11 @@ handoff.json (paths are relative to its folder unless they start with "/", which
     }
 
 PLACEHOLDERS in the instructions file: {{files}} (the table of files), {{kit}} (the zip's path),
-{{version}} (commit and date the kit was built from), {{url}}.
+{{version}} (commit and date the kit was built from), {{url}}; {{signin}}, {{comments}} and the other
+sections every guide has in common, from handoff-parts/ beside this script (its README lists them);
+and any of your own "words". One that nothing fills in stops the build.
 
-Standard library only, so it runs anywhere: copy it into any model repo.
+Standard library only, so it runs anywhere: copy it, and handoff-parts/, into any model repo.
 """
 
 from __future__ import annotations
@@ -82,6 +85,8 @@ PUBLIC_ONLY = [
     (re.compile(r"(?<![\d.])\(?\d{3}\)?[ -]\d{3}-\d{4}(?![\d.])"), "a phone number"),
 ]
 ZIP_DATE = (2020, 1, 1, 0, 0, 0)  # fixed, so the same files always give the same zip
+PARTS = Path(__file__).resolve().parent / "handoff-parts"
+PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 
 class Handoff:
@@ -117,6 +122,15 @@ class Handoff:
         except (OSError, subprocess.CalledProcessError):
             return "an unversioned build"
 
+    def guide(self) -> str:
+        """The hand-written instructions with the shared parts in place."""
+
+        def part(m: re.Match) -> str:
+            file = PARTS / f"{m[1]}.md"
+            return file.read_text().strip() if file.is_file() else m[0]
+
+        return PLACEHOLDER.sub(part, self.path(self.cfg["agents"]).read_text())
+
     def render_agents(self, files: list[dict]) -> str:
         rows = ["| File | Size | What it is |", "| --- | ---: | --- |"]
         for f in files:
@@ -124,8 +138,9 @@ class Handoff:
                 f"[`{f['as']}`]({f['as']})" if f.get("serve", True) else f"`{f['as']}` (kit only)"
             )
             rows.append(f"| {where} | {_size(f['path'].stat().st_size)} | {f['what']} |")
-        text = self.path(self.cfg["agents"]).read_text()
+        text = self.guide()
         for key, value in {
+            **self.cfg.get("words", {}),
             "files": "\n".join(rows),
             "kit": self.kit_rel,
             "version": self.version(),
@@ -205,7 +220,7 @@ class Handoff:
         src = self.path(self.cfg["agents"])
         if not src.is_file():
             return [f"handoff: the instructions file {self.cfg['agents']} is missing"]
-        text = src.read_text()
+        text, agents = self.guide(), self.render_agents(files)
         headings = " ".join(re.findall(r"^#+ (.+)$", text, flags=re.M)).lower()
         for word, what in SECTIONS.items():
             if word not in headings:
@@ -213,6 +228,10 @@ class Handoff:
         for token in ("{{files}}", "{{kit}}"):
             if token not in text:
                 out.append(f"handoff: {self.cfg['agents']} does not use {token}")
+        for name in sorted(set(PLACEHOLDER.findall(agents))):
+            out.append(
+                f"handoff: nothing fills in {{{{{name}}}}}: no {PARTS.name}/{name}.md, and not in {self.manifest.name} \"words\""
+            )
         page = self.path(self.cfg["page"])
         html = page.read_text() if page.is_file() else ""
         for href in ("agents.md", self.kit_rel):
@@ -226,18 +245,19 @@ class Handoff:
                 out.append(f"handoff: kit file may not be called {name}")
         allow = self.cfg.get("allow", [])
         scans = NEVER + (PUBLIC_ONLY if self.cfg.get("public") else [])
-        for f in [{"as": self.cfg["agents"], "path": src}, *files]:
+        texts = [(self.cfg["agents"], agents)]
+        for f in files:
             ext = f["path"].suffix.lower()
             if ext in PICTURES and not f.get("image_ok"):
                 out.append(
                     f"handoff: {f['as']} is a picture; say why it is safe to hand out (image_ok)"
                 )
-            if ext not in TEXT:
-                continue
-            body = f["path"].read_text(errors="replace")
+            if ext in TEXT:
+                texts.append((f["as"], f["path"].read_text(errors="replace")))
+        for name, body in texts:
             for pattern, what in scans:
                 for hit in {m.group(0) for m in pattern.finditer(body)} - set(allow):
-                    out.append(f"handoff: {f['as']} contains {what} ({hit[:40]})")
+                    out.append(f"handoff: {name} contains {what} ({hit[:40]})")
         return out
 
     def check(self) -> list[str]:

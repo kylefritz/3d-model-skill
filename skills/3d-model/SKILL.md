@@ -327,14 +327,17 @@ a wall, price a change) without this repo. `docs/handoff.md` has the details.
   machine-readable JSON of rooms, openings and fixtures (with kind and source), the plans. Each
   file is also served on its own; `kit/manifest.json` has sizes and SHA-256.
 - **In the viewer**: "Build on this model", the two links, and one line for people.
+- **Don't write what every guide says again.** Getting the data, comments, conventions, layering and
+  proposing changes come from `tools/handoff-parts/` (`{{comments}}` in the guide); the frame, the
+  files, the ids and what is measured are yours to write.
 - `handoff.json` lists the files; `make kit` builds (`tools/agent_kit.py`, standard library
   only); `make check` and CI run `--check`, which fails on a missing section, a missing link, a
   stale or missing file, a credential, or (public sites) an email address or phone number.
 - **Write the frame section from the code, not from memory**: read the transform out of the
   generator and test one known corner through it. A wrong rotation in agents.md sends every agent
   that trusts it to the wrong place.
-- **Access stays as it is.** The kit is as private as the site. Behind a login an agent without
-  the person's browser cannot fetch it: the person downloads the kit and hands it over. Never add
+- **Access stays as it is.** The kit is as private as the site. Behind a login, a person's own agent
+  signs in as that person (`{{signin}}` tells it how) or is handed the kit. Never add
   a token or publish a private kit to get round that; tell the owner what it would take.
 - Nothing goes in the kit that the site does not already show: no photos of people, no private
   documents, no credentials.

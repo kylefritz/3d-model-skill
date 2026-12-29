@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from agent_kit import Handoff  # noqa: E402
+from agent_kit import PARTS, Handoff  # noqa: E402
 
 AGENTS = """# Toy house
 
@@ -35,6 +35,36 @@ Data first.
 ## Proposing changes
 Ask.
 """
+
+
+# the same guide with its common sections taken from tools/handoff-parts/
+SHARED = """# Toy house
+
+## Getting the data
+{{signin}}
+## Frame and units
+Feet.
+## Files
+{{files}}
+## Measured and estimated
+All estimated.
+## Comments
+{{comments}}
+## Conventions
+{{conventions}}
+- **The pond is green.** Leave it.
+## Building on it
+{{building}}
+## Proposing changes
+{{proposing}}
+"""
+WORDS = {
+    "signin_steps": "https://help.example/agents",
+    "kit_place": "the viewer's panel",
+    "keeper": "the owner",
+    "comment_page": "toy-page",
+    "pin_frame": "feet, as in `data/rooms.yaml`",
+}
 
 
 def toy(tmp: Path, **over) -> Path:
@@ -135,6 +165,79 @@ class AgentKitTests(unittest.TestCase):
         cfg["files"].append({"src": "plan.png", "as": "plan.png", "what": "plan"})
         manifest.write_text(json.dumps(cfg))
         self.assertTrue(any("image_ok" in p for p in Handoff(manifest, repo=self.tmp).build()))
+
+
+class SharedPartsTests(unittest.TestCase):
+    """The sections every guide has in common, one file each in tools/handoff-parts/."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.made = 0
+
+    def shared(self, **over) -> Handoff:
+        self.made += 1
+        tmp = self.tmp / str(self.made)
+        return Handoff(toy(tmp, **{"agents": SHARED, "words": WORDS, **over}), repo=tmp)
+
+    def built(self, **over) -> str:
+        h = self.shared(**over)
+        self.assertEqual(h.build(), [])
+        self.assertEqual(h.check(), [])
+        return " ".join((h.site / "agents.md").read_text().split())
+
+    def test_the_parts_and_the_sites_own_words_are_filled_in(self):
+        agents = self.built()
+        self.assertNotIn("{{", agents)
+        for word in WORDS.values():
+            self.assertIn(word, agents)
+        self.assertIn("/api/comments?page=toy-page", agents)
+        self.assertIn("[kit/toy-agent-kit.zip](kit/toy-agent-kit.zip)", agents)
+        self.assertIn("- **The pond is green.** Leave it.", agents)  # a guide adds its own under a part
+
+    def test_an_agent_signs_in_as_its_person_and_asks_for_no_secret(self):
+        agents = self.built()
+        for said in (
+            "`cloudflared access login https://toy.example` opens the normal sign-in in their browser",
+            "`cloudflared access curl https://toy.example/agents.md`",
+            "If you speak OAuth, the `401` says where to sign in. Steps: https://help.example/agents.",
+            "Only people already on the site's list get in",
+            "Never ask for their password, an emailed code, a token or a key, and don't try to get round the login",
+        ):
+            self.assertIn(said, agents)
+        self.assertNotIn("service token", agents)
+
+    def test_a_site_with_no_login_says_so_by_its_own_part(self):
+        # not chosen by "public": a site behind a sign-in may set that to have its kit scanned harder
+        self.assertIn("cloudflared access login", self.built(public=True))
+        agents = self.built(agents=SHARED.replace("{{signin}}", "{{no_login}}"))
+        self.assertIn("No login", agents)
+        self.assertNotIn("cloudflared", agents)
+        self.assertIn("kit/toy-agent-kit.zip", agents)
+
+    def test_a_missing_word_or_an_unknown_part_stops_the_build(self):
+        for word in WORDS:
+            few = {k: v for k, v in WORDS.items() if k != word}
+            self.assertTrue(any("{{" + word + "}}" in p for p in self.shared(words=few).build()), word)
+        problems = self.shared(agents=SHARED.replace("{{comments}}", "{{coments}}")).build()
+        self.assertTrue(any("{{coments}}" in p for p in problems), problems)
+
+    def test_the_kit_and_the_files_must_still_be_used(self):
+        problems = self.shared(agents=SHARED.replace("{{signin}}", "Ask.")).build()
+        self.assertTrue(any("{{kit}}" in p for p in problems), problems)
+        problems = self.shared(agents=SHARED.replace("{{files}}", "Some.")).build()
+        self.assertTrue(any("{{files}}" in p for p in problems), problems)
+
+    def test_what_a_word_says_is_scanned_like_the_rest(self):
+        leak = {**WORDS, "keeper": "the owner (someone@example.org)"}
+        self.assertTrue(any("email" in p for p in self.shared(public=True, words=leak).build()))
+
+    def test_a_part_has_no_heading_and_no_address_of_its_own(self):
+        # headings stay in the guide, so a missing section can't hide in a part; an address is a site's own
+        parts = [p for p in PARTS.glob("*.md") if p.name != "README.md"]
+        self.assertGreater(len(parts), 4)
+        for p in parts:
+            self.assertNotRegex(p.read_text(), r"(?m)^#", p.name)
+            self.assertNotRegex(p.read_text(), r"https?://", p.name)
 
 
 class ExampleHandoffTests(unittest.TestCase):

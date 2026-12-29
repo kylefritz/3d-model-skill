@@ -6,8 +6,9 @@
 
     uv run tools/check_controls.py http://localhost:8000/ [--shots DIR]
 
-Desktop: a first visit opens on a view, not on foot, and Walk starts at the entrance; W/A/D/Q/E move; Esc stops right
-there; the same keys work looking around; [ and ] change the view angle and the link; ?
+Desktop: a plain link opens on a view, not on foot, and Walk from that view starts at the entrance,
+after a reload too; W/A/D/Q/E move; Esc stops right there; the same keys work looking around;
+[ and ] change the view angle and the link; ?
 opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page;
 onChange fires once when a walk comes to rest.
 Phone: an inside view widens the lens instead of backing out, and the joystick walks. At
@@ -38,16 +39,23 @@ def dist(a, b):
 
 POS = "viewer.camera.position.toArray()"
 DIR = "viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).toArray()"
+READY = "window.viewer && document.body.classList.contains('ready')"
+AT_ENTRANCE = """() => { const e = viewer.contract.entrance.eye, p = viewer.camera.position; return viewer.controls.walk.on && Math.hypot(p.x - e[0], p.z - e[2]) < 0.5; }"""
+
+
+def soon(page, js, timeout=20000):
+    """Wait for something the page does in its own time; returns whether it did."""
+    try:
+        page.wait_for_function(js, timeout=timeout)
+        return True
+    except Exception:
+        return False
 
 
 def hold(page, key, until, timeout=20000):
     """Hold a key until a JS condition holds (or time runs out); returns whether it did."""
     page.keyboard.down(key)
-    try:
-        page.wait_for_function(until, timeout=timeout)
-        ok = True
-    except Exception:
-        ok = False
+    ok = soon(page, until, timeout)
     page.keyboard.up(key)
     return ok
 
@@ -61,7 +69,7 @@ def desktop(browser, base, shots):
     check(not page.evaluate("viewer.controls.walk.on"), "a first visit opens on a view, not on foot")
     page.click("#walk")
     page.wait_for_timeout(400)
-    check(page.evaluate("viewer.controls.walk.on"), "Walk from there starts at the entrance")
+    check(page.evaluate(AT_ENTRANCE), "Walk from there starts at the entrance")
     check(page.is_visible(".vc-pad"), "the walk pad shows")
     page.wait_for_timeout(600)
     if shots:
@@ -135,8 +143,7 @@ def desktop(browser, base, shots):
     page.wait_for_timeout(300)
     check(page.evaluate("viewer.state()") == "proposed", "P switches back")
     page.keyboard.press("3")
-    page.wait_for_timeout(500)
-    check("view=back-yard" in page.url, "3 goes to the third view")
+    check(soon(page, "/view=back-yard/.test(location.search)"), "3 goes to the third view, and the link says so")
 
     # view angle: [ and ] change it and the link remembers it
     f0 = page.evaluate("viewer.camera.fov")
@@ -144,12 +151,7 @@ def desktop(browser, base, shots):
     page.keyboard.press("]")
     f1 = page.evaluate("viewer.camera.fov")
     check(f1 > f0 + 2, f"] widens the view ({f0:.1f}° -> {f1:.1f}°)")
-    try:   # the link is written once the camera has come to rest
-        page.wait_for_function("/lens=custom/.test(location.search) && /fov=/.test(location.search)", timeout=20000)
-        linked = True
-    except Exception:
-        linked = False
-    check(linked, "the link carries the view angle")
+    check(soon(page, "/lens=custom/.test(location.search) && /fov=/.test(location.search)"), "the link carries the view angle")   # written once the camera has come to rest
     page.keyboard.press("[")
     check(page.evaluate("viewer.camera.fov") < f1, "[ narrows it")
     page.evaluate("viewer.controls.fov.set('eye')")
@@ -403,6 +405,45 @@ def pad_layout(p, browser, base, shots):
     page.close()
 
 
+def opening(browser, base):
+    """Walk from the opening view goes in at the entrance, however you came to stand there."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(base)
+    page.wait_for_function(READY, timeout=90000)
+    page.wait_for_timeout(1000)   # longer than the page waits before it writes its address
+    check(page.evaluate("location.search") == "", f"a plain link stays plain until you do something ({page.evaluate('location.search')})")
+    elsewhere = []
+
+    def walk(how):
+        page.click("#walk")
+        soon(page, "viewer.controls.walk.on")
+        if not page.evaluate(AT_ENTRANCE):
+            elsewhere.append(how)
+        page.keyboard.press("Escape")
+
+    page.reload()
+    page.wait_for_function(READY, timeout=90000)
+    walk("after a reload")
+    page.keyboard.press("r")
+    soon(page, "!viewer.moving()")
+    walk("after a reset")
+    page.select_option("#view", "2")
+    soon(page, "!viewer.moving()")
+    page.click("#walk")
+    check(page.evaluate("viewer.controls.walk.on") and not page.evaluate(AT_ENTRANCE), "Walk from another view starts there, not at the entrance")
+    page.keyboard.press("Escape")
+    page.select_option("#view", "0")
+    soon(page, "!viewer.moving()")
+    walk("from the menu")
+    named = "?view=" + page.evaluate("viewer.contract.views[0].name.toLowerCase().replace(/\\W+/g, '-')")
+    for how, link in (("from the view's own link", named), ("from a link to the existing house", "?state=existing")):
+        page.goto(base + link)
+        page.wait_for_function(READY, timeout=90000)
+        walk(how)
+    check(not elsewhere, f"Walk from the opening view starts at the entrance, however you came to it{': not ' + ', '.join(elsewhere) if elsewhere else ''}")
+    page.close()
+
+
 def phone(p, browser, base, shots):
     page = browser.new_page(**p.devices["iPhone 13"])
     errors = []
@@ -454,6 +495,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         desktop(browser, base, shots)
+        opening(browser, base)
         phone(p, browser, base, shots)
         phone_sizes(p, browser, base)
         pad_layout(p, browser, base, shots)

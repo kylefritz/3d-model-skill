@@ -63,9 +63,9 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
     controls.fov.read(q);
     const at = read(q);
     if (at) at.floor == null ? controls.flyTo(at.eye, at.target, {instant: true}) : controls.walk.start(at);
-    // Where a plain link opens isn't news: it stays plain until you move. A link with a place in it is told
-    // once, since setting the opening view may have taken that place out of the address.
-    told = at ? '' : told ?? place();
+    // Where a plain link opens isn't news: it stays plain until you move. A link with a place or a view angle
+    // in it is told once, since setting the opening view may have taken them out of the address.
+    told = at || params().lens ? '' : told ?? place();
     return at;
   }
   function tick(now = performance.now()) {

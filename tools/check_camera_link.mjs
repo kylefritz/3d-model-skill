@@ -168,6 +168,16 @@ test('a link that says where it stands is told once: setting the opening view ma
   }
 });
 
+test('so is a link that names a view angle and no place; one with neither is not', () => {
+  for (const [q, times] of [['view=street&lens=eye', 1], ['lens=custom&fov=70', 1], ['view=street', 0], ['view=street&fov=60', 0]]) {
+    let rested = 0;
+    const s = setup({onRest: () => rested++});
+    s.link.open(query(q));
+    for (let t = 0; t < 3000; t += 16) s.link.tick(t);
+    assert.equal(rested, times, q);
+  }
+});
+
 test('coming to rest counts what else the link says: the lens, on foot or not, where the orbit aims', () => {
   let rested = 0;
   const s = setup({onRest: () => rested++});

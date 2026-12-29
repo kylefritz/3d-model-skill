@@ -22,6 +22,7 @@ const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; retur
 const SKY = 5000;     // a ray down starts higher than any site, and a ray up as far below
 const DECK = 0.5;     // a deck or a porch floor is thinner than this
 const TOUCH = 0.02;   // nearer than this, one thing stands on the other
+const HEAD = 0.1;     // how far your head reaches over your eyes
 const ROUND = [0, 1, -1, 2, -2, 3, -3, 4].map(k => k * Math.PI / 4);   // straight ahead first, then ever further round
 const within = (poly, x, y) => poly.filter(([x0, y0], i) => {   // inside the outline: an odd number of its sides lie to the right
   const [x1, y1] = poly.at(i - 1);
@@ -74,7 +75,7 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
     const found = column(x, y, storey), floors = found.filter(f => f.faces > 0.5).reverse();   // from the lowest up
     const fits = f => !f.over || f.over.y - f.y >= headroom;
     // it starts below your chest and ends over your head, so it's no deck or beam that you're under
-    const around = f => found.find(t => t.down < f.y + headroom - DECK && t.y > f.y + headroom);
+    const around = f => found.find(t => t.down < f.y + headroom - DECK && t.y - f.y >= headroom);   // >= as in `fits`: what is exactly that tall has you inside it
     const clear = f => fits(f) && !around(f);
     // the top of it, or of what stands on it: the roof on a house
     const top = t => {
@@ -98,13 +99,14 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
 
   // A metre beside a spot, with your back to it: the clear place nearest in height to `floor`, looked for on the
   // side of what you're to look at first, and only within `poly` if there is one. Null when nothing is clear.
-  function beside({x, y, look}, floor, poly = null) {
+  // clear(x, y) gives the floor of a place with room for you, or null.
+  function beside({x, y, look}, floor, clear, poly = null) {
     const ahead = look ? Math.atan2(look[1] - y, look[0] - x) : Math.PI / 2, off = s => Math.abs(s?.floor - floor), found = [];
     for (const turn of ROUND) {
       if (off(found.at(-1)) < 0.1) break;   // level with it is near enough: every look takes two rays
       const dx = Math.cos(ahead + turn), dy = Math.sin(ahead + turn);
-      const there = (!poly || within(poly, x + dx, y + dy)) && stand(x + dx, y + dy, floor);
-      if (there?.clear) found.push({x: x + dx, y: y + dy, floor: there.y, look: [x + 2 * dx, y + 2 * dy]});
+      const there = !poly || within(poly, x + dx, y + dy) ? clear(x + dx, y + dy) : null;
+      if (there != null) found.push({x: x + dx, y: y + dy, floor: there, look: [x + 2 * dx, y + 2 * dy]});
     }
     return found.sort((a, b) => off(a) - off(b))[0] ?? null;
   }
@@ -117,16 +119,22 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
     const at = stand(x, y, storey);
     if (!at?.inside) return at && {...spot, floor: at.y};
     const plan = stand(x, y, storey ?? height(data?.sheets?.find(s => s.id === sheet))).y;
-    return beside(spot, plan) ?? (at.out == null ? null : {...spot, floor: at.out});
+    const clear = (x, y) => { const s = stand(x, y, plan); return s?.clear ? s.y : null; };
+    return beside(spot, plan, clear) ?? (at.out == null ? null : {...spot, floor: at.out});
   }
 
-  // A room gives its own floor, and that is where you stand. Only where your eyes would be inside something
-  // closed (a chimney, a fridge, a wall) it's beside that: in the same room, on its floor, if there's space.
+  // A room gives its own floor, and that is where you stand. Only where your eyes would be inside something closed
+  // (a chimney, a fridge, a wall), or less than HEAD over it, it's beside that: in the same room, on its floor, where
+  // nothing is in the way from your feet to the top of your head. That asks less than `headroom`, which tells floors
+  // apart: a low cellar has that much nowhere, and you'd be left inside the furnace.
   function indoors(spot) {
-    const {x, y, floor} = spot, eyes = floor + spot.eye;
-    if (!column(x, y, floor).some(f => f.down < eyes && f.y > eyes)) return spot;
-    const there = beside(spot, floor, spot.poly);
-    return Math.abs(there?.floor - floor) < 0.3 ? there : spot;
+    const {floor, eye, poly} = spot;
+    if (!column(spot.x, spot.y, floor).some(t => t.down < floor + eye && t.y > floor + eye - HEAD)) return spot;
+    const clear = (x, y) => {
+      const found = column(x, y, floor), free = f => !found.some(t => t.y > f.y && (t.down ?? t.y) < f.y + eye + HEAD);
+      return found.find(f => f.faces > 0.5 && Math.abs(f.y - floor) < 0.3 && free(f))?.y ?? null;
+    };
+    return beside(spot, floor, clear, poly) ?? spot;
   }
 
   // The map's go(spot): stand there. `before` runs ahead of the search, since it may bring back the very floor

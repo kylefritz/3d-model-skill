@@ -9,9 +9,10 @@
 Taps rooms on both floors, the porch, the yard and the rear-door point, and checks each tap
 ends in Walk, standing on that floor at that spot, with the map's marker there too. A tap on
 a neighbor's house must not put you inside it. On the phone the map starts as a "Map" pill,
-opens clear of the walk pad, and the big map folds back after a pick. Then the same in short windows (a phone on its side, a shallow desktop
-window), where the plan once had no height at all. Headless WebGL is slow, so it waits on
-state, never on a fixed time.
+opens clear of the walk pad, and the big map folds back after a pick. Then the same in short
+windows (a phone on its side, a shallow desktop window), where the plan once had no height at
+all, and with the map made smaller by the page around it. Headless WebGL is slow, so it waits
+on state, never on a fixed time.
 """
 
 import sys
@@ -155,6 +156,13 @@ def desktop(browser, base, shots):
     # bigger, closed, open again; the choice survives a reload
     page.click(".mm-size")
     check(page.evaluate("viewer.map.el.dataset.state") == "big", "desktop: the arrows make it bigger")
+    go(page, "desktop, bigger", "first", "dining", FIRST, False)
+    check(page.evaluate("viewer.map.el.dataset.state") == "big", "desktop: there's room for it, so it stays bigger after a pick")
+    page.set_viewport_size({"width": 756, "height": 720})
+    fits(page, "desktop 756x720, bigger", PAGE)
+    if shots:
+        page.screenshot(path=str(shots / "minimap-desktop-756x720-big.png"))
+    page.set_viewport_size({"width": 1280, "height": 900})
     page.click(".mm-close")
     check(page.is_visible(".mm-pill") and not page.is_visible(".mm-map"), "desktop: closing leaves a Map pill")
     page.reload()
@@ -196,6 +204,8 @@ def phone(p, browser, base, shots):
         page.screenshot(path=str(shots / "minimap-phone-big.png"))
     go(page, "phone big", "first", "dining", FIRST, True)
     check(page.evaluate("viewer.map.el.dataset.state") == "open", "phone: the big map folds back after a pick")
+    page.set_viewport_size({"width": 390, "height": 844})
+    crowded(page, "phone 390x844")
     page.tap(".mm-close")
     check(page.is_visible(".mm-pill"), "phone: close leaves the pill")
     check(not errors, f"phone: no page errors {errors[:2]}")
@@ -212,6 +222,51 @@ def fits(page, label, clear_of):
     check(not covered, f"{label}: the map covers nothing{' but ' + ', '.join(covered) if covered else ''}")
 
 
+# the row of floors with names as long as real ones, and what in it a finger can't get at: a tab the row cuts off, a button under another
+LONG_NAMES = """() => document.querySelectorAll('.mm-tabs button').forEach((b, i) => { b.textContent = ['First', 'Second', 'Grounds'][i]; })"""
+OUT_OF_REACH = """() => { const row = document.querySelector('.mm-tabs').getBoundingClientRect();
+  return [...document.querySelectorAll('.mm-tabs button, .mm-size, .mm-close')].filter(b => { const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top !== b || (b.dataset.sheet && (r.left < row.left - 1 || r.right > row.right + 1)); }).map(b => b.textContent); }"""
+
+# how tall the names on the map are on the screen, in px; how often it is drawn; and ten frames, enough to see it draw in a loop
+NAMES = """() => { const svg = document.querySelector('.mm-map'), px = svg.getScreenCTM().a; return [...svg.querySelectorAll('.mm-label')].map(t => t.getAttribute('font-size') * px); }"""
+COUNT = """() => { const svg = document.querySelector('.mm-map'), clear = svg.replaceChildren; window.drawn = 0; window.complaints = [];
+  svg.replaceChildren = (...a) => { window.drawn++; clear.apply(svg, a); }; addEventListener('error', e => window.complaints.push(e.message)); }"""
+FRAMES = "() => new Promise(done => { let n = 10; const next = () => n-- ? requestAnimationFrame(next) : done(); next(); })"
+
+
+def crowded(page, label):
+    """The page around the map, not the window, makes it smaller: its names are drawn again at their size, once."""
+    def names(what, most):
+        page.evaluate(FRAMES)
+        sizes, drawn = page.evaluate(NAMES), page.evaluate("window.drawn")
+        check(bool(sizes) and all(abs(n - 10.5) < 0.3 for n in sizes), f"{label}, {what}: the names are {', '.join(sorted({f'{n:.1f}' for n in sizes})) or 'gone'} px tall")
+        check(drawn <= most, f"{label}, {what}: drawn {drawn} times in ten frames")
+
+    def style(css):
+        page.evaluate("css => { window.drawn = 0; viewer.map.el.style.cssText = css; }", css)
+
+    page.evaluate("viewer.map.open()")
+    page.evaluate(FRAMES)
+    page.evaluate(COUNT)
+    style("--mm-w: 120px")
+    names("a panel beside it", 2)
+    style("--mm-max-h: 80px")
+    names("a card under it", 2)
+    # out of sight it may draw or not, as long as it's right when it's back
+    style("display: none")
+    page.evaluate(FRAMES)
+    style("--mm-w: 130px; --mm-max-h: 90px")
+    names("hidden by the page and shown again", 2)
+    page.evaluate("viewer.map.close()")
+    style("")
+    page.evaluate(FRAMES)
+    check(page.evaluate("window.drawn") == 0, f"{label}: closed, it isn't drawn")
+    page.evaluate("viewer.map.open()")
+    names("closed and opened again", 2)
+    check(not page.evaluate("window.complaints"), f"{label}: nothing complains about it {page.evaluate('window.complaints')[:2]}")
+
+
 PAGE = {"#title": "the title", "#compass": "the compass", "#dock": "the dock", "#panel": "the design panel"}
 THUMBS = {".vc-stick": "the joystick", ".vc-rise": "up/down", ".vc-finish": "Stop walking"}
 
@@ -222,12 +277,16 @@ def sideways(p, browser, base, shots):
     errors = ready(page, base, "?view=street")
     check(page.is_visible(".mm-pill") and not page.is_visible(".mm-map"), "sideways: the map starts as a pill")
     insets = page.context.new_cdp_session(page)
-    for w, h, notch in ((750, 342, 0), (844, 390, 59), (932, 430, 0), (667, 375, 0), (568, 320, 0)):
+    page.evaluate(LONG_NAMES)
+    for w, h, notch in ((750, 342, 0), (740, 330, 0), (844, 390, 59), (852, 344, 59), (932, 430, 0), (667, 375, 0), (568, 320, 0)):
         label = f"sideways {w}x{h}{' with a notch' if notch else ''}"
         page.set_viewport_size({"width": w, "height": h})
         insets.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": notch, "right": notch, "bottom": 21 if notch else 0}})
         page.evaluate("viewer.controls.walk.on && viewer.controls.walk.stop(); viewer.map.open()")
         fits(page, label, PAGE)
+        if w > 720:   # narrower, the row of floors scrolls
+            lost = page.evaluate(OUT_OF_REACH)
+            check(not lost, f"{label}: every floor and both buttons can be pressed{' but ' + ', '.join(lost) if lost else ''}")
         go(page, label, "first", "kitchen", FIRST, True)
         fits(page, f"{label}, walking", PAGE | THUMBS | {".vc-hint-touch": "the hint"})
         for sel, what in THUMBS.items():
@@ -256,6 +315,8 @@ def sideways(p, browser, base, shots):
         page.screenshot(path=str(shots / "minimap-sideways-big.png"))
     go(page, "sideways, bigger", "first", "dining", FIRST, True)
     check(page.evaluate("viewer.map.el.dataset.state") == "open", "sideways: the bigger map folds back after a pick")
+    page.set_viewport_size({"width": 667, "height": 331})
+    crowded(page, "sideways 667x331")
     # an upright phone that shares its screen with another app is as short, and too narrow for any of this
     page.set_viewport_size({"width": 390, "height": 380})
     fits(page, "half an upright phone, walking", {".vc-stick": "the joystick", ".vc-finish": "Stop walking"})
@@ -273,6 +334,11 @@ def shallow(browser, base, shots):
         fits(page, f"shallow {w}x{h}, walking", clear_of)
         if shots:
             page.screenshot(path=str(shots / f"minimap-shallow-{w}x{h}.png"))
+    page.set_viewport_size({"width": 1200, "height": 440})
+    page.click(".mm-size")
+    page.wait_for_function("viewer.map.el.dataset.state === 'big'")
+    go(page, "shallow 1200x440, bigger", "first", "dining", FIRST, False)
+    check(page.evaluate("viewer.map.el.dataset.state") == "open", "shallow 1200x440: the bigger map folds back after a pick")
     check(not errors, f"shallow: no page errors {errors[:2]}")
     page.close()
 

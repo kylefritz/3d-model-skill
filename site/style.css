@@ -116,6 +116,7 @@ label.filepick input { display: block; margin-top: 4px; font-size: 12px; }
 body.full #panel, body.full #dock, body.full #title, body.full #compass { display: none; }
 /* the mini map (minimap/minimap.css): out of the way of a full-screen picture and of a comment's pen */
 body.full .mm, body.noting .mm { display: none; }
+@media (min-width: 721px) { .mm { --mm-big-w: min(440px, 100vw - 356px); } }   /* made bigger, it stops at the design panel */
 /* reference photos (photos/photos.css): the card sits bottom left where the walk pad goes, so it
    steps aside for a walk; a full-screen picture and a comment get the view to themselves */
 body.walking .ph-card, body.full .ph-card, body.full .ph-over, body.noting .ph-card { display: none; }

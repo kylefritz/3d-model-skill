@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
-import {mountControls, emptyLink} from './viewer-controls/controls.js';
+import {mountControls} from './viewer-controls/controls.js';
 import {cameraLink} from './camera-link/camera-link.js';
 import {mapWalk} from './map-walk/map-walk.js';
 import {mountMinimap} from './minimap/minimap.js';
@@ -14,8 +14,7 @@ import {diagramsPanel} from './diagrams/panel.js';
 import {mountPhotos} from './photos/photos.js';
 
 const $ = id => document.getElementById(id);
-const firstVisit = emptyLink();   // read before anything writes the link: a first visit opens on the first view, never on foot
-let opening = null;               // where the camera stood on a first visit: Walk from there starts at the entrance
+let opening = null;               // where the first view stands: Walk from there starts at the entrance
 let controls = null;              // the shared keys, walk, view angle and zoom guard (viewer-controls/)
 let camLink = null;               // where you are, in the page's link (camera-link/)
 let refs = null;                  // reference photos over the model (photos/)
@@ -669,7 +668,7 @@ function showView(i, animate = true) {
   applyClip();
   controls.flyTo(v.eye, v.target, {instant: !animate});   // leaves Walk first
   controls.fov.apply();                                     // each view's own angle, wider inside on a phone
-  syncURL();
+  if (document.body.classList.contains('ready')) syncURL();   // the view a page opens on isn't news: a plain link stays plain
 }
 // Plan cuts: a view with `section` clips everything above that height and shows the cut
 // walls from inside (double-sided), so it reads as a floor plan from above.
@@ -1161,8 +1160,9 @@ renderer.setAnimationLoop(time => {
   shell.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
   root.add(shell);
   await applySlots();
+  showView(0, false);
+  opening = camera.position.clone();   // where the view lands, not its numbers: the orbit lifts a low eye
   viewFromQuery(q);
-  if (firstVisit) opening = camera.position.clone();
   mountMap();
   await photoFromQuery(q);
   commentsOn();   // shows the Comment button only where /api/comments answers (not on GitHub Pages)

@@ -44,8 +44,8 @@ comment panel open). Letters and punctuation go by position, so WASD stays put o
 ```
 
 ```js
-import {mountControls, emptyLink, cutBlockers} from './viewer-controls/controls.js';
-const firstVisit = emptyLink();            // before anything writes the link
+import {mountControls, cutBlockers} from './viewer-controls/controls.js';
+let opening = null;                        // where the first view stands
 const controls = mountControls({
   THREE, camera, orbit, canvas: renderer.domElement,
   walkMeshes: () => modelRoot,             // what walk collides with and stands on
@@ -54,6 +54,7 @@ const controls = mountControls({
   hooks: {
     baseFov: () => ({fov: view.fov, inside: view.inside}),   // the angle of the view on screen
     blocked: () => commenting,             // keys and taps belong to something else
+    startAt: () => (opening && camera.position.distanceTo(opening) < 0.05 ? entrance : null),   // Walk from the first view goes in at the door
     nextState, stepTime: ({days, minutes}) => {}, toggleLabels, reset, fullscreen, escape,
     onWalk: on => {}, onChange: () => syncLink(),
     frame: dt => cutBlockers(trees, camera, controls.lookTarget()),   // trees out of the way, shadows kept
@@ -64,7 +65,9 @@ const controls = mountControls({
 controls.update(dt);
 // going to a view: controls.flyTo(eye, target); controls.fov.apply();
 // the link: Object.assign(params, controls.fov.params()); on load: controls.fov.read(query)
-// a first visit opens on a view, never on foot; hooks.startAt says where Walk goes from there
+// on every load: the first view at once, then the link's own. A plain link never opens on foot
+controls.flyTo(first.eye, first.target, {instant: true});
+opening = camera.position.clone();       // where it lands. Don't ask if the link was empty: after a reload it isn't
 panel.append(controls.fov.element);      // the lens control, where the site likes
 ```
 
@@ -92,8 +95,9 @@ usual rule: keys belong to the model after you touch it (or one of its controls)
 least 40 % of it is on screen; touching anything else hands them back.
 
 ```js
-import {mountControls, engagement} from './viewer-controls/controls.js';
-const eng = engagement(canvas, {within: ['.stage', '.vc-pad', '.vc-help', '.vc-lens'], engaged: firstVisit});
+import {mountControls, engagement, emptyLink} from './viewer-controls/controls.js';
+// a first visit starts with the keys: ask before anything writes the link
+const eng = engagement(canvas, {within: ['.stage', '.vc-pad', '.vc-help', '.vc-lens'], engaged: emptyLink()});
 mountControls({..., hooks: {active: eng.active, ...}});
 walkInButton.onclick = () => { eng.engage(); controls.walk.start(entrance); };
 ```

@@ -705,5 +705,6 @@ export function engagement(canvas, {share = 0.4, within = ['.vc-pad', '.vc-help'
   };
 }
 
-// A link with nothing in it is a first visit: open on an overview, not on foot. Ask before anything writes the URL.
+// A link with nothing in it: a first visit, if you ask before anything writes the URL. After a reload it's false, so
+// don't let where Walk starts depend on it (hooks.startAt in the README).
 export const emptyLink = (loc = location) => !loc.search.replace(/^\?/, '') && !loc.hash.replace(/^#/, '');

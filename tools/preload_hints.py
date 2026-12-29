@@ -3,7 +3,7 @@
 
     python3 tools/preload_hints.py site/index.html                      # rewrite the hints in place
     python3 tools/preload_hints.py site/index.html --fetch model/house.glb --fetch data/site.json
-    python3 tools/preload_hints.py site/index.html --check              # fail if they are out of date
+    python3 tools/preload_hints.py site/index.html --check --fetch ...  # fail if they are out of date; needs no build
 
 Why: a page built from ES modules finds its files one layer at a time. The browser reads index.html, then
 app.js, and only then learns that app.js imports GLTFLoader.js, which imports BufferGeometryUtils.js. And the
@@ -103,21 +103,21 @@ def modules(page, html):
     return order
 
 
-def block(page, html, fetches):
+def block(page, html, fetches, there=True):
     lines = [START]
     lines += [f'<link rel="modulepreload" href="{m}">' for m in modules(page, html)]
     for f in fetches:
-        if not (page.parent / on_disk(f)).is_file():
+        if there and not (page.parent / on_disk(f)).is_file():
             raise SystemExit(f"preload_hints: {page.parent / f} is not there, so the page can't load it on every visit")
         lines.append(f'<link rel="preload" href="{f}" as="fetch" crossorigin>')
     lines.append(END)
     return "\n".join(lines) + "\n"
 
 
-def rewrite(page, fetches):
+def rewrite(page, fetches, there=True):
     html = page.read_text(encoding="utf-8")
     bare = BLOCK.sub("", html, count=1)
-    new = block(page, bare, fetches)
+    new = block(page, bare, fetches, there)
     # After the import map: a module preloaded before it can't have its "three" looked up, and the page stays blank.
     m = IMPORTMAP.search(bare)
     if m:
@@ -140,7 +140,8 @@ def main():
     a.add_argument("--fetch", action="append", default=[], metavar="FILE", help="a file the page always loads with fetch(), from the page's folder")
     a.add_argument("--check", action="store_true", help="change nothing; fail if the hints are out of date")
     o = a.parse_args()
-    old, new = rewrite(o.page, o.fetch)
+    # --check only compares the list, so it can run on a fresh checkout, before the build has made the --fetch files
+    old, new = rewrite(o.page, o.fetch, there=not o.check)
     n = new.count('rel="modulepreload"'), new.count('rel="preload"')
     if old == new:
         print(f"preload_hints: {o.page}: {n[0]} modules, {n[1]} files, up to date")

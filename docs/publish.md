@@ -168,7 +168,7 @@ the list of scripts into `<head>` so all of them start at once:
 
 ```
 $ python3 tools/preload_hints.py site/index.html
-preload_hints: site/index.html: wrote 13 modules
+preload_hints: site/index.html: wrote 12 modules
 ```
 
 ```html
@@ -181,6 +181,8 @@ preload_hints: site/index.html: wrote 13 modules
 ```
 
 - **Modules** are found for you. `import("x.js")`, which loads later, is left out on purpose.
+  The example loads its GLB exporter that way, on the first "Download this design": 19 KB that
+  most visits never need.
 - The block goes right after the import map. A module preloaded before the map can't have its
   `"three"` looked up, and the page stays blank; the script refuses a page laid out that way.
 - `make build` rewrites it and `make check` fails when it is out of date (`--check`, which reads

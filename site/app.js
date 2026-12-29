@@ -4,7 +4,6 @@
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
-import {GLTFExporter} from './vendor/GLTFExporter.js';
 import {mountControls} from './viewer-controls/controls.js';
 import {cameraLink, linkWriter} from './camera-link/camera-link.js';
 import {mapWalk} from './map-walk/map-walk.js';
@@ -627,8 +626,11 @@ function savePNG() {
   renderer.render(scene, camera);   // capture in the same task as the render: no preserveDrawingBuffer needed
   renderer.domElement.toBlob(b => download(b, 'house-view.png'), 'image/png');
 }
-function saveGLB() {
+async function saveGLB() {
   // What's on screen: the shell plus the chosen slot files, with the chosen colors.
+  // The exporter (86 KB) is fetched on the first save, not with the page: most visits never save a file.
+  let GLTFExporter;
+  try { ({GLTFExporter} = await import('./vendor/GLTFExporter.js')); } catch { return toast('Export failed'); }
   new GLTFExporter().parse(root, r => download(new Blob([r], {type: 'model/gltf-binary'}), 'house-design.glb'), () => toast('Export failed'), {binary: true});
 }
 function note(f) {

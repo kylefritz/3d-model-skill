@@ -7,12 +7,14 @@
 //     variant: 'today',            // which rooms and places exist (a design state, an era); optional
 //     pose: () => ({x, y, heading}),   // the camera in map coordinates (x to the right, y up the map,
 //                                      //   the data's units), heading in degrees clockwise from +y;
-//                                      //   null hides the marker
+//                                      //   null hides the marker. For `follow` also floor: the height of the
+//                                      //   floor you stand on, or null when you aren't on foot
 //     go(spot) {},                 // someone picked a spot: put them there (see below)
 //     say(text) {},                // optional: a short message for the page's own toast
 //     parent: document.body, storageKey: 'minimap',
 //     open: true | false,          // on a first visit; left out, it is open except on a phone
 //     shrinkOnGo: true,            // on a phone or in a low window the big map folds back to small after a pick
+//     follow: false,               // true: turn to your floor when you come onto one (a walk starts, the stairs, the door)
 //   });
 //   map.tick();                    // every frame (or whenever the camera moved): moves the marker
 //   map.setVariant('2020');        // the model changed state
@@ -34,6 +36,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const EDGE = 0.4;        // stand at least this far inside a room's walls (map units)
 const SNAP = 1.5;        // a tap this close to a room (on a wall, in a gap) counts as that room
 const BESIDE = 1.2;      // where you stand next to something you can't stand in (water)
+const STEP = 0.9;        // feet this near a room's floor are on it: a step down, a sill, the last stairs
 const PHONE = '(max-width: 720px), (max-height: 500px) and (pointer: coarse)';   // held either way: the same lines as in minimap.css
 const SMALL = '(max-width: 720px), (max-height: 500px)';   // the bigger map covers most of the view, touch screen or not
 
@@ -105,13 +108,27 @@ function widthAt(poly, x, y) {
 
 // A place with a `level` (an upstairs deck) belongs to that level's sheet; without one it is on every sheet.
 const onSheet = (p, sheet) => !p.level || p.level === sheet.level;
+const isLive = (e, variant) => !e.variants || variant == null || e.variants.includes(String(variant));
+
+// The level you stand on, from pose(): that of the room, or the deck, around you with its floor at your feet.
+// In a doorway or on the stairs it is still `was`, the last answer; outside or not on foot, null.
+export function levelAt(data, variant, {x, y, floor}, was = null) {
+  if (floor == null) return null;
+  let best = null;
+  for (const e of [...(data.rooms || []), ...(data.places || [])]) {
+    if (!e.level || !e.poly || !isLive(e, variant) || !inside(e.poly, x, y)) continue;
+    const off = Math.abs((e.floor ?? data.floors?.[e.level]) - floor);   // NaN when nobody knows its height
+    if (off <= STEP && (!best || off < best.off)) best = {off, level: e.level};
+  }
+  return best ? best.level : !data.outline?.length || inside(data.outline, x, y) ? was : null;
+}
 
 // ---------------------------------------------------------------- picking (pure: tested in node)
 // What a tap at (x, y) on a sheet means. Returns a spot for go(), {sheet} to switch sheets, {miss:
 // reason}, or null. `from` is where the camera is now ([x, y] or null): a tap on the middle of a
 // room faces onward from there.
 export function pickSpot(data, sheet, variant, x, y, from = null) {
-  const live = e => !e.variants || variant == null || e.variants.includes(String(variant));
+  const live = e => isLive(e, variant);
   const rooms = (data.rooms || []).filter(r => live(r) && sheet.level && r.level === sheet.level);
   const places = (data.places || []).filter(p => live(p) && onSheet(p, sheet));
   const eye = data.eye ?? 1.6;
@@ -178,7 +195,7 @@ export function mountMinimap(o) {
 </div>`;
   (o.parent || document.body).append(el);
   const svg = el.querySelector('svg'), tabs = el.querySelector('.mm-tabs'), hint = el.querySelector('.mm-hint');
-  const live = e => !e.variants || variant == null || e.variants.includes(String(variant));
+  const live = e => isLive(e, variant);
   const pts = poly => poly.map(([x, y]) => `${x},${-y}`).join(' ');   // SVG y runs down: north is up
   const idle = 'Tap a spot to walk there';
 
@@ -244,10 +261,21 @@ export function mountMinimap(o) {
     tick();
   }
 
+  // Once each time you come onto a floor, so a sheet you open yourself stays.
+  let onLevel = null;
+  function follow(p) {
+    const was = onLevel;
+    onLevel = p ? levelAt(data, variant, p, was) : null;   // before the sheet changes: drawing it comes back here
+    if (!onLevel || onLevel === was) return;
+    const s = sheets.find(s => s.level === onLevel);
+    if (s && s !== sheet) setSheet(s.id);
+  }
+
   let last = '';
   function tick() {
     if (state === 'closed' || !marker) return;
     const p = o.pose?.();
+    if (o.follow) follow(p);
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) { marker.setAttribute('visibility', 'hidden'); return; }
     // off this sheet: the marker waits on the edge nearest to where you are, fainter
     const [x0, y0, x1, y1] = sheet.bounds, m = 6 / scale;

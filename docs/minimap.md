@@ -110,10 +110,12 @@ const toWalk = mapWalk({THREE, camera, controls, data: contract.minimap, root: (
 const map = mountMinimap({
   data: contract.minimap,
   variant: settings.state,               // optional
-  pose: toWalk.pose,                     // () => {x, y, heading}: the camera on the map, heading clockwise from its up
+  pose: toWalk.pose,                     // () => {x, y, heading, floor}: the camera on the map, heading clockwise from
+                                         //   its up, and the height of the floor you stand on (null: not on foot)
   go: toWalk.go,                         // (spot) => walk there
   say: toast,                            // optional
   storageKey: 'minimap-example-house',   // remembers open / big / closed and the sheet
+  follow: true,                          // turn to your floor when you come onto one
 });                                      // a first visit: open, or on a phone a "Map" pill (`open` says otherwise)
 map.tick();                // every frame
 map.setVariant('existing');   // when the model's state changes
@@ -125,6 +127,12 @@ whose up isn't the model's +Y, glass, and ground that is a scan. `before` is the
 lift a plan cut (it would hide the room you land in), close a panel.
 
 Give Walk the floor outright, as `go` does: a ray from the eye can land on the wrong storey.
+
+**`follow: true` keeps the map on your floor.** A room link, a note or the stairs can put you on a floor the
+map isn't showing. With it the map turns once each time you come onto a floor: when a walk starts, on the
+stairs, and in at the door. Otherwise it never moves, so a sheet you open yourself stays, and it leaves the
+map alone in the yard and when you aren't on foot. It goes by the rooms' `level` and `floor`, and by the
+`floor` that `pose()` gives (`map-walk` does; without it nothing follows).
 
 The returned object is `{el, tick, setVariant, setSheet, sheet, open, close, isOpen,
 resize, destroy}`. `window.viewer.map` exposes it for tests.
@@ -168,8 +176,8 @@ the rear-door point, and checks each tap ends in Walk, standing in that place on
 with the marker there too, and that a tap on a neighbor's house doesn't end inside it. It also
 checks the map never covers the walk pad, the joystick or the up/down buttons, on phones held
 sideways too (one with a notch), that a short window still has a plan in it, that the bigger map
-stops at the design panel, and that names keep their size when the page makes the map smaller. CI
-runs it.
+stops at the design panel, that names keep their size when the page makes the map smaller, and that
+the map turns to your floor when you come onto one, and only then. CI runs it.
 
 Things that went wrong while building it, worth checking on a new site:
 

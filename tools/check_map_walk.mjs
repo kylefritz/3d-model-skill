@@ -288,6 +288,13 @@ test('the axes by hand: a tap 2 right and 3 up', () => {
   assert.deepEqual(eye([-1, 0]), [-3, 2.6, -2]);
 });
 
+test('pose says which floor you stand on, and null when you are not on foot', () => {
+  const s = setup([sheet(0)]);
+  assert.equal(s.pose().floor, null);
+  Object.assign(s.controls.walk, {on: true, probe: () => ({floorY: 3.05})});
+  near(s.pose().floor, 3.05);
+});
+
 test('looking straight down, the marker points to the top of the screen', () => {
   const s = setup([sheet(0)]);
   for (const turn of [0, 40, 200]) {

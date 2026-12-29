@@ -125,7 +125,8 @@ export function mapWalk({THREE, camera, controls, root, data = null, up: [ux, uz
     camera.getWorldDirection(v);
     if (Math.abs(v.y) > 0.99) { const s = v.y < 0 ? 1 : -1; v.set(0, s, 0).transformDirection(camera.matrixWorld); }
     const {x, z} = camera.position;
-    return {x: x * rx + z * rz, y: x * ux + z * uz, heading: Math.atan2(v.x * rx + v.z * rz, v.x * ux + v.z * uz) * 180 / Math.PI};
+    return {x: x * rx + z * rz, y: x * ux + z * uz, heading: Math.atan2(v.x * rx + v.z * rz, v.x * ux + v.z * uz) * 180 / Math.PI,
+      floor: controls.walk.on ? controls.walk.probe().floorY : null};   // on foot: the floor under you
   }
   return {pose, go, groundAt};
 }

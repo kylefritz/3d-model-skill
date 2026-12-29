@@ -174,6 +174,54 @@ def desktop(browser, base, shots):
     page.close()
 
 
+# start walking in a room, whatever the map shows
+WALK_IN = """id => { const m = viewer.contract.minimap, r = m.rooms.find(r => r.id === id), n = r.poly.length, x = r.poly.reduce((s, p) => s + p[0], 0) / n, y = r.poly.reduce((s, p) => s + p[1], 0) / n;
+  viewer.controls.walk.start({eye: [x, r.floor + m.eye, -y], target: [x, r.floor + m.eye, -y - 3], floor: r.floor}); }"""
+
+
+def follows(browser, base):
+    """The map turns to your floor when you come onto one, and leaves a sheet you open yourself alone."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = ready(page, base, "?view=street")
+
+    def sheet():
+        page.evaluate(FRAMES)
+        return page.evaluate("viewer.map.sheet()")
+
+    page.click(".mm-tabs button[data-sheet='lot']")
+    check(sheet() == "lot", "follow: looking around, the map stays where you put it")
+    page.evaluate(WALK_IN, "front-bedroom")
+    check(sheet() == "second", f"follow: a walk that starts upstairs turns the map to that floor ({sheet()})")
+    page.click(".mm-tabs button[data-sheet='first']")
+    page.evaluate("window.p0 = viewer.camera.position.clone()")
+    page.keyboard.down("w")
+    page.wait_for_function("viewer.camera.position.distanceTo(p0) > 0.4", timeout=20000)
+    page.keyboard.up("w")
+    check(sheet() == "first", f"follow: a sheet you open yourself stays while you walk on ({sheet()})")
+    page.click(".mm-tabs button[data-sheet='lot']")
+    page.evaluate(WALK_IN, "kitchen")   # downstairs, still on foot
+    check(sheet() == "first", f"follow: on another floor the map turns to it ({sheet()})")
+    page.click(".mm-close")
+    page.evaluate(WALK_IN, "front-bedroom")
+    page.evaluate(FRAMES)
+    page.click(".mm-pill")
+    check(sheet() == "second", f"follow: opened again after the stairs, it shows the floor you're on ({sheet()})")
+    page.evaluate(WALK_IN, "kitchen")
+    page.evaluate(FRAMES)
+    page.click(".mm-tabs button[data-sheet='lot']")
+    page.evaluate("viewer.controls.walk.start({eye: [1, 1.6, -24.4], target: [3.2, 1.6, -14], floor: 0})")
+    check(sheet() == "lot", f"follow: out in the yard it stays on the lot ({sheet()})")
+    page.evaluate(WALK_IN, "kitchen")
+    check(sheet() == "first", f"follow: and back inside it turns to that floor, the one you left too ({sheet()})")
+    page.evaluate("viewer.controls.walk.stop()")
+    page.click(".mm-tabs button[data-sheet='second']")
+    check(sheet() == "second", f"follow: when you stop walking it leaves the map alone ({sheet()})")
+    page.evaluate(WALK_IN, "kitchen")
+    check(sheet() == "first", f"follow: and the next walk turns it again ({sheet()})")
+    check(not errors, f"follow: no page errors {errors[:2]}")
+    page.close()
+
+
 def phone(p, browser, base, shots):
     page = browser.new_page(**p.devices["iPhone 13"])
     errors = ready(page, base, "?view=street")
@@ -355,6 +403,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         desktop(browser, base, shots)
+        follows(browser, base)
         phone(p, browser, base, shots)
         sideways(p, browser, base, shots)
         shallow(browser, base, shots)

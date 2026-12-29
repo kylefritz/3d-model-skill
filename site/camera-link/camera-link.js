@@ -6,7 +6,7 @@
 //     camera, orbit, controls,       // controls: what mountControls() returned (viewer-controls/)
 //     zUp: false,                    // the numbers' frame: false the scene's (Y up), true the model's (Z up)
 //     key: 'cam',                    // what this site's links call the camera
-//     onRest() { writeLink(); },     // the camera came to rest: write the link again
+//     onRest() { writeLink(); },     // the camera came to rest, or has been moving for a second: write the link again
 //   });
 //   link.params()                    // {cam, walk, lens, fov} for your link; null means leave that key out
 //   link.open(query)                 // on load, after the opening view: go where the link says, on foot if it was
@@ -14,10 +14,12 @@
 //
 // Looking around:  cam=<eye x,y,z>,<target x,y,z>
 // On foot:         cam=<eye x,y,z>,<heading>,<pitch>&walk=<height of the floor you stand on>
+//                  The eye is as high as E raised it or Q lowered it, so a link comes back at that height.
 // Metres to the centimetre; degrees to a tenth, the heading clockwise from the model's +Y (the scene's -Z).
 // Older links open too: see read().
 
 const REST = 400;   // ms: the camera has come to rest when it hasn't moved for this long
+const EVERY = 1000; // ms: while it keeps moving, it's told this often (Safari takes 100 new addresses in 30 s)
 const DEG = Math.PI / 180;
 const round = (v, d = 2) => +v.toFixed(d);
 const numbers = s => { const n = (s ?? '').split(',').map(v => v.trim() ? Number(v) : NaN); return n.every(Number.isFinite) ? n : []; };
@@ -25,9 +27,13 @@ const numbers = s => { const n = (s ?? '').split(',').map(v => v.trim() ? Number
 export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, eye: EYE = 1.6, groundAt = null, onRest = null}) {
   const toLink = v => (zUp ? [v.x, -v.z, v.y] : [v.x, v.y, v.z]).map(n => round(n));
   const toScene = ([x, y, z]) => zUp ? [x, z, -y] : [x, y, z];
+  const spot = (eye, target, floor) => {   // under 2 cm of lift is only the rounding of the two heights
+    const lift = floor == null ? 0 : round(eye[1] - floor - EYE);
+    return {eye, target, floor, lift: Math.abs(lift) < 0.02 ? 0 : lift};
+  };
   const facing = ([x, y, z], heading, pitch, floor) => {   // a point 3 m ahead stands in for the direction
     const h = heading * DEG, p = pitch * DEG;
-    return {eye: [x, y, z], target: [x + 3 * Math.sin(h) * Math.cos(p), y + 3 * Math.sin(p), z - 3 * Math.cos(h) * Math.cos(p)], floor};
+    return spot([x, y, z], [x + 3 * Math.sin(h) * Math.cos(p), y + 3 * Math.sin(p), z - 3 * Math.cos(h) * Math.cos(p)], floor);
   };
   const dir = camera.position.clone();
 
@@ -36,11 +42,14 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
     if (!controls.walk.on) return {...p, [key]: [...toLink(camera.position), ...toLink(orbit.target)].join(',')};
     camera.getWorldDirection(dir);
     const heading = round(Math.atan2(dir.x, -dir.z) / DEG + 360, 1) % 360, pitch = round(Math.asin(Math.max(-1, Math.min(1, dir.y))) / DEG, 1);
-    return {...p, walk: round(controls.walk.probe().floorY ?? camera.position.y - EYE), [key]: [...toLink(camera.position), round(heading, 1), pitch].join(',')};
+    const {floorY, lift = 0} = controls.walk.probe(), {x, y, z} = camera.position, floor = floorY ?? y - EYE;
+    const eye = {x, y: floorY == null ? y : floor + EYE + lift, z};   // where it comes to rest: on the stairs the eye trails the floor
+    return {...p, walk: round(floor), [key]: [...toLink(eye), round(heading, 1), pitch].join(',')};
   }
 
-  // Where a link stands: {eye, target, floor} in the scene's coordinates, floor null when it isn't on
-  // foot; null when the link doesn't say (a plain link, or a `cam` that means something else here).
+  // Where a link stands: {eye, target, floor, lift} in the scene's coordinates, floor null when it isn't on
+  // foot, lift how far E or Q took you from standing height. Null when the link doesn't say (a plain link,
+  // or a `cam` that means something else here).
   // Also opened: six or five numbers to any precision, and `walk=X,Y[,floor[,heading[,pitch]]]` in the
   // model's frame, how some viewers wrote a place on foot. One without a floor needs groundAt(x, y).
   function read(q) {
@@ -51,10 +60,11 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
     }
     if (cam.length !== 5 && cam.length !== 6) return null;
     const from = toScene(cam), floor = q.has('walk') ? (walk.length === 1 ? walk[0] : from[1] - EYE) : null;
-    return cam.length === 5 ? facing(from, cam[3], cam[4], floor) : {eye: from, target: toScene(cam.slice(3)), floor};
+    return cam.length === 5 ? facing(from, cam[3], cam[4], floor) : spot(from, toScene(cam.slice(3)), floor);
   }
 
   let told = null, seen = null, since = 0;   // the place onRest last heard of, the place last frame, and since when
+  let from = null;                           // when it left `told`, or landed from a flight
   const place = () => JSON.stringify(params());
 
   // Go where a link stands, at once, with its view angle. A link that doesn't say moves nothing, so
@@ -71,9 +81,10 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
   function tick(now = performance.now()) {
     if (told == null) return;   // still loading
     const here = place();
-    if (here !== seen) { seen = here; since = now; return; }
-    if (here === told || now - since < REST || controls.moving()) return;
-    told = here;
+    if (here !== seen) { seen = here; since = now; }
+    if (here === told || controls.moving()) { from = now; return; }   // nothing new, or a flight: only where it lands counts
+    if (now - since < REST && now - (from ??= now) < EVERY) return;   // a drag can glide on for seconds: frames end it, not time
+    told = here; from = now;
     onRest?.();
   }
   return {params, read, open, tick};

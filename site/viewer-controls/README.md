@@ -78,7 +78,8 @@ Returns `{walk, fov, help, flyTo, update, lookTarget, active, moving, touch, hoo
 - `active()`: whether the keys are the viewer's right now (see below).
 
 - `walk.start({eye, target, floor})`, `walk.stop()` (stays where you are), `walk.toggle()`,
-  `walk.on`, `walk.pace()`, `walk.probe()`.
+  `walk.on`, `walk.pace()`, `walk.probe()`. You start at standing height, or `lift` meters over it:
+  `start({…, lift})` takes what `probe().lift` said, so a link can bring you back up where E took you.
 - `fov.apply()`, `fov.set(lens, degrees)`, `fov.step(±1)`, `fov.params()`, `fov.read(query)`,
   `fov.element`. Lenses: each view's own, Eye 43 mm, iPhone 1× 24 mm, iPhone 0.5× 13 mm, or a
   custom angle; all measured across the screen's diagonal, as a full-frame focal length is, so
@@ -125,6 +126,10 @@ these controls made comes to rest: keys or the stick let go, a walk look-drag en
 flight landed. Use it for whatever should follow a move. **For the camera in the page's link, use
 `camera-link/`**: it covers OrbitControls drags too, which are the site's own and don't come through here,
 and it reads the link back, on foot included.
+
+**Has the person left this view?** Listen for OrbitControls' own `start` and `end`. Moving with the keys and
+Ctrl/⌘ + − send both around the move, as a drag, a pinch and the wheel do. Going to a view doesn't, and nothing
+on foot does (`onWalk` tells you about that).
 
 ## A site's own footing: `hooks.floor`, `hooks.walled`, `hooks.startAt`
 
@@ -211,6 +216,8 @@ and on top.
 - The floor is found by a ray down from knee height every 90 ms, so you climb a step and don't
   land on the floor above. `walk.start({floor})` gives it outright for the entrance.
 - Q and E lift you off that floor and back; the floor still follows you.
+- Going somewhere (a view, a double-tap, a walk) drops what is left of a drag. Orbit damping would go on
+  turning the camera on the way there and after it lands, for longer the slower the device.
 - Stopping keeps where you stand and where you look; orbit picks up around a point ahead. If the
   orbit keeps the camera above its target (`maxPolarAngle`), that point drops just enough, so a
   level look tips down a degree or two instead of the camera swinging.
@@ -221,7 +228,8 @@ and on top.
 meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-material meshes,
 hooks that throw guarded with their fallbacks, `autoFov` with `fitted`, `arrivalPitch`, `blocks`
 on hidden groups and clipping planes, the mm readout). `uv run tools/check_controls.py URL`: a
-person's session on a desktop and a phone, onChange once when a walk comes to rest, plus Walk at
+person's session on a desktop and a phone, onChange once when a walk comes to rest, `start` and `end`
+around a move by the keys, plus Walk at
 390x844 and 669x755 with touch (joystick, up/down and Stop walking on top, the joystick walks),
 a viewer whose `startAt`, `floor` and `walled` all throw still walking, and the pad's layout on small
 phones both ways round, beside a notch, a docked panel and a taller bar.

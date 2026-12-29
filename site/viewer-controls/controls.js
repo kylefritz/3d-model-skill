@@ -168,8 +168,10 @@ const isVec = a => Array.isArray(a) && a.length >= 3 && a.slice(0, 3).every(Numb
 export function startPlace(at) {
   if (!at || typeof at !== 'object' || !isVec(at.eye)) return null;
   const target = at.target || at.look;
-  return {eye: at.eye, target: isVec(target) ? target : null, floor: Number.isFinite(at.floor) ? at.floor : null};
+  return {eye: at.eye, target: isVec(target) ? target : null, floor: Number.isFinite(at.floor) ? at.floor : null,
+    lift: Number.isFinite(at.lift) ? at.lift : 0};
 }
+const reach = lift => Math.max(-1.2, Math.min(8, lift));   // how far Q and E take you from standing height
 
 // ---------------------------------------------------------------- mount
 /**
@@ -371,7 +373,8 @@ export function mountControls(o) {
   }
   const walk = {
     get on() { return walking; },
-    // start(): walk from here. start({eye, target, floor}): from there. With no place given the
+    // start(): walk from here. start({eye, target, floor}): from there, `lift` metres over standing
+    // height if it says so (a link made up there with E does). With no place given the
     // site may pick one (hooks.startAt() -> {eye, target, floor} or null: a photo's spot, the
     // front steps); else from the camera if there's a floor under it, else at the orbit target.
     // Walk always starts and the pad always shows: a hook that throws (or a place that isn't one)
@@ -379,14 +382,14 @@ export function mountControls(o) {
     start(at = {}) {
       at = at || {};
       if (walking && !at.eye) return;
-      fly = null;
+      fly = null; settle();
       let place = startPlace(at);
       if (!place && !at.eye) {
         const s = hooks.startAt?.();
         place = startPlace(s);
         if (s && !place) console.warn('viewer-controls: hooks.startAt gave no usable {eye, target, floor}; walking from the camera', s);
       } else if (!place) console.warn('viewer-controls: walk.start() got no usable {eye, target, floor}; walking from the camera', at);
-      lift = 0;
+      lift = place ? reach(place.lift) : 0;
       floorY = place ? place.floor : Number.isFinite(at.floor) ? at.floor : null;   // an explicit floor beats a ray that might find the floor above
       if (place) { camera.position.fromArray(place.eye); if (place.target) camera.lookAt(new THREE.Vector3().fromArray(place.target)); }
       else if (floorY == null && probeFloor() == null) standAtTarget();   // up in the air: come down where you were looking
@@ -394,7 +397,7 @@ export function mountControls(o) {
       camera.up.set(0, 1, 0);
       rot.setFromQuaternion(camera.quaternion, 'YXZ'); rot.z = 0;   // walk from right here, looking where you were; only level the roll
       camera.quaternion.setFromEuler(rot);
-      if (floorY != null) camera.position.y = floorY + tune.eye;
+      if (floorY != null) camera.position.y = floorY + tune.eye + lift;
       floorAt = performance.now();
       pad.hidden = false; document.body.classList.add('vc-walking');
       hooks.onWalk?.(true); hooks.onChange?.();
@@ -420,8 +423,16 @@ export function mountControls(o) {
 
   // ------------------------------------------------ flying (views, double-tap in orbit)
   const ease = t => 1 - (1 - t) ** 3;
+  // Let go of a drag and the view glides on (OrbitControls' damping), a little less every frame. What is left of that
+  // would turn the place you go to next, for longer the slower the device. update() drops it with the damping off.
+  function settle() {
+    const eye = camera.position.clone(), way = camera.quaternion.clone(), target = orbit.target.clone(), damped = orbit.enableDamping;
+    orbit.enableDamping = false; orbit.update(); orbit.enableDamping = damped;
+    camera.position.copy(eye); camera.quaternion.copy(way); orbit.target.copy(target);
+  }
   function flyTo(eye, target, {instant = false} = {}) {
     if (walking) walk.stop();
+    settle();
     const toPos = new THREE.Vector3().fromArray(eye), toTarget = new THREE.Vector3().fromArray(target);
     if (instant) { fly = null; camera.position.copy(toPos); orbit.target.copy(toTarget); orbit.update(); return; }
     fly = {fromPos: camera.position.clone(), fromTarget: orbit.target.clone(), toPos, toTarget, t: 0};
@@ -445,7 +456,7 @@ export function mountControls(o) {
       return;
     }
     const away = camera.position.clone().sub(hit.point), dist = Math.min(12, Math.max(3, away.length() * 0.5));
-    fly = {fromPos: camera.position.clone(), fromTarget: orbit.target.clone(), toPos: hit.point.clone().add(away.setLength(dist)), toTarget: hit.point.clone(), t: 0};
+    flyTo(hit.point.clone().add(away.setLength(dist)).toArray(), hit.point.toArray());
   }
   on(canvas, 'pointerdown', e => {
     pointers.add(e.pointerId);
@@ -492,6 +503,9 @@ export function mountControls(o) {
 
   // ------------------------------------------------ keys
   const MOVES = new Set(['forward', 'back', 'left', 'right', 'up', 'down', 'turnLeft', 'turnRight']);
+  // The keys move the camera past OrbitControls. A page that listens for its `start` and `end` ("has the person
+  // left this view?") hears of them all the same.
+  const tell = type => orbit.dispatchEvent({type});
   function act(id, e) {
     const big = e.shiftKey;
     switch (id) {
@@ -507,7 +521,7 @@ export function mountControls(o) {
       case 'zoomIn': case 'zoomOut': {
         const sign = id === 'zoomIn' ? 1 : -1;
         if (walking) { camera.getWorldDirection(tmp.f); tmp.f.y = 0; tmp.f.normalize().multiplyScalar(sign); move(tmp.f, tune.wheelStep * 1.5); }
-        else camera.position.sub(orbit.target).multiplyScalar(sign > 0 ? 0.8 : 1.25).add(orbit.target);
+        else { tell('start'); camera.position.sub(orbit.target).multiplyScalar(sign > 0 ? 0.8 : 1.25).add(orbit.target); tell('end'); }
         break;
       }
       case 'quick': {
@@ -557,7 +571,7 @@ export function mountControls(o) {
   // hooks.onChange also fires once whenever the camera comes to rest after these controls moved it (keys
   // or the stick let go, a walk look-drag ended, a glide or a flight landed), so a link written from
   // onChange follows a walk without the site polling the camera every frame.
-  let wasMoving = false;
+  let wasMoving = false, keying = false;   // keying: held keys are moving the orbit
   function update(dt) {
     step(dt);
     const now = !!(fly || glide || look || holdTime > 0);
@@ -573,7 +587,8 @@ export function mountControls(o) {
       else if (m === 'up') z++; else if (m === 'down') z--; else if (m === 'turnLeft') turn++; else if (m === 'turnRight') turn--;
     }
     if (walking) { x += stick[0]; y += stick[1]; }
-    const moving = x || y || z || turn;
+    const moving = x || y || z || turn, keys = !!moving && !walking && !fly && orbit.enabled;
+    if (keys !== keying) { keying = keys; tell(keys ? 'start' : 'end'); }
     holdTime = moving ? holdTime + dt : 0;
     const k = (run ? tune.run / tune.walk : 1) * holdPace(holdTime);
     if (walking) {
@@ -592,7 +607,7 @@ export function mountControls(o) {
           else { if (y) move(tmp.f.clone().multiplyScalar(Math.sign(y)), step * Math.abs(y)); if (x) move(tmp.r.clone().multiplyScalar(Math.sign(x)), step * Math.abs(x)); }
         }
       }
-      if (z) { lift = Math.max(-1.2, Math.min(8, lift + z * tune.rise * dt)); if (floorY == null) camera.position.y += z * tune.rise * dt; }
+      if (z) { lift = reach(lift + z * tune.rise * dt); if (floorY == null) camera.position.y += z * tune.rise * dt; }
       if (glide) {
         glide.t = Math.min(1, glide.t + dt / 0.45);
         camera.position.lerpVectors(glide.from, glide.to, ease(glide.t));
@@ -613,9 +628,8 @@ export function mountControls(o) {
       camera.position.lerpVectors(fly.fromPos, fly.toPos, ease(fly.t));
       orbit.target.lerpVectors(fly.fromTarget, fly.toTarget, ease(fly.t));
       if (fly.t >= 1) fly = null;
-    } else if (moving && orbit.enabled) {
+    } else if (keying) {
       // the same keys in orbit: W/S move in and out, A/D slide, Q/E rise, ←/→ circle the target
-      fly = null;
       const off = tmp.o.copy(camera.position).sub(orbit.target), dist = off.length();
       if (y) {
         const f = Math.exp(-y * tune.orbitMove * k * dt);

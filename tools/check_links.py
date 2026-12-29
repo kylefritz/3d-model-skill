@@ -71,7 +71,7 @@ def brief(p):
 
 
 def on_foot(page, who, room, tap, shots):
-    """Into a room by the mini map, a few steps and a turn, then a reload."""
+    """Into a room by the mini map, a turn and up off the floor with E, then a reload."""
     page.click(".mm-tabs button[data-sheet='first']")
     x, y = page.evaluate(AT, room)
     (page.touchscreen.tap if tap else page.mouse.click)(x, y)
@@ -81,6 +81,9 @@ def on_foot(page, who, room, tap, shots):
         page.keyboard.down("ArrowLeft")
         wait(page, "viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).distanceTo(window.d0) > 0.3")
         page.keyboard.up("ArrowLeft")
+        page.keyboard.down("e")   # up off the floor: a reload is as high
+        wait(page, "viewer.controls.walk.probe().lift > 0.5")
+        page.keyboard.up("e")
     check(wait(page, CAUGHT_UP), f"{who}: the address says where you stand ({page.evaluate('location.search')})")
     here = page.evaluate(POSE)
     if shots:
@@ -124,6 +127,14 @@ def desktop(browser, base, shots):
     here = page.evaluate(POSE)
     back = again(page)
     check(same(here, back), f"desktop: a reload stands in the same place, same view angle ({brief(here)}; {brief(back)})")
+
+    # on the way too, not only at the end: a drag glides on for as many frames as it needs, which is seconds on a slow phone
+    page.keyboard.press("1")
+    wait(page, "!viewer.moving() && !new URLSearchParams(location.search).has('cam')")
+    page.keyboard.down("d")
+    check(wait(page, "new URLSearchParams(location.search).has('cam')"), "desktop: the address follows while you are still moving (D held down)")
+    page.keyboard.up("d")
+    check(wait(page, CAUGHT_UP), "desktop: and has the place where you stop")
 
     on_foot(page, "desktop", "kitchen", False, shots)
     page.keyboard.press("Escape")

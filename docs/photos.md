@@ -251,6 +251,9 @@ for tests.
   walking. Phone: a strip above the dock; the photo sits above it.
 - Place the card with `--ph-left`, `--ph-right`, `--ph-bottom`, `--ph-w`. Hide it in the
   page's own full-screen and comment modes.
+- The card adds a phone's safe area to `--ph-bottom` itself. Over a dock at
+  `max(12px, env(safe-area-inset-bottom))`, count the dock's own distance as
+  `max(12px - env(safe-area-inset-bottom), 0px)`, or the card ends 12 px too high.
 - It never covers the mini map, the walk pad or the joystick. On a phone an open map is
   held shorter while a photo is open (`body.photo-open .mm` in `style.css`).
 

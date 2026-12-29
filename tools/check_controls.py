@@ -10,7 +10,7 @@ Desktop: a plain link opens on a view, not on foot, and Walk from that view star
 after a reload too; W/A/D/Q/E move; Esc stops right there; the same keys work looking around;
 [ and ] change the view angle and the link; ?
 opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page;
-onChange fires once when a walk comes to rest.
+onChange fires once when a walk comes to rest; the rest of a drag doesn't turn the place you go to next.
 Phone: an inside view widens the lens instead of backing out, and the joystick walks. At
 390x844 and 669x755 (touch, coarse pointer) Walk shows the joystick, up/down and Stop walking
 on top of everything, and a viewer whose startAt/floor/walled hooks all throw still walks.
@@ -41,6 +41,9 @@ POS = "viewer.camera.position.toArray()"
 DIR = "viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).toArray()"
 READY = "window.viewer && document.body.classList.contains('ready')"
 AT_ENTRANCE = """() => { const e = viewer.contract.entrance.eye, p = viewer.camera.position; return viewer.controls.walk.on && Math.hypot(p.x - e[0], p.z - e[2]) < 0.5; }"""
+
+
+FRAMES = "n => new Promise(done => { const f = () => (n-- ? requestAnimationFrame(f) : done()); f(); })"
 
 
 def soon(page, js, timeout=20000):
@@ -108,6 +111,30 @@ def desktop(browser, base, shots):
     page.evaluate("window.t0 = viewer.orbit.target.clone()")
     check(hold(page, "e", "viewer.orbit.target.y > window.t0.y + 0.2"), "E rises while looking around")
 
+    # a page that listens for a drag (the orbit's start and end) hears of these moves too, and of none on foot
+    page.evaluate(FRAMES, 3)   # first it has to notice that E is up: straight on to D would be one move
+    page.evaluate("window.heard = []; for (const type of ['start', 'end']) viewer.orbit.addEventListener(type, () => heard.push(type))")
+
+    def heard(what):
+        page.evaluate(FRAMES, 3)
+        got = page.evaluate("heard.splice(0).join(' ')")
+        return got if got == what else f"NOT {what}: {got or 'nothing'}"
+
+    page.evaluate("window.t0 = viewer.orbit.target.clone()")
+    page.keyboard.down("d")
+    soon(page, "viewer.orbit.target.distanceTo(window.t0) > 0.3")
+    told = [heard("start")]
+    page.keyboard.up("d")
+    told.append(heard("end"))
+    page.keyboard.press("Control+Equal")
+    told.append(heard("start end"))
+    page.keyboard.press("g")
+    page.evaluate("window.p0 = viewer.camera.position.clone()")
+    hold(page, "w", "viewer.camera.position.distanceTo(window.p0) > 0.2")
+    told.append(heard(""))
+    page.keyboard.press("g")
+    check(not any(t.startswith("NOT") for t in told), f"moving with the keys counts as a drag does: D held, let go, zoomed in, and nothing on foot ({', '.join(t or 'nothing' for t in told)})")
+
     # G toggles Walk, P switches existing / proposed, 1-9 views
     page.keyboard.press("g")
     check(page.evaluate("viewer.controls.walk.on"), "G starts walking")
@@ -127,6 +154,11 @@ def desktop(browser, base, shots):
         page.evaluate("Math.hypot(viewer.camera.position.x - tg.x, viewer.camera.position.z - tg.z)") < 0.3,
         "right at the target",
     )
+    page.evaluate("""(() => { const {walk, lookTarget} = viewer.controls, p = walk.probe();
+      walk.start({eye: p.eye, target: lookTarget().toArray(), floor: p.floorY, lift: 1.5}); })()""")
+    page.evaluate(FRAMES, 20)
+    pr = page.evaluate("viewer.controls.walk.probe()")
+    check(pr["lift"] == 1.5 and abs(pr["eye"][1] - pr["floorY"] - 3.1) < 0.02, f"a place that says you had risen 1.5 m puts you that high, and you stay there (eye {pr['eye'][1]:.2f}, floor {pr['floorY']})")
     # a steep sheet in a part squashed to a tenth of its height lies 1 in 2: a ramp, so you walk up it
     page.evaluate("""(() => { const T = viewer.THREE, g = new T.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), p = g.attributes.position;
       for (let i = 0; i < p.count; i++) p.setY(i, 5 * p.getX(i));
@@ -192,7 +224,7 @@ def desktop(browser, base, shots):
       const m = await import('./viewer-controls/controls.js');
       const T = viewer.THREE, cam = new T.PerspectiveCamera(50, 1, 0.1, 100);
       cam.position.set(0, 2, 10);
-      const orbit = {enabled: true, target: new T.Vector3(), minDistance: 0.1, maxDistance: 100, update() { cam.lookAt(this.target); }, addEventListener() {}, removeEventListener() {}};
+      const orbit = Object.assign(new T.EventDispatcher(), {enabled: true, target: new T.Vector3(), minDistance: 0.1, maxDistance: 100, update() { cam.lookAt(this.target); }});
       const canvas = document.createElement('canvas');
       document.body.append(canvas);
       window.__act = false;
@@ -291,8 +323,8 @@ def throwing_hooks(page, label):
       const m = await import('./viewer-controls/controls.js');
       const T = viewer.THREE, cam = new T.PerspectiveCamera(50, 1, 0.1, 100);
       cam.position.set(0, 1.6, 6);
-      const orbit = {enabled: true, target: new T.Vector3(0, 1.6, 0), minDistance: 0.1, maxDistance: 100,
-        update() { cam.lookAt(this.target); }, addEventListener() {}, removeEventListener() {}};
+      const orbit = Object.assign(new T.EventDispatcher(), {enabled: true, target: new T.Vector3(0, 1.6, 0), minDistance: 0.1, maxDistance: 100,
+        update() { cam.lookAt(this.target); }});
       orbit.update();
       const root = document.createElement('div'); root.id = 'vc-throw'; document.body.append(root);
       const canvas = document.createElement('canvas'); root.append(canvas);
@@ -405,6 +437,42 @@ def pad_layout(p, browser, base, shots):
     page.close()
 
 
+def after_a_drag(browser, base):
+    """Let go of a drag, and the view glides on for a moment. Go somewhere in that moment, and what is left stays behind."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(base)
+    page.wait_for_function(READY, timeout=90000)
+
+    def view(key):
+        page.keyboard.press(key)
+        soon(page, "!viewer.moving()")
+        page.evaluate(FRAMES, 20)   # what is left of a drag goes by frames, not by time
+        return page.evaluate(POS), page.evaluate(DIR)
+
+    def swipe():
+        page.mouse.move(560, 450)
+        page.mouse.down()
+        page.mouse.move(760, 430, steps=4)
+        page.mouse.up()
+
+    there = view("2")
+    view("1")
+    swipe()
+    here = view("2")
+    off, turned = dist(there[0], here[0]), dist(there[1], here[1])
+    check(off < 0.02 and turned < 0.005, f"a view picked right after a drag lands where it always does ({off:.2f} m off, turned {turned:.3f})")
+    view("1")
+    swipe()
+    page.keyboard.press("g")
+    page.evaluate(FRAMES, 5)
+    look = page.evaluate(DIR)
+    page.keyboard.press("g")
+    page.evaluate(FRAMES, 20)
+    turned = dist(look, page.evaluate(DIR))
+    check(turned < 0.03, f"walk right after a drag, stop, and you still look the same way (turned {turned:.3f})")
+    page.close()
+
+
 def opening(browser, base):
     """Walk from the opening view goes in at the entrance, however you came to stand there."""
     page = browser.new_page(viewport={"width": 1280, "height": 900})
@@ -496,6 +564,7 @@ def main():
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         desktop(browser, base, shots)
         opening(browser, base)
+        after_a_drag(browser, base)
         phone(p, browser, base, shots)
         phone_sizes(p, browser, base)
         pad_layout(p, browser, base, shots)

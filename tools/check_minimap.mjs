@@ -75,6 +75,17 @@ test('water is stood beside, on the terrace under that spot', () => {
   assert.equal(s.floor, -2);
 });
 
+test('a spot brings the outline of what you stand on', () => {
+  assert.equal(pickSpot(data, main, 'today', 1, 1).poly, data.rooms[0].poly);
+  assert.equal(pickSpot(data, main, 'today', 11, 1).poly, data.places[2].poly);
+  assert.equal(pickSpot(data, grounds, 'today', 24.5, 6).poly, data.places[0].poly, 'by the water: the terrace, not the pond');
+  assert.equal(pickSpot({...data, places: [data.places[1]]}, grounds, 'today', 24.5, 6).poly, null, 'by the water, on open ground');
+  for (const [x, y] of [[-19, -21], [50, 50]]) assert.equal(pickSpot(data, grounds, 'today', x, y).poly, null);
+  // one id for two shapes: the one that is on show
+  const wing = {id: 'wing', level: 'main', floor: 0, variants: ['2020'], poly: sq(0, 0, 9, 9)}, now = {...wing, variants: ['today'], poly: sq(0, 0, 9, 5)};
+  assert.equal(pickSpot({...data, rooms: [wing, now]}, main, 'today', 1, 1).poly, now.poly);
+});
+
 test('a place with a level is only on that level', () => {
   const d = pickSpot(data, main, 'today', 11, 1);
   assert.equal(d.id, 'deck'); assert.equal(d.floor, 0.4);

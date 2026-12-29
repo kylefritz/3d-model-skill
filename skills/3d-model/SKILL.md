@@ -82,6 +82,10 @@ house from public lidar (roof edges and ridge from first returns) and take sizes
 known objects in photos (an 80" door, siding courses, brick courses), with the error bar
 in the source (`estimate ±12"`). `docs/capture.md`, "No scan", has the details.
 
+**Only a picture of a floor plan?** Don't model yet. Read every wall and opening into a table with a
+source each, and run `uv run tools/trace_plan.py plan.jpg trace.yaml`: it draws the table over the
+picture, mismatches in red, and fails until they are gone (`docs/capture.md`).
+
 Then make the scan-vs-model sheets (`uv run tools/scan_sheets.py <registered.ply>`): plan
 cuts per floor and a long section, scan in black, model in red, 1' grid, with the
 median distance printed. Read every sheet. A mismatch is a measurement to fix or furniture
@@ -160,6 +164,13 @@ float, faces that share a plane, and moving parts swept through their whole trav
 run beside the real ones and must fail (a slider reversed, a part lifted). What it finds is
 fixed or goes in the ledger with a reason: `intended` (a lintel set into brick) or `known`
 (a defect, still to fix). New ones fail the build.
+
+**`make walkways`** (`docs/walkways.md`) finds the widest way between two spots, with the furniture in
+and out, and fails when the furniture narrows it to under 32". A narrow old doorway is reported, not
+failed. Choose routes to where people go: bedside, desk, stove, back door.
+
+**`make clay`** shoots the review set in flat gray. Settle size, place and walkways there before any
+color, then materials, then lamps. It doesn't count as a round.
 
 **Then look, at least twice. This isn't optional**, and green checks don't replace it: the example's
 first record lists sixteen defects, made with every check passing. Details in `docs/look.md`.
@@ -350,6 +361,11 @@ see what it weighs. `make build` writes `site/stats.json` (bytes raw, gzip and b
 triangles, vertices, draw calls, materials, textures, scan points per GLB) and the viewer's
 "Model details" shows it for what's on screen. `make stats` prints it. Say the size when
 you publish.
+
+**A page can be light and still freeze.** Each kind of material is a shader the browser compiles before
+the first picture. `make startup` counts them on the running page and times the freeze. Over about 40,
+share materials that differ only in color, and don't light a room with many live lamps.
+Details in `docs/publish.md`, "Startup".
 
 Log every modelling session: `make tokens SESSION=<id prefix> TITLE="..."` appends its
 tokens, lead and workers apart, to `model/worklog.yml`, and the viewer's work log prices it

@@ -46,6 +46,9 @@ A site that keeps its link after the `#` does the same with `location.hash`.
   walk, a new lens. A plain link stays plain until someone moves, if the page doesn't write the address
   when it sets the opening view. A link with a place or a view angle in it is told once after it opens,
   so the address still has them whatever the opening view wrote.
+- **And once a second while it keeps moving**, so a reload is never far behind. Let go of a drag and the
+  view glides on for as many frames as it needs, which is seconds on a slow phone. A flight isn't told until
+  it has landed.
 - **`params()` says null for a key to leave out**, `walk` when you're not on foot, `lens` when it's each
   view's own. Pass the nulls on, or an old `walk` stays in the link.
 - **Keep the camera out of a link that only names a view**, so it stays short. Compare with where the view
@@ -53,7 +56,8 @@ A site that keeps its link after the `#` does the same with `location.hash`.
   `atView()` in `site/app.js` does it.
 - **Don't write in mid-flight.** If something else on the page writes the link too, wait while
   `controls.moving()`.
-- Someone who rose off the floor (E) comes back at standing height, in the same spot.
+- **Someone who rose off the floor (E) or crouched (Q) comes back at that height**, still on foot: the
+  link holds both the floor and the height of the eye.
 
 ## Older links
 
@@ -77,8 +81,9 @@ yourself when `asked.has('fov') && !asked.has('lens')`.
 `cameraLink({camera, orbit, controls, key = 'cam', zUp = false, eye = 1.6, groundAt, onRest})` returns
 
 - `params()`: `{cam, walk, lens, fov}`, strings and numbers for the link, null to leave a key out.
-- `open(query)`: go there at once. Returns `{eye, target, floor}` in the scene's coordinates, `floor` null
-  when it isn't on foot, or null when the link has no place.
+- `open(query)`: go there at once. Returns `{eye, target, floor, lift}` in the scene's coordinates, or null
+  when the link has no place. `floor` is null when it isn't on foot; `lift` is how far the eye is over
+  standing height.
 - `read(query)`: the same answer without moving.
 - `tick()`: every frame.
 
@@ -88,4 +93,4 @@ yourself when `asked.has('fov') && !asked.has('lens')`.
 
 `node --test tools/check_camera_link.mjs`: every format above, there and back, in both frames; a plain link;
 when `onRest` is called and when it isn't. `uv run tools/check_links.py URL` (`make test-links`): on a desktop
-and a phone, drag or walk somewhere, reload, and stand in the same place.
+and a phone, drag or walk somewhere, reload, and stand in the same place; and the address follows while a key is still down.

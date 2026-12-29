@@ -5,6 +5,7 @@
 """The look-and-fix loop: shoot the standard review set, tile it, and check the record of what was found.
 
     uv run tools/look.py http://localhost:8000/ --round 1   # with `make serve` running
+    uv run tools/look.py http://localhost:8000/ --clay      # the same set in flat gray, for shape alone
     uv run tools/look.py --check                            # model/looks/*.yaml: rounds, views, defects
 
 The set, all of it computed from the model on the page: four corners, front, back and top from the
@@ -198,6 +199,16 @@ PAGE = """({context, hide, mixed}) => {
       cam.rotateZ(-(roll || 0) * r); cam.updateMatrixWorld();
       return {subject: mask(), url: draw()};
     },
+    // Every solid in one gray, so nothing but shape is left to judge. Glass stays glass.
+    clay() {
+      collect();
+      const gray = new T.MeshStandardMaterial({color: 0xb8b8b4, roughness: 1, side: T.DoubleSide, name: ''}), by = new Map();
+      for (const o of meshes) {
+        const swap = m => { if (m.transparent) return m; if (!by.has(m.name)) { const c = gray.clone(); c.name = m.name; by.set(m.name, c); } return by.get(m.name); };
+        o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+      }
+      return by.size;
+    },
     light(name) { if (!v.display || !v.applyLight) return false; v.display.light = name; v.applyLight(); return true; },
   };
   v.refs?.hide(true);   // photo pins are the viewer's, not the model's
@@ -282,7 +293,7 @@ def shoot(args):
     from playwright.sync_api import sync_playwright
     rounds = [int(m[1]) for p in args.out.glob("round-*") if (m := re.fullmatch(r"round-(\d+)", p.name))]
     n = args.round or max(rounds, default=0) + 1
-    out = args.out / f"round-{n}"
+    out = args.out / ("clay" if args.clay else f"round-{n}")
     out.mkdir(parents=True, exist_ok=True)
     words = {k: getattr(args, k).split(",") for k in ("context", "hide", "mixed")}
     W, H, shots, errors, cut_off = 1200, 750, [], [], {}
@@ -305,8 +316,12 @@ def shoot(args):
         page.goto(f"{args.base}?{args.query or 'lot=0'}")
         page.wait_for_function(READY, timeout=90000)
         page.evaluate(PAGE, words)
+        if args.clay and not page.evaluate("look.clay()"):
+            raise SystemExit("--clay found no solid to turn gray")
         contract = page.evaluate("viewer.contract")
         photos = [q for q in contract.get("photos") or [] if args.private or not q.get("private")]
+        if args.clay:   # shape only: a photo beside a gray model, dusk and the phone's page say nothing about it
+            args.only = args.only or [s for s in expected(contract, args.private) if not s.startswith(("dusk", "photo-")) and s != "phone"]
         names = expected(contract, args.private)
         unknown = [n for n in args.only or [] if n not in names]
         if unknown:
@@ -371,7 +386,8 @@ def shoot(args):
     source = contract.get("source_sha256", "")[:12]
     (out / "manifest.json").write_text(json.dumps({
         "round": n, "date": dt.date.today().isoformat(), "source_sha256": source, "shots": shots, "sheets": sheets, "flags": flags, "cut_off": cut_off}, indent=1) + "\n")
-    (out / "round.yaml").write_text(round_stub(n, source, [s["name"] for s in shots], flags))
+    if not args.clay:   # gray stills are never a round: nobody has seen the colors
+        (out / "round.yaml").write_text(round_stub(n, source, [s["name"] for s in shots], flags))
     print(f"\n{len(shots)} shots, {len(sheets)} sheets in {out}")
     for s in sheets:
         print("  read", out / s)
@@ -529,6 +545,7 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="check model/looks/*.yaml instead of shooting")
     ap.add_argument("--round", type=int, help="round number (default: the next one)")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--clay", action="store_true", help="flat gray, into out/look/clay: settle size and place before any color. Not a round")
     ap.add_argument("--only", nargs="+", help="only these shots, while you work on one thing")
     ap.add_argument("--query", help="settings for the page, as in a share link (default: the site's own)")
     ap.add_argument("--context", default=CONTEXT, help="materials that aren't the subject, by first word")

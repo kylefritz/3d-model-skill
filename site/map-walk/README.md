@@ -25,7 +25,8 @@ It returns `{pose, go, groundAt}`: `pose` and `go` are what `mountMinimap()` tak
 the height of the floor at a point of the map, or null. It looks at that one spot; only `go` steps aside.
 
 `before` runs before the ground is looked for. Whatever a view has hidden (a storey, a ceiling) should be
-back by then: what is hidden holds nobody up.
+back by then: what is hidden holds nobody up. Where there is nothing at all, hidden or not, it isn't called:
+you aren't going anywhere, so an open card, a tour or a plan cut stays as it is.
 
 ## Which floor
 
@@ -63,6 +64,14 @@ doesn't put you in the yard.
 
 Some models don't say what is closed: a building made of open sheets, or one that shares a mesh with the open
 ground it is let into. There you can still land inside it.
+
+## In a room
+
+A room gives its own floor, and you stand right where you tapped, also in the middle of a table or a bed: you
+look out over it. Only where your eyes would be inside something closed (a chimney, a fridge, a cabinet on the
+wall) you stand a meter beside it, with your back to it, on the same floor. The map sends the room's outline
+along with the spot (`poly`) and you stay inside that, so you never end up in the next room. Where there is no
+space beside it, you stand where you tapped.
 
 ## Options
 

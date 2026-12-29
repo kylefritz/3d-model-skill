@@ -25,7 +25,7 @@ first:
   - {id: dining-pendant, name: Pendant, type: light, room: dining, at: [7' 3", 22' 9"], size: [18", 18", 12"], z: 5' 6"}
   - {id: kitchen-light, name: Ceiling light, type: light, room: kitchen, at: [9' 11", 37' 5"], size: [14", 14", 5"], z: 8' 9"}
 second:
-  - {id: front-bed, name: Queen bed, type: furniture, room: front-bedroom, at: [4' 10", 8' 10"], size: [64", 84", 48"],
+  - {id: front-bed, name: Queen bed, type: furniture, room: front-bedroom, at: [5' 4", 8' 10"], size: [64", 84", 48"],
      parts: [[2, 62, 2, 82, 0, 24], [0, 64, 82, 84, 0, 48]]}
   - {id: front-dresser, name: Dresser, type: furniture, room: front-bedroom, at: [1' 1", 3'], size: [19", 60", 34"]}
   - {id: back-bed, name: Full bed, type: furniture, room: back-bedroom, at: [1' 3", 18'], size: [79", 56", 44"],

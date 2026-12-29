@@ -7,9 +7,9 @@
     uv run tools/check_minimap.py http://localhost:8000/ [--shots DIR]
 
 Taps rooms on both floors, the porch, the yard and the rear-door point, and checks each tap
-ends in Walk, standing on that floor at that spot, with the map's marker there too. On the
-phone the map starts as a "Map" pill, opens clear of the walk pad, and the big map folds
-back after a pick. Then the same in short windows (a phone on its side, a shallow desktop
+ends in Walk, standing on that floor at that spot, with the map's marker there too. A tap on
+a neighbor's house must not put you inside it. On the phone the map starts as a "Map" pill,
+opens clear of the walk pad, and the big map folds back after a pick. Then the same in short windows (a phone on its side, a shallow desktop
 window), where the plan once had no height at all. Headless WebGL is slow, so it waits on
 state, never on a fixed time.
 """
@@ -71,6 +71,36 @@ def go(page, label, sheet, place, floor, tap, off=(0.0, 0.0)):
     return cam
 
 
+# is a neighbor's house over your head? Judged from the model itself, not with the page's own way to find a floor
+NEXT_DOOR = """() => { const {THREE, camera, root} = viewer, down = new THREE.Raycaster(camera.position.clone().setY(100), new THREE.Vector3(0, -1, 0));
+  const roof = down.intersectObject(root.getObjectByName('context'), true)[0]; return !!roof && roof.point.y > camera.position.y; }"""
+
+ROOM_AHEAD = """() => { const {THREE, camera, root} = viewer; return new THREE.Raycaster(camera.position, camera.getWorldDirection(new THREE.Vector3())).intersectObject(root, true)[0]?.distance ?? 99; }"""
+
+
+def next_door(page, label, tap, shots):
+    """The neighbors' houses are plain blocks let into the ground, with one-sided faces: from above there's a roof, and then lawn."""
+    for what, at, beside in (("the middle of a neighbor's house", (5.8, 5.6), False), ("the front corner of one", (5.6, 0.4), True)):
+        page.click(".mm-tabs button[data-sheet='lot']")
+        page.wait_for_function("viewer.map.sheet() === 'lot'")
+        if not tap:
+            page.keyboard.press("Escape")
+        x, y = page.evaluate(AT, at)
+        (page.touchscreen.tap if tap else page.mouse.click)(x, y)
+        try:   # on foot, and no more than a step or two from where you tapped
+            page.wait_for_function("([x, y]) => viewer.controls.walk.on && Math.hypot(viewer.camera.position.x - x, -viewer.camera.position.z - y) < 1.2", arg=at, timeout=20000)
+            there = True
+        except Exception:
+            there = False
+        cam = page.evaluate("[viewer.camera.position.x, -viewer.camera.position.z, viewer.camera.position.y]")
+        check(there and not page.evaluate(NEXT_DOOR), f"{label}: a tap on {what} doesn't put you inside it (eye at {cam[0]:.2f}, {cam[1]:.2f}, {cam[2]:.2f} up)")
+        check((cam[2] < 1.5) == beside, f"{label}: {'beside it, on the ground' if beside else 'on its roof'}")
+        check(page.evaluate(ROOM_AHEAD) > 1, f"{label}: with something to see, not a wall in your face")
+        if shots:
+            page.wait_for_timeout(500)
+            page.screenshot(path=str(shots / f"minimap-{label}-next-door-{'edge' if beside else 'middle'}.png"))
+
+
 def ready(page, base, query=""):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -106,6 +136,7 @@ def desktop(browser, base, shots):
             page.wait_for_timeout(500)
             page.screenshot(path=str(shots / f"minimap-desktop-{place}.png"))
     check(page.is_visible(".vc-pad") and not page.evaluate(OVERLAP, [".mm-card", ".vc-pad"]), "desktop: walking, the map is clear of the walk pad")
+    next_door(page, "desktop", False, shots)
     # the house on the lot sheet opens its plan
     page.click(".mm-tabs button[data-sheet='lot']")
     x, y = page.evaluate(AT, page.evaluate("viewer.contract.minimap.focus"))
@@ -153,6 +184,7 @@ def phone(p, browser, base, shots):
     for sel, what in ((".vc-stick", "joystick"), (".vc-rise", "up/down"), (".vc-finish", "Stop walking")):
         check(page.evaluate(ON_TOP, sel), f"phone: walking, the {what} is on top")
         check(not page.evaluate(OVERLAP, [".mm-card", sel]), f"phone: the map is clear of the {what}")
+    next_door(page, "phone", True, shots)
     # bigger: nearly the full width; a pick folds it back so you see where you landed
     page.tap(".mm-size")
     page.wait_for_function("viewer.map.el.dataset.state === 'big'")

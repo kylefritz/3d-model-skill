@@ -216,7 +216,7 @@ const refs = mountPhotos({
   onChange() {},                        // refit the camera, update the link
   onPins(on) {},                        // remember the Pins checkbox
   blocked: () => false,                 // commenting or touring: taps aren't ours
-  // pinColor: {existing: 0x2f5d62},    // one colour for all, or one for each era; orange if not said
+  // pinColor: {existing: 0x2f5d62},    // one color for all, or one for each era; orange if not said
   // pinMin: 0.15,                      // how small a pin gets close up: 0.7 (42 cm) unless you say; less for photos taken indoors
 });
 panel.append(refs.section());           // the list

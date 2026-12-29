@@ -71,7 +71,7 @@ def brief(p):
 
 
 def on_foot(page, who, room, tap, shots):
-    """Into a room by the mini map, a few steps and a turn, then a reload."""
+    """Into a room by the mini map, a turn and up off the floor with E, then a reload."""
     page.click(".mm-tabs button[data-sheet='first']")
     x, y = page.evaluate(AT, room)
     (page.touchscreen.tap if tap else page.mouse.click)(x, y)
@@ -81,6 +81,9 @@ def on_foot(page, who, room, tap, shots):
         page.keyboard.down("ArrowLeft")
         wait(page, "viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).distanceTo(window.d0) > 0.3")
         page.keyboard.up("ArrowLeft")
+        page.keyboard.down("e")   # up off the floor: a reload is as high
+        wait(page, "viewer.controls.walk.probe().lift > 0.5")
+        page.keyboard.up("e")
     check(wait(page, CAUGHT_UP), f"{who}: the address says where you stand ({page.evaluate('location.search')})")
     here = page.evaluate(POSE)
     if shots:

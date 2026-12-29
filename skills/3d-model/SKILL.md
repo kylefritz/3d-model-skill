@@ -504,6 +504,9 @@ the photo over the model and a slider between them.
 - **The photo goes right after the canvas** in the page: over the picture, under every
   panel. The card sits where the walk pad goes and steps aside for a walk; it never covers
   the mini map or the joystick. Moving away takes the photo off; pins hide during tours.
+- **Dated states with photos of their own** (before a renovation, today): pass `era`, the state on
+  screen, and call `refs.setEra()` when it changes, so the list and the pins go with it. Leave it
+  out when one set of photos serves every state.
 - **Test it in a browser, desktop and phone** (`tools/check_photos.py`): open a photo, the
   camera is at its `at`, known corners land where the photo's pinhole puts them, the slider,
   prev and next, `?photo=<id>`, and leaving gives the controls back.

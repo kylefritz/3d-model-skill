@@ -12,13 +12,14 @@ of material (lit or not, see-through or not, textured, shadowed) is its own shad
 browser compiles each one before the first picture. This counts the programs, from outside: it wraps
 WebGL before the page runs, so any three.js page works and nothing has to be exposed.
 
-- programs    shader programs linked by the time the page went quiet. The same on every machine.
+- programs    shader programs linked by the time the page went quiet. Nearly the same everywhere: the
+              example links 6 on a Mac and 8 on a Linux software renderer
 - late        of those, linked more than a second after the first picture: a stutter later on
 - frozen      the longest single block of the main thread up to a second after the last shader, and all
               of them over 50 ms added up
 - loaded      bytes over the network, and the largest files
 
-Programs and bytes are facts about the page and can be held to a limit. The times are this machine's,
+Programs and bytes barely depend on the machine, so they can be held to a limit with a little room. The times are this machine's,
 on its own graphics chip (or a software one, which it says): compare them with each other, before and
 after, never with a phone's. Each page is loaded --runs times in a fresh profile; the median is shown.
 """

@@ -78,11 +78,13 @@ events: `Object.assign(new THREE.EventDispatcher(), {target, enabled: true, …}
 since 3d-model-skill #47, where a move by the keys began to send `start` and `end`. Without it the first such
 move throws "orbit.dispatchEvent is not a function".
 
-Returns `{walk, fov, help, flyTo, update, lookTarget, active, moving, touch, hookErrors, keys, destroy}`:
+Returns `{walk, fov, help, flyTo, settle, update, lookTarget, active, moving, touch, hookErrors, keys, destroy}`:
 
 - `lookTarget(ahead = 3)`: what the camera looks at, in walk and orbit alike. `orbit.target`
   goes stale while walking, so links and sightline tests (`cutBlockers`) should use this.
 - `active()`: whether the keys are the viewer's right now (see below).
+- `settle()`: call it first when the site flies to its views with its own code. Let go of a drag and the view
+  glides on for a moment; what is left of that would turn the place you go to. `flyTo()` and Walk do it themselves.
 
 - `walk.start({eye, target, floor})`, `walk.stop()` (stays where you are), `walk.toggle()`,
   `walk.on`, `walk.pace()`, `walk.probe()`. You start at standing height, or `lift` meters over it:

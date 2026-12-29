@@ -83,7 +83,8 @@ space beside it, you stand where you tapped.
 | `headroom` | 1.9 | meters |
 
 On a site with a scan or stairs, give it the same floors that Walk stands on, and the same `ground`. Add what
-you could end up inside of, such as the houses next door: `root: () => [...floorMeshes, neighbors]`.
+you could end up inside of, such as the houses next door, and furniture if it is a layer of its own: without it a
+tap in the kitchen can put you inside the fridge. `root: () => [...floorMeshes, neighbors, furniture]`.
 
 Something a site knows better (a ramp that the map calls flat) goes in front of `go`:
 

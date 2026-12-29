@@ -175,7 +175,7 @@ const reach = lift => Math.max(-1.2, Math.min(8, lift));   // how far Q and E ta
 
 // ---------------------------------------------------------------- mount
 /**
- * mountControls({THREE, camera, orbit, canvas, ...}) -> {walk, fov, keys, help, flyTo, update, lookTarget, active, moving, hookErrors, destroy}
+ * mountControls({THREE, camera, orbit, canvas, ...}) -> {walk, fov, keys, help, flyTo, settle, update, lookTarget, active, moving, hookErrors, destroy}
  *
  * Every hook is guarded (guardHooks): one that throws warns once and walk carries on without it.
  *
@@ -425,6 +425,7 @@ export function mountControls(o) {
   const ease = t => 1 - (1 - t) ** 3;
   // Let go of a drag and the view glides on (OrbitControls' damping), a little less every frame. What is left of that
   // would turn the place you go to next, for longer the slower the device. update() drops it with the damping off.
+  // A site that moves the camera itself calls this first.
   function settle() {
     const eye = camera.position.clone(), way = camera.quaternion.clone(), target = orbit.target.clone(), damped = orbit.enableDamping;
     orbit.enableDamping = false; orbit.update(); orbit.enableDamping = damped;
@@ -656,7 +657,7 @@ export function mountControls(o) {
   }
 
   return {
-    walk, fov, help, flyTo, update, lookTarget, active, keys: KEYMAP, extraKeys: extra,
+    walk, fov, help, flyTo, settle, update, lookTarget, active, keys: KEYMAP, extraKeys: extra,
     moving: () => !!(fly || glide),
     touch: () => ({pointers: pointers.size, walking, glide: !!glide}),
     hookErrors: guarded.threw,   // the hooks that have thrown (each warned once in the console)

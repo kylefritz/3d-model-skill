@@ -133,8 +133,8 @@ and the work log".
 
 All of it is the shared module in `site/viewer-controls/` (its README has the API and the
 key table); `app.js` only tells it what's solid, what the views are and what P and the sun
-keys do. A first visit (nothing in the link) opens on the first view; Walk from there goes in
-the door the contract's `entrance` names, on the floor it gives.
+keys do. A plain link opens on the first view; Walk from that view goes in the door the
+contract's `entrance` names, on the floor it gives.
 
 Orbit by default, at `rotateSpeed` 0.45 so a swipe doesn't spin the house. The same keys work
 in both modes: **W/S** forward and back (move in and out), **A/D** step or slide sideways and
@@ -186,11 +186,14 @@ only behind sign-in) are in [photos.md](photos.md).
   render every room and look. Mark these views `inside: true`.
 - **Inside views widen the lens** on a narrow phone instead of backing the camera out
   through the wall.
-- **A first visit opens on an overview, never on foot.** An empty link shows the first view;
-  pressing Walk from there starts at the main entrance. Only a link copied on foot opens on
-  foot. Test for the empty link before anything writes to the address (setting the opening view
-  adds `view=`), and give the walk start an explicit floor height, or it lands on an upper floor
-  that sits over the entrance.
+- **A plain link opens on an overview, never on foot.** It shows the first view; pressing Walk
+  from there starts at the main entrance. Only a link copied on foot opens on foot. Give the walk
+  start an explicit floor height, or it lands on an upper floor that sits over the entrance.
+- **Walk from the opening view goes by where you stand, not by whether it's a first visit.** Set
+  that view on every load, keep where the camera lands (the orbit lifts an eye that is lower than
+  what it looks at), and compare when someone presses Walk. "Was the link empty?" is true once: the
+  page writes its own address, so after a reload it isn't, and Walk started wherever the camera
+  was. Six viewers were written that way, this one included.
 - **Interior doors** can be left out when they don't help anyone read the model, or drawn
   semi-transparent so they don't block the view. One shut door that "was just blocking
   stuff" got removed. Exterior doors stay solid.

@@ -164,11 +164,11 @@ then `app.js`, and only then learns that `app.js` imports `GLTFLoader.js`, which
 phone every layer is another trip to the server, 150 ms or more, before a byte of the model moves.
 
 `tools/preload_hints.py` reads the page, follows every static `import` however deep, and writes
-the list into `<head>` so all of it starts at once:
+the list of scripts into `<head>` so all of them start at once:
 
 ```
-$ python3 tools/preload_hints.py site/index.html --fetch controls.json --fetch model/house.glb
-preload_hints: site/index.html: wrote 13 modules, 2 files
+$ python3 tools/preload_hints.py site/index.html
+preload_hints: site/index.html: wrote 12 modules
 ```
 
 ```html
@@ -177,26 +177,40 @@ preload_hints: site/index.html: wrote 13 modules, 2 files
 <link rel="modulepreload" href="vendor/three.module.js">
 <link rel="modulepreload" href="vendor/GLTFLoader.js">
 …
-<link rel="preload" href="model/house.glb" as="fetch" crossorigin>
 <!-- preload:end -->
 ```
 
 - **Modules** are found for you. `import("x.js")`, which loads later, is left out on purpose.
-- **`--fetch`** is for the model and data the page loads with `fetch()` on *every* visit (three's
-  loaders use `fetch()`). Don't list a file that depends on a setting or on the link someone
-  opened: the browser would download it for nothing. In the example that is `house.glb` (the
-  shell) but none of `options/*.glb`.
+  The example loads its GLB exporter that way, on the first "Download this design": 19 KB that
+  most visits never need.
 - The block goes right after the import map. A module preloaded before the map can't have its
   `"three"` looked up, and the page stays blank; the script refuses a page laid out that way.
-- `make build` rewrites it and `make check` fails when it is out of date (`--check`), so adding an
-  import can't leave the list behind. It changes nothing outside its two marker comments.
-- It saves trips, not bytes, and the model's own files are untouched. A page that is already
-  cached gains the most: its files are still checked with the server, and now in one trip instead
-  of four.
+- `make build` rewrites it and `make check` fails when it is out of date (`--check`, which reads
+  only the page and its scripts, so it runs before any build). It changes nothing outside its two
+  marker comments.
+- It saves trips, not bytes.
 
-Measured on a mid-range phone's terms (9 Mbit/s, 150 ms a trip, processor four times slower):
-the example house here shows its model at 2.6 s instead of 3.9 s on a first visit, and at 2.2 s
-instead of 3.0 s on a return visit, with the same 28 requests and the same bytes (median of three runs each).
+**Scripts only. Don't preload the model or data with `<link rel="preload" as="fetch">`.** It looks
+like the same idea, and in Chrome it works: the model starts with the page and the later `fetch()`
+picks it up. Safari never hands such a file to the `fetch()` that asks for it later. It asks the
+server again, and if the first copy is still arriving, as a model on a phone is, it downloads the
+whole file a second time. An earlier version of this script wrote those lines (`--fetch`); the
+option is gone, and the script now refuses a page that has such a line by hand.
+
+Measured on the example house with a slow server that counts what it sends (150 ms a trip,
+9 Mbit/s, median of three first visits each, Playwright's Chromium and WebKit):
+
+| page | Chromium | WebKit | sent, Chromium | sent, WebKit |
+|---|---|---|---|---|
+| no hints | 3.1 s | 3.3 s | 1.23 MB | 1.22 MB |
+| scripts only (what the script writes) | 2.9 s | 3.3 s | 1.23 MB | 1.22 MB |
+| scripts, model and data (`as="fetch"`, removed) | 2.4 s | 3.3 s | 1.23 MB | **1.71 MB**, three files twice |
+
+So the script list is safe everywhere but worth little by itself on a first visit here (0.1 s in
+Chromium, nothing in WebKit; on a return visit WebKit shows the model at 2.4 s instead of 3.2 s).
+Most of the gain was the model starting early, and that needs a way that works in both engines:
+start the `fetch()` in the page's head and hand the same response to the loader. Measure any such
+change in WebKit as well as Chromium, counting requests and bytes at the server, not only time.
 
 ## Size, stats and the work log
 

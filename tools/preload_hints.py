@@ -2,20 +2,20 @@
 """Tell the browser, in the page itself, every file the first picture needs.
 
     python3 tools/preload_hints.py site/index.html                      # rewrite the hints in place
-    python3 tools/preload_hints.py site/index.html --fetch model/house.glb --fetch data/site.json
-    python3 tools/preload_hints.py site/index.html --check --fetch ...  # fail if they are out of date; needs no build
+    python3 tools/preload_hints.py site/index.html --check              # fail if they are out of date; needs no build
 
 Why: a page built from ES modules finds its files one layer at a time. The browser reads index.html, then
 app.js, and only then learns that app.js imports GLTFLoader.js, which imports BufferGeometryUtils.js. And the
 model isn't asked for until all of that has run. On a phone each layer is one more trip to the server
-(150 ms and up), before a single byte of the model moves. With the hints every file starts at once.
+(150 ms and up), before a single byte of the model moves. With the hints every script starts at once.
 
 It writes, between two marker comments in <head>:
   <link rel="modulepreload">  for every module the page's scripts import, however deep (static imports only)
-  <link rel="preload" as="fetch" crossorigin>  for each --fetch file: the model and data the page always loads
 
-A --fetch file must be one the page loads on every visit, with fetch() (three's loaders do). A file that
-depends on a setting or a link doesn't belong: the browser would download it for nothing.
+Scripts only, never the model or data. <link rel="preload" as="fetch"> looks like the way to start the model
+early too, but Safari never hands such a file to the fetch() that asks for it later: it downloads the file a
+second time, in full if the first copy is still arriving. Chrome uses it once. So this script writes no such
+line and refuses a page that has one by hand (docs/publish.md has the measurements).
 
 Standard library only. Reads the files beside the page; changes only the page, and only between its markers.
 """
@@ -29,6 +29,8 @@ from pathlib import Path
 START = "<!-- preload:start (tools/preload_hints.py writes these; make build keeps them current) -->"
 END = "<!-- preload:end -->"
 BLOCK = re.compile(r"[ \t]*<!-- preload:start\b.*?<!-- preload:end -->[ \t]*\n?", re.S)
+# a model or data file preloaded for fetch(): Safari never uses it and downloads the file again
+FETCHED = re.compile(r"""<link\b(?=[^>]*\brel=["']?preload\b)(?=[^>]*\bas=["']?fetch\b)[^>]*>""", re.I)
 IMPORTMAP = re.compile(r'<script\b[^>]*\btype=["\']importmap["\'][^>]*>(.*?)</script>', re.S | re.I)
 MODULE_SRC = re.compile(r'<script\b(?=[^>]*\btype=["\']module["\'])[^>]*\bsrc=["\']([^"\']+)["\']', re.I)
 MODULE_INLINE = re.compile(r'<script\b(?=[^>]*\btype=["\']module["\'])(?![^>]*\bsrc=)[^>]*>(.*?)</script>', re.S | re.I)
@@ -103,21 +105,20 @@ def modules(page, html):
     return order
 
 
-def block(page, html, fetches, there=True):
+def block(page, html):
     lines = [START]
     lines += [f'<link rel="modulepreload" href="{m}">' for m in modules(page, html)]
-    for f in fetches:
-        if there and not (page.parent / on_disk(f)).is_file():
-            raise SystemExit(f"preload_hints: {page.parent / f} is not there, so the page can't load it on every visit")
-        lines.append(f'<link rel="preload" href="{f}" as="fetch" crossorigin>')
     lines.append(END)
     return "\n".join(lines) + "\n"
 
 
-def rewrite(page, fetches, there=True):
+def rewrite(page):
     html = page.read_text(encoding="utf-8")
     bare = BLOCK.sub("", html, count=1)
-    new = block(page, bare, fetches, there)
+    twice = FETCHED.search(bare)
+    if twice:
+        raise SystemExit(f"preload_hints: {page} has {twice.group(0)}: Safari downloads that file twice (docs/publish.md); delete the line")
+    new = block(page, bare)
     # After the import map: a module preloaded before it can't have its "three" looked up, and the page stays blank.
     m = IMPORTMAP.search(bare)
     if m:
@@ -137,19 +138,18 @@ def rewrite(page, fetches, there=True):
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("page", type=Path)
-    a.add_argument("--fetch", action="append", default=[], metavar="FILE", help="a file the page always loads with fetch(), from the page's folder")
     a.add_argument("--check", action="store_true", help="change nothing; fail if the hints are out of date")
     o = a.parse_args()
-    # --check only compares the list, so it can run on a fresh checkout, before the build has made the --fetch files
-    old, new = rewrite(o.page, o.fetch, there=not o.check)
-    n = new.count('rel="modulepreload"'), new.count('rel="preload"')
+    # it reads only the page and its scripts, so --check runs on a fresh checkout, before any build
+    old, new = rewrite(o.page)
+    n = new.count('rel="modulepreload"')
     if old == new:
-        print(f"preload_hints: {o.page}: {n[0]} modules, {n[1]} files, up to date")
+        print(f"preload_hints: {o.page}: {n} modules, up to date")
     elif o.check:
         sys.exit(f"preload_hints: {o.page} is out of date: run `make build` (or this script without --check)")
     else:
         o.page.write_text(new, encoding="utf-8")
-        print(f"preload_hints: {o.page}: wrote {n[0]} modules, {n[1]} files")
+        print(f"preload_hints: {o.page}: wrote {n} modules")
 
 
 if __name__ == "__main__":

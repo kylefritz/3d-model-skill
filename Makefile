@@ -1,14 +1,11 @@
 .PHONY: build hints-check geometry drawings diagram-data test-diagrams break-diagrams sheets test-sheets scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
-# what site/index.html always loads with fetch(), so the browser can start on it with the page (docs/publish.md)
-PRELOAD = --fetch controls.json --fetch stats.json --fetch model/house.glb
-
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
-	python3 -B tools/preload_hints.py site/index.html $(PRELOAD)
+	python3 -B tools/preload_hints.py site/index.html
 
 hints-check:      ## is the committed page's preload list current? Runs first in `make check`, before `build` rewrites it
-	python3 -B tools/preload_hints.py site/index.html --check $(PRELOAD)
+	python3 -B tools/preload_hints.py site/index.html --check
 
 geometry: build   ## do the parts fit: overlaps, floating parts, doors that hit something, faces that flicker (docs/geometry-check.md)
 	uv run model/geometry.py

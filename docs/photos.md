@@ -27,6 +27,10 @@ and a few hooks.
   with photos get a filter.
 - **Pins in the model**: a small cone at each camera, pointing the way the photo looks. Tap
   one for the photo's card. A checkbox hides them (`?pins=0`).
+- **Dated states** (before a renovation and today, say), each with photos of its own: with the `era`
+  option the list opens on the photos of the state on screen and goes along when the state changes,
+  until someone picks another. Only that state's pins show. Leave it out when one set of photos
+  serves every state, as in the example, where today's photos are laid over the proposal too.
 - **Stand here** (or tapping a thumbnail) flies the camera to the photo's position and
   heading, sets the view angle so the model is the same size as the photo, shows the model
   as it was when the photo was taken (`era`), and lays the photo over it.
@@ -205,16 +209,20 @@ const refs = mountPhotos({
   THREE, scene, camera, orbit, controls, canvas,
   photos: contract.photos,
   eras: {existing: 'Existing', proposed: 'Proposed'},
+  // era: state,                        // the state on screen, when each has photos of its own (above)
   area: () => ({w, h, cx, cy, maxH}),   // where the picture goes (below)
   matchEra: async photo => {},          // show the model as it was when the photo was taken
   beforeStand() {},                     // stop a tour, clear a plan cut, close a sheet
   onChange() {},                        // refit the camera, update the link
   onPins(on) {},                        // remember the Pins checkbox
   blocked: () => false,                 // commenting or touring: taps aren't ours
+  // pinColor: {existing: 0x2f5d62},    // one colour for all, or one for each era; orange if not said
+  // pinMin: 0.15,                      // how small a pin gets close up: 0.7 (42 cm) unless you say; less for photos taken indoors
 });
 panel.append(refs.section());           // the list
 refs.tick();                            // every frame
 refs.layout();                          // on resize
+refs.setEra(state);                     // with `era`: when the state on screen changes, matchEra's change included
 ```
 
 `site/app.js` does this in `mountRefs()`. Three things have to agree for the photo and the
@@ -232,7 +240,7 @@ model to line up, and all three are the viewer's:
   start-up code stands in it when the link has one.
 
 The returned object is `{section, tick, layout, stand, leave, select, standing, selected,
-fov, opacity, tap, setPins, hide, byId, card, over, destroy}`. `window.viewer.refs` exposes it
+fov, opacity, tap, setPins, setEra, hide, byId, card, over, destroy}`. `window.viewer.refs` exposes it
 for tests.
 
 ## Layout
@@ -254,7 +262,8 @@ is at its `at` and heading, the photo shows, and the model's known corners land 
 photo's own pinhole puts them (the same projection `tools/solve_camera.py` solves, compared
 with three.js to the pixel). Then the slider, prev and next, `?photo=<id>`, P under a photo,
 a pin, a drag, Esc, Walk, and that the card never overlaps the mini map, the walk pad or the
-joystick. It checks the north indicator too. CI runs it.
+joystick. It checks the north indicator too, and a model with dated states: a second viewer
+on the page, with the example's photos shared out between made-up years. CI runs it.
 
 Things that went wrong, worth checking on a new site:
 

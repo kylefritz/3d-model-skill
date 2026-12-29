@@ -12,8 +12,9 @@ the model and lines up with it (the same pinhole tools/solve_camera.py solves, t
 slider changes its opacity, prev and next change the photo, `?photo=<id>` opens one directly, and
 leaving gives the controls back. The photo's card never overlaps the mini map, the walk pad or
 the joystick. Then the north indicator: the needle follows the camera, the N stays upright, and
-it agrees with the mini map's north arrow. Headless WebGL is slow, so it waits on state, never
-on a fixed time.
+it agrees with the mini map's north arrow. Then a model with dated states, each with photos of its
+own: the list and the pins go with the state on screen. Headless WebGL is slow, so it waits on
+state, never on a fixed time.
 """
 
 import math
@@ -239,6 +240,92 @@ def desktop(browser, base, shots):
     page.close()
 
 
+# A second photo viewer on the page, with the example's three photos shared out between made-up states: two from 2020, one from today
+STATES = """async more => { const {mountPhotos} = await import(new URL('photos/photos.js', document.baseURI)), v = viewer, [a, b, c] = v.contract.photos;
+  window.two?.destroy(); v.refs.hide(true);
+  const scene = new v.THREE.Group(); v.scene.add(scene);
+  window.two = mountPhotos({THREE: v.THREE, scene, camera: v.camera, orbit: v.orbit, controls: v.controls, canvas: v.renderer.domElement,
+    photos: [{...a, era: 'then'}, {...b, era: 'now'}, {...c, era: 'then'}], eras: {then: '2020', now: 'Today', plan: 'Planned'}, matchEra: async p => window.two.setEra(p.era), ...more});
+  window.twoPins = () => scene.getObjectByName('photo-pins').children.filter(m => m.visible);
+  document.querySelector('fieldset.photos').replaceWith(two.section()); }"""
+LISTED = """() => { const f = document.querySelector('fieldset.photos'); return {photos: [...f.querySelectorAll('.ph-thumb')].map(b => b.dataset.id), on: f.querySelector('[data-era][aria-pressed=true]')?.textContent ?? null,
+  picks: [...f.querySelectorAll('[data-era]')].map(b => b.textContent), says: f.querySelector('.ph-none')?.textContent ?? null, pins: twoPins().map(m => m.userData.photo.id), colours: [...new Set(twoPins().map(m => m.material.color.getHexString()))]}; }"""
+
+
+def states(browser, base, shots):
+    """A model with dated states, each with its own photos (`era` and setEra)."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = ready(page, base, "?view=street")
+    a, b, c = (p["id"] for p in page.evaluate("viewer.contract.photos"))
+    then, now, every = [a, c], [b], [a, b, c]
+    pick = lambda text: page.click(f"fieldset.photos [data-era]:has-text('{text}')")
+
+    def shows(label, listed, on, pins, colour=None):
+        got = page.evaluate(LISTED)
+        check(got["photos"] == listed and got["on"] == on, f"{label}: the list is on {got['on']}, {len(got['photos'])} photos")
+        check(got["pins"] == pins, f"{label}: {len(got['pins'])} pins")
+        if colour:
+            check(got["colours"] == [colour], f"{label}: the pins' colour is {got['colours']}")
+        return got
+
+    # left out, nothing changes: every photo and every pin, whatever is on screen
+    page.evaluate(STATES, {})
+    shows("no era given", every, "All", every, "c4561a")
+
+    page.evaluate(STATES, {"era": "now", "pinColor": {"then": 0x2F5D62}, "pinMin": 0.15})
+    shows("states: opens on today's", now, "Today (1)", now, "c4561a")
+    if shots:
+        page.locator("fieldset.photos").scroll_into_view_if_needed()
+        page.screenshot(path=str(shots / "photos-states-today.png"))
+    page.evaluate("two.setEra('then')")
+    shows("states: the model goes to 2020, the list too", then, "2020 (2)", then, "2f5d62")
+    if shots:
+        page.locator("fieldset.photos").scroll_into_view_if_needed()
+        page.screenshot(path=str(shots / "photos-states-2020.png"))
+    pick("All")
+    shows("states: All", every, "All", then)
+    page.evaluate("two.setEra('now')")
+    shows("states: All stays when the model changes; the pins go with it", every, "All", now)
+    pick("2020")
+    page.evaluate("two.setEra('plan')")
+    shows("states: so does another state's list", then, "2020 (2)", [])
+    page.evaluate("two.setEra('then')")
+    pick("2020")
+    page.evaluate("two.setEra('now')")
+    shows("states: picking the state on screen follows it again", now, "Today (1)", now)
+    page.evaluate("two.setEra('plan')")
+    got = shows("states: one without photos", [], "Planned (0)", [])
+    check(got["says"] == "None from this era yet." and got["picks"] == ["2020 (2)", "Today (1)", "Planned (0)", "All"], f"states: it says so ({got['says']}), and the others are a tap away")
+
+    # a photo from another state: the model goes there (matchEra), and the list and the card's count go along
+    page.evaluate("id => two.stand(two.byId(id), {instant: true})", c)
+    check(wait(page, "id => two.standing()?.id === id", c), "states: standing in a photo from 2020")
+    got = page.evaluate(LISTED)
+    count = page.locator(".ph-card:not([hidden]) .ph-step i").inner_text()
+    check(got["on"] == "2020 (2)" and count == "2/2", f"states: the list is on {got['on']}, the card counts {count}")
+    page.evaluate("two.leave()")
+    pick("All")
+    count = page.locator(".ph-card:not([hidden]) .ph-step i").inner_text()
+    check(count == "3/3", f"states: with All picked, the open card counts {count}")
+    page.evaluate("two.select(null)")
+    pick("2020")
+
+    # a state that `eras` has no name for keeps the list as it was
+    page.evaluate("two.setEra('sketch')")
+    shows("states: one without a name", then, "2020 (2)", [])
+    page.evaluate("two.setEra('then')")
+
+    # beside a pin: as small as the page asks for, or 0.7 as ever
+    beside = """id => { const p = two.byId(id), m = twoPins().find(m => m.userData.photo === p); viewer.camera.position.copy(m.position); viewer.camera.position.y += 1; two.tick(); return m.scale.x; }"""
+    small = page.evaluate(beside, a)
+    page.evaluate(STATES, {"pinColor": 0x2F5D62})
+    shows("one colour for all", every, "All", every, "2f5d62")
+    usual = page.evaluate(beside, a)
+    check(abs(small - 0.15) < 1e-6 and abs(usual - 0.7) < 1e-6, f"states: a metre from a pin it is {small:.2f} of its size with pinMin 0.15, and {usual:.2f} without")
+    check(not errors, f"states: no page errors {errors[:2]}")
+    page.close()
+
+
 def phone(p, browser, base, shots):
     page = browser.new_page(**p.devices["iPhone 13"])
     errors = ready(page, base, "?view=street")
@@ -315,6 +402,7 @@ def main():
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         desktop(browser, base, shots)
         phone(p, browser, base, shots)
+        states(browser, base, shots)
         browser.close()
     if failures:
         print(f"{len(failures)} failed")

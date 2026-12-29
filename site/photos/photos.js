@@ -10,14 +10,19 @@
 //     THREE, scene, camera, orbit, controls, canvas,
 //     photos: contract.photos,           // [{id, era, title, source, note, weak, at: [x, y, z], heading, pitch, roll, vfov, aspect, img, thumb, fit_px}]
 //     eras: {existing: 'Existing'},      // labels for `era`; two or more with photos get a filter
+//     era: 'existing',                   // only for a model whose states each have photos of their own: the state on screen.
+//                                        // The list opens on that state's photos and only its pins show
 //     area: () => ({w, h, cx, cy, maxH}), // where the picture goes: free width, the window's height, its centre, and
 //                                        // optionally a smaller height to fit the photo in (px)
 //     matchEra: async photo => {},       // show the model as it was when the photo was taken
 //     beforeStand() {}, onChange() {}, onPins(on) {}, blocked: () => bool,
 //     pins: true,                        // show the pins to begin with
+//     pinColor: 0xc4561a,                // or one for each era: {existing: 0x2f5d62}
+//     pinMin: 0.7,                       // how small a pin gets close up (1 is 60 cm long); 0.15 suits photos taken in the rooms
 //   });
 //   panel.append(refs.section());        // the list, for the site's panel
 //   refs.tick(); refs.layout();          // every frame; on resize
+//   refs.setEra('proposed');             // with `era`: when the state on screen changes
 //   hooks.baseFov: () => refs.standing() ? {fov: refs.fov(), fitted: true} : ...
 //
 // Photo coordinates are the model's (meters, x and y in plan, z up; heading in degrees clockwise
@@ -35,7 +40,9 @@ export function mountPhotos(o) {
   const dirOf = p => { const h = p.heading * rad, t = (p.pitch || 0) * rad; return new THREE.Vector3(Math.sin(h) * Math.cos(t), Math.sin(t), -Math.cos(h) * Math.cos(t)); };
 
   let selected = null, standing = null, overlayOn = true, opacity = 0.6;
-  let filter = 'all', pinsOn = o.pins ?? true, pinsHidden = false;
+  // the state on screen, whose photos the list shows, and whether the list goes along with the state (until someone picks another)
+  let era = o.era ?? null, filter = eras[era] ? era : 'all', follow = true, listEl = null;
+  let pinsOn = o.pins ?? true, pinsHidden = false;
   let lensBefore = null, polarBefore = null;
   const shown = () => photos.filter(p => filter === 'all' || p.era === filter);
 
@@ -48,9 +55,11 @@ export function mountPhotos(o) {
   const cone = new THREE.ConeGeometry(0.22, 0.6, 14);
   cone.rotateX(-Math.PI / 2);   // the tip leads along -Z, the way lookAt aims an object
   cone.translate(0, 0, -0.3);
-  const mats = {pin: new THREE.MeshBasicMaterial({color: o.pinColor ?? 0xc4561a}), on: new THREE.MeshBasicMaterial({color: 0xffffff})};
+  const tint = e => { const c = o.pinColor ?? 0xc4561a; return c.constructor === Object ? c[e] ?? 0xc4561a : c; };
+  const picked = new THREE.MeshBasicMaterial({color: 0xffffff}), mats = {};
+  const matOf = p => mats[p.era] ??= new THREE.MeshBasicMaterial({color: tint(p.era)});
   for (const p of photos) {
-    const m = new THREE.Mesh(cone, mats.pin);
+    const m = new THREE.Mesh(cone, matOf(p));
     m.position.copy(web(p.at));
     m.lookAt(m.position.clone().add(dirOf(p)));
     m.userData.photo = p;
@@ -58,8 +67,9 @@ export function mountPhotos(o) {
   }
   function showPins() {
     for (const m of pins.children) {
-      m.visible = pinsOn && !pinsHidden && !standing;
-      m.material = m.userData.photo === selected ? mats.on : mats.pin;
+      const p = m.userData.photo;
+      m.visible = pinsOn && !pinsHidden && !standing && (era == null || p.era === era);
+      m.material = p === selected ? picked : matOf(p);
     }
   }
   const ray = new THREE.Raycaster();
@@ -142,7 +152,7 @@ export function mountPhotos(o) {
   const want = new THREE.Vector3(), look = new THREE.Vector3();
   function tick() {
     // pins keep about the same size on screen, near or far
-    for (const m of pins.children) if (m.visible) m.scale.setScalar(Math.min(5, Math.max(0.7, camera.position.distanceTo(m.position) * 0.022)));
+    for (const m of pins.children) if (m.visible) m.scale.setScalar(Math.min(5, Math.max(o.pinMin ?? 0.7, camera.position.distanceTo(m.position) * 0.022)));
     if (!standing) return;
     want.copy(web(standing.at));
     camera.getWorldDirection(look);
@@ -192,19 +202,21 @@ export function mountPhotos(o) {
   }
 
   // ---------------------------------------------------------------- the list (for the site's panel)
+  function listEra(e, el) { filter = e; el?.replaceWith(section()); if (selected) card(); }
   function section() {
-    const fs = document.createElement('fieldset');
+    const fs = listEl = document.createElement('fieldset');
     fs.className = 'photos';
     const count = e => photos.filter(p => p.era === e).length;
-    const used = Object.keys(eras).filter(count);
+    const used = Object.keys(eras).filter(e => count(e) || e === filter);
     const opts = used.length > 1 ? [...used.map(e => [e, `${eras[e]} (${count(e)})`]), ['all', 'All']] : [];
     fs.innerHTML = `<legend>Reference photos <span>${photos.length}</span></legend>` +
       (photos.length ? `<p class="note">The photos the model was checked against. Pick one to stand where it was taken and lay it over the model.</p>` +
         (opts.length ? `<div class="seg" role="group" aria-label="Photos from">${opts.map(([k, l]) => `<button type="button" data-era="${esc(k)}" aria-pressed="${filter === k}">${esc(l)}</button>`).join('')}</div>` : '') +
+        (shown().length ? '' : '<p class="note ph-none">None from this era yet.</p>') +
         `<div class="ph-grid">${shown().map(p => `<button type="button" class="ph-thumb" data-id="${esc(p.id)}" title="${esc(p.title)}" aria-label="${esc(p.title)}" aria-current="${selected === p}"><img src="${esc(p.thumb)}" alt="" loading="lazy"></button>`).join('')}</div>
 <label class="label ph-pins"><input type="checkbox" ${pinsOn ? 'checked' : ''}> Pins in the model</label>`
         : '<p class="note">None yet: they appear here as each part of the model is matched to its photos.</p>');
-    for (const b of fs.querySelectorAll('[data-era]')) b.onclick = () => { filter = b.dataset.era; fs.replaceWith(section()); if (selected) card(); };
+    for (const b of fs.querySelectorAll('[data-era]')) b.onclick = () => { follow = b.dataset.era === era; listEra(b.dataset.era, fs); };
     for (const b of fs.querySelectorAll('.ph-thumb')) b.onclick = () => stand(byId.get(b.dataset.id));
     const pin = fs.querySelector('.ph-pins input');
     if (pin) pin.onchange = e => { pinsOn = e.target.checked; showPins(); o.onPins?.(pinsOn); };
@@ -222,6 +234,7 @@ export function mountPhotos(o) {
     // a tap on the model: a pin under it opens that photo's card
     tap(x, y) { if (o.blocked?.()) return false; const p = pinAt(x, y); if (p) select(p); return !!p; },
     setPins(on) { pinsOn = on; showPins(); },
+    setEra(e) { era = e; if (follow && eras[e] && filter !== e) listEra(e, listEl); showPins(); },   // the state on screen, with the `era` option
     hide(on) { pinsHidden = on; showPins(); },   // a tour or a recording: no pins in the picture
     destroy() { leave(); orbit.removeEventListener('start', onOrbit); scene.remove(pins); over.remove(); cardEl.remove(); document.body.classList.remove('photo-open', 'photo-standing'); },
   };

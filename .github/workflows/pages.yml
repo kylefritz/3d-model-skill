@@ -39,6 +39,8 @@ jobs:
       - run: node tools/check_keymap.mjs
       # the mini map: what a tap means, and every room and place of the built house is reachable
       - run: node --test tools/check_minimap.mjs
+      # links that hold the camera, tap to walk, the floor under a walk, and the north dial
+      - run: node --test tools/check_camera_link.mjs tools/check_map_walk.mjs tools/check_footing.mjs tools/check_compass.mjs
       # the diagrams: hidden lines, projection, dimensions, exports and links, from the example's own data
       - run: node --test tools/check_diagram_*.mjs
       # reference photos: the camera solve recovers a known camera, and the list refuses people and private photos
@@ -61,6 +63,8 @@ jobs:
           uv run tools/check_controls.py http://localhost:8000/
           # the mini map: tap rooms and places, land in Walk on that floor, desktop and phone
           uv run tools/check_minimap.py http://localhost:8000/
+          # links: the place, the floor and the view come back from the address, reloads included
+          uv run tools/check_links.py http://localhost:8000/
           # the diagrams: pick a room, cut, dimension, share, download, on a desktop and a phone
           uv run tools/check_diagrams.py http://localhost:8000/
           # reference photos: stand in one, the photo over the model, slider, prev/next, ?photo=; and the north indicator

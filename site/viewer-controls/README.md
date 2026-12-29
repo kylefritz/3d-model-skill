@@ -172,8 +172,28 @@ and check a cold start on a phone: open a non-empty link, tap Walk, see the pad.
 
 On any coarse pointer (`@media (pointer: coarse)`, never a width-only query, so a 669 px wide
 phone gets it as surely as a 390 px one) the pad is the joystick under the left thumb, Stop walking
-in the middle and up/down on the right. A site may move the pad (`bottom`, `z-index`) but must
-keep all three on screen and on top.
+in the middle and up/down on the right, all clear of a notch. The hint over them lets taps through
+to the model and fades after eight seconds; the next walk shows it again. On a phone held sideways it
+starts where Stop walking does, because the mini map opens between that and the joystick.
+
+## Making room for the page's own bars and panels
+
+Two variables move the walk controls and the hint together. Set them on `body` (it wins whichever
+stylesheet loads first) instead of overriding the pad's rules:
+
+| Variable | What it says | Default |
+|---|---|---|
+| `--vc-under` | how much the page keeps along the bottom (a dock): the controls stand above it | `56px` |
+| `--vc-right` | how much a panel docked on the right covers: the thumb controls end beside it | `0px` |
+
+```css
+body { --vc-under: 112px; }                 /* two rows of buttons along the bottom */
+body.notes-open { --vc-right: 320px; }      /* the notes panel is open */
+```
+
+The colours are variables too: `--vc-surface`, `--vc-ink`, `--vc-muted`, `--vc-key`, `--vc-accent`.
+A site that still needs a rule of its own must keep the joystick, up/down and Stop walking on screen
+and on top.
 
 ## Walk rules
 
@@ -198,5 +218,6 @@ meaning each, rebinding refused, lens maths, `cutBlockers` on shared and multi-m
 hooks that throw guarded with their fallbacks, `autoFov` with `fitted`, `arrivalPitch`, `blocks`
 on hidden groups and clipping planes, the mm readout). `uv run tools/check_controls.py URL`: a
 person's session on a desktop and a phone, onChange once when a walk comes to rest, plus Walk at
-390x844 and 669x755 with touch (joystick, up/down and Stop walking on top, the joystick walks) and
-a viewer whose `startAt`, `floor` and `walled` all throw still walking.
+390x844 and 669x755 with touch (joystick, up/down and Stop walking on top, the joystick walks),
+a viewer whose `startAt`, `floor` and `walled` all throw still walking, and the pad's layout on small
+phones both ways round, beside a notch, a docked panel and a taller bar.

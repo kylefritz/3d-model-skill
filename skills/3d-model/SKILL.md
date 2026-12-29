@@ -479,8 +479,9 @@ and off; puts a dimension between any two points; shares the link, or saves SVG,
   mesh gives hollow walls. Use `diagram_data.py`; it refuses a wrong file. Each thing says how sure it is (`basis`,
   `source`), and an estimate prints dashed with a ±. Leave out what you don't know: the drawing says what is missing.
 - **Ids are in people's links.** Never rename one.
-- **Copy it with `tools/diagrams_sync.py`**, which pins the commit in `VERSION`; `--check` in the site's check fails on an
-  edited copy, a wrong `diagram.json` or a viewer without the link. Fix the module here, then sync.
+- **Copy it like the other parts**: `sitekit` in a repo that has one, else `tools/diagrams_sync.py`. Either pins the
+  commit in `VERSION`. `tools/diagrams_sync.py --check` in the site's check reads both, and fails on an edited copy, a
+  wrong `diagram.json` or a viewer without the link. Fix the module here, then sync.
 - **Compare it with the 3D model** once per project: a plan of each floor, a section, each side, one room, on a phone too.
 - **Answer with a link.** "How wide is the kitchen?" is `diagrams/#r=kitchen`. The address holds the whole drawing.
 - It is not a survey and not a permit drawing, and says so on every page. Don't take that line off.

@@ -85,7 +85,6 @@ fieldset a.drawings { display: inline-block; font-size: 12px; color: var(--accen
   #dock select { max-width: 120px; }
   body.walking #panel { display: none; }
   body.walking #dock { bottom: max(12px, env(safe-area-inset-bottom)); }
-  body.walking .vc-pad { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px); }
 }
 @media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
 

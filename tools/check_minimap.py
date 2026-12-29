@@ -184,6 +184,7 @@ def phone(p, browser, base, shots):
     for sel, what in ((".vc-stick", "joystick"), (".vc-rise", "up/down"), (".vc-finish", "Stop walking")):
         check(page.evaluate(ON_TOP, sel), f"phone: walking, the {what} is on top")
         check(not page.evaluate(OVERLAP, [".mm-card", sel]), f"phone: the map is clear of the {what}")
+    check(not page.evaluate(OVERLAP, [".mm-card", ".vc-hint-touch"]), "phone: the map is clear of the hint")
     next_door(page, "phone", True, shots)
     # bigger: nearly the full width; a pick folds it back so you see where you landed
     page.tap(".mm-size")
@@ -228,7 +229,7 @@ def sideways(p, browser, base, shots):
         page.evaluate("viewer.controls.walk.on && viewer.controls.walk.stop(); viewer.map.open()")
         fits(page, label, PAGE)
         go(page, label, "first", "kitchen", FIRST, True)
-        fits(page, f"{label}, walking", PAGE | THUMBS)
+        fits(page, f"{label}, walking", PAGE | THUMBS | {".vc-hint-touch": "the hint"})
         for sel, what in THUMBS.items():
             check(page.evaluate(ON_TOP, sel), f"{label}, walking: {what} can be pressed")
         if shots:

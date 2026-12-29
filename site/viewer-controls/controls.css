@@ -1,9 +1,12 @@
-/* viewer-controls: the walk pad, the help screen and the lens control. Override the variables, not the rules. */
-:root { --vc-surface: rgba(255,255,255,.94); --vc-ink: #17201c; --vc-muted: #5d6762; --vc-key: #e8e9e4; --vc-accent: #2f5d50; }
+/* viewer-controls: the walk pad, the help screen and the lens control. Override the variables, not the rules.
+   --vc-under is what the page keeps along the bottom (a dock): the walk controls stand above it.
+   --vc-right is what a panel docked on the right covers: the thumb controls end beside it. */
+:root { --vc-surface: rgba(255,255,255,.94); --vc-ink: #17201c; --vc-muted: #5d6762; --vc-key: #e8e9e4; --vc-accent: #2f5d50;
+  --vc-under: 56px; --vc-right: 0px; }
 body.vc-walking canvas { touch-action: none; }
 
 /* ---- walk pad: buttons and key hints on a desktop, a joystick under the left thumb on touch */
-.vc-pad { position: fixed; left: 16px; bottom: 72px; z-index: 2; text-align: center; background: var(--vc-surface); color: var(--vc-ink);
+.vc-pad { position: fixed; left: 16px; bottom: calc(16px + var(--vc-under)); z-index: 2; text-align: center; background: var(--vc-surface); color: var(--vc-ink);
   padding: 10px; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.14); max-width: 240px; font: 13px/1.35 system-ui, sans-serif; }
 .vc-pad[hidden] { display: none; }
 .vc-pad button { padding: 10px 16px; border: 0; border-radius: 6px; margin: 3px; background: var(--vc-key); color: inherit; font: inherit; touch-action: none; }
@@ -12,8 +15,9 @@ body.vc-walking canvas { touch-action: none; }
 .vc-rise { display: flex; justify-content: center; }
 .vc-pad .vc-finish { display: block; margin: 3px auto; background: var(--vc-accent); color: #fff; font-weight: 600; }
 @media (pointer: coarse) {
-  .vc-pad { left: 0; right: 0; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px); max-width: none; background: none; box-shadow: none;
-    display: flex; justify-content: space-between; align-items: flex-end; padding: 0 16px; pointer-events: none; }
+  .vc-pad { left: 0; right: var(--vc-right); bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--vc-under)); max-width: none; background: none; box-shadow: none;
+    display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
+    padding: 0 max(16px, env(safe-area-inset-right) - var(--vc-right)) 0 max(16px, env(safe-area-inset-left)); }   /* beside a notch, not under it */
   .vc-pad[hidden] { display: none; }
   .vc-pad > * { pointer-events: auto; }
   .vc-pad .vc-keys, .vc-pad .vc-hint-keys { display: none; }
@@ -27,8 +31,15 @@ body.vc-walking canvas { touch-action: none; }
   .vc-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
     background: rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
   .vc-pad .vc-rise button { min-width: 52px; min-height: 48px; margin: 3px 0; background: rgba(23,32,28,.6); color: #fff; }
-  .vc-pad .vc-hint-touch { display: block; position: fixed; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 200px);
-    transform: translateX(-50%); background: rgba(23,32,28,.7); color: #fff; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+  /* the hint: over the joystick, nothing to press, and gone a few seconds into the walk (help has it all) */
+  .vc-pad .vc-hint-touch { display: block; position: fixed; left: calc((100% - var(--vc-right)) / 2); bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--vc-under) + 136px);
+    transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: 230px; margin: 0; text-wrap: balance; pointer-events: none;
+    background: rgba(23,32,28,.7); color: #fff; padding: 4px 10px; border-radius: 14px; animation: vc-said .6s 8s forwards; }
+}
+@keyframes vc-said { to { opacity: 0; visibility: hidden; } }
+/* a phone on its side: it starts where Stop walking does, since the mini map opens between that and the joystick */
+@media (max-height: 500px) and (min-width: 501px) and (pointer: coarse) {
+  .vc-pad .vc-hint-touch { left: calc((100% - var(--vc-right)) / 2 - 17px); transform: none; }
 }
 
 /* ---- help: built from KEYMAP, so it can't drift from what the keys do */

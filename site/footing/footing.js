@@ -69,7 +69,8 @@ export function surfaceGrid(THREE, root) {
 }
 
 export function footing({THREE, camera, floors, walls, ground = null, eye = 1.6, step = 0.35, knee = 0.45, chest = 1.25, radius = 0.28}) {
-  const ray = new THREE.Raycaster(), from = new THREE.Vector3(), way = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0), n = new THREE.Vector3();
+  const ray = new THREE.Raycaster(), from = new THREE.Vector3(), way = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0), n = new THREE.Vector3(), turn = new THREE.Matrix3();
+  const up = h => n.copy(h.face.normal).applyNormalMatrix(turn.getNormalMatrix(h.object.matrixWorld)).y;   // 1 is up, 0 a wall, -1 an underside, however unevenly the part is scaled
   const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };   // three's raycaster ignores `visible`
   // what a ray meets, of what is on show now: a hidden storey or another design's walls neither hold you nor stop you
   function cast(meshes, x, y, z, dir, far) {
@@ -79,7 +80,7 @@ export function footing({THREE, camera, floors, walls, ground = null, eye = 1.6,
   // The highest surface at or under `top` that faces up: {y, object}, object null for the ground; or null.
   // ground(x, z, top, on) hears what the floors gave (`on`), for ground that shouldn't count there.
   function floorAt(x, z, top) {
-    const h = cast(floors(), x, top, z, down, Infinity).find(h => h.face && n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y >= 0.5);
+    const h = cast(floors(), x, top, z, down, Infinity).find(h => h.face && up(h) >= 0.5);
     const on = h ? {y: h.point.y, object: h.object} : null, g = ground?.(x, z, top, on);
     return g != null && (!on || g > on.y) ? {y: g, object: null} : on;
   }

@@ -117,6 +117,14 @@ def desktop(browser, base, shots):
         page.evaluate("Math.hypot(viewer.camera.position.x - tg.x, viewer.camera.position.z - tg.z)") < 0.3,
         "right at the target",
     )
+    # a steep sheet in a part squashed to a tenth of its height lies 1 in 2: a ramp, so you walk up it
+    page.evaluate("""(() => { const T = viewer.THREE, g = new T.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setY(i, 5 * p.getX(i));
+      const m = window.ramp = new T.Mesh(g, new T.MeshBasicMaterial()); m.scale.y = 0.1; m.position.set(200, 50, 0);
+      viewer.root.add(m); viewer.root.updateMatrixWorld(true);
+      viewer.controls.walk.start({eye: [200, 51.6, 0], target: [203, 51.6, 0], floor: 50}); })()""")
+    check(hold(page, "w", "viewer.controls.walk.probe().floorY > 50.2"), "W walks up a ramp in a part that is scaled unevenly")
+    page.evaluate("viewer.root.remove(ramp)")
     page.keyboard.press("g")
     page.keyboard.press("p")
     page.wait_for_timeout(300)

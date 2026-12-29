@@ -56,6 +56,18 @@ test('the underside of something tall is not a floor: you never land inside it',
   near(setup([sheet(0), merged(box(0, 0, 2, 2, 0.02, 3), box(0, 0, 4, 4, 6, 6.2))]).groundAt(0, 0), 3, 'on the shed, not on the canopy that is part of the same mesh');
 });
 
+test('a slope in a part scaled unevenly counts as it lies: you land on a ramp, not on a bank', () => {
+  const slope = (x, rise, tall) => {   // a sheet that rises `rise` a metre along x, in a part stretched `tall` times upward
+    const m = sheet(1, 4), p = m.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, rise * p.getX(i));
+    m.scale.y = tall; m.position.x = x;
+    return m;
+  };
+  const s = setup([sheet(0), slope(0, 5, 0.1), slope(10, 0.5, 10)]);
+  near(s.groundAt(0, 0), 1, 'a steep sheet flattened to 1 in 2');
+  near(s.groundAt(10, 0), 0, 'a gentle sheet stretched to 5 in 1');
+});
+
 test('a slab floor with a cellar under it gives the cellar, not the underside of the slab', () => {
   const s = setup([box(0, 0, 8, 8, -0.3, 0), box(0, 0, 8, 8, -2.9, -2.7)]);
   near(s.groundAt(0, 0), -2.7);

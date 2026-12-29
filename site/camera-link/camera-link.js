@@ -6,7 +6,7 @@
 //     camera, orbit, controls,       // controls: what mountControls() returned (viewer-controls/)
 //     zUp: false,                    // the numbers' frame: false the scene's (Y up), true the model's (Z up)
 //     key: 'cam',                    // what this site's links call the camera
-//     onRest() { writeLink(); },     // the camera came to rest somewhere new
+//     onRest() { writeLink(); },     // the camera came to rest: write the link again
 //   });
 //   link.params()                    // {cam, walk, lens, fov} for your link; null means leave that key out
 //   link.open(query)                 // on load, after the opening view: go where the link says, on foot if it was
@@ -63,7 +63,9 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
     controls.fov.read(q);
     const at = read(q);
     if (at) at.floor == null ? controls.flyTo(at.eye, at.target, {instant: true}) : controls.walk.start(at);
-    told ??= place();   // where the page opens isn't news: its link stays as it came until you move
+    // Where a plain link opens isn't news: it stays plain until you move. A link with a place or a view angle
+    // in it is told once, since setting the opening view may have taken them out of the address.
+    told = at || params().lens ? '' : told ?? place();
     return at;
   }
   function tick(now = performance.now()) {

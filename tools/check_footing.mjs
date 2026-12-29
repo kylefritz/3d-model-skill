@@ -53,6 +53,18 @@ test('the grid: the highest at or under `top`; either winding; never a wall; nul
   assert.equal(surfaceGrid(THREE, new THREE.Group()), null, 'no triangles: null, not a grid');
 });
 
+test('a slope in a part scaled unevenly counts as it lies: a ramp holds you, a bank does not', () => {
+  const slope = (x, rise, tall) => {   // a sheet that rises `rise` a metre along x, in a part stretched `tall` times upward
+    const g = new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, rise * p.getX(i));
+    const m = new THREE.Mesh(g, both); m.scale.y = tall; m.position.set(x, 3, 0); m.updateMatrixWorld(true);
+    return m;
+  };
+  const s = setup({floors: [box(-5, -5, 15, 5, -0.2, 0), slope(0, 5, 0.1), slope(10, 0.5, 10)]});
+  near(s.floorAt(0, 0, 9).y, 3, 'a steep sheet flattened to 1 in 2');
+  near(s.floorAt(10, 0, 9).y, 0, 'a gentle sheet stretched to 5 in 1');
+});
+
 test('the floor: the highest that faces up, at or under your step, of what is on show', () => {
   const floor = box(0, 0, 6, 6, -0.2, 0, 'floor'), loft = box(0, 0, 6, 6, 2.8, 3, 'loft'), other = box(0, 0, 6, 6, 1, 1.2, 'other design');
   const s = setup({floors: [floor, loft, other]});

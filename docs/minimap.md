@@ -157,9 +157,9 @@ resize, destroy}`. `window.viewer.map` exposes it for tests.
 `uv run tools/check_minimap.py http://localhost:8000/` (`make test-minimap`) drives a real
 browser, a desktop and an iPhone 13: it taps rooms on both floors, the porch, the yard and
 the rear-door point, and checks each tap ends in Walk, standing in that place on its floor,
-with the marker there too. It also checks the map never covers the walk pad, the joystick
-or the up/down buttons, on phones held sideways too (one with a notch), and that a short window
-still has a plan in it. CI runs it.
+with the marker there too, and that a tap on a neighbor's house doesn't end inside it. It also
+checks the map never covers the walk pad, the joystick or the up/down buttons, on phones held
+sideways too (one with a notch), and that a short window still has a plan in it. CI runs it.
 
 Things that went wrong while building it, worth checking on a new site:
 
@@ -175,7 +175,10 @@ Things that went wrong while building it, worth checking on a new site:
 - **People stood inside the neighbor's house.** Its block is hollow, and seen from above its underside
   is a level surface with a whole house of headroom. Two sites had left out "faces up" and two
   tested "level" instead; on three of the four, a quarter or more of the taps on open ground ended
-  inside a building. It looks fine until you tap a neighbor, so tap one.
+  inside a building. A block let into the ground a little is harder: its underside is below the grass,
+  so from above there is only a roof, and lawn. A third of such taps on this repo's own example still
+  ended next door, until `map-walk/` sent a second ray up from below. It looks fine until you tap a
+  neighbor, so tap one.
 - **Tapping a bush put people on the roof.** Something low covered the ground, so the next floor with
   headroom was the roof over it.
 - **A toast over the tabs.** On a phone the page's toast sits where the map's tabs are; the

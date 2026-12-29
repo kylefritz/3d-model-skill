@@ -36,6 +36,7 @@ def check(ok, msg):
 
 
 READY = "window.viewer && document.body.classList.contains('ready')"
+FRAMES = "n => new Promise(done => { const f = () => (n-- ? requestAnimationFrame(f) : done()); f(); })"
 STANDING = "id => viewer.refs.standing()?.id === id && !viewer.moving() && document.querySelector('.ph-over img').complete && document.querySelector('.ph-over img').naturalWidth > 0"
 OVERLAP = """([a, b]) => { const A = document.querySelector(a)?.getBoundingClientRect(), B = document.querySelector(b)?.getBoundingClientRect();
   return !!A && !!B && A.width > 0 && B.width > 0 && A.left < B.right && B.left < A.right && A.top < B.bottom && B.top < A.bottom; }"""
@@ -208,6 +209,15 @@ def desktop(browser, base, shots):
         page.screenshot(path=str(shots / "photos-desktop-proposed.png"))
     page.keyboard.press("p")
     check(wait(page, "viewer.state() === 'existing'"), "desktop: P again is back to the photo's era")
+    # let go of a drag and the view glides on for a moment: a photo picked in that moment stays on
+    page.mouse.move(500, 450)
+    page.mouse.down()
+    page.mouse.move(700, 440, steps=4)
+    page.mouse.up()
+    page.click(".ph-go:has-text('Stand here')")
+    wait(page, STANDING, yard["id"])
+    page.evaluate(FRAMES, 20)   # what is left of a drag goes by frames, not by time
+    check(page.evaluate("viewer.refs.standing()?.id") == yard["id"], "desktop: a photo picked right after a drag stays on")
     page.mouse.move(500, 450)
     page.mouse.down()
     page.mouse.move(560, 460, steps=4)

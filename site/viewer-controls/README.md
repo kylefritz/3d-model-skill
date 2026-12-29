@@ -78,7 +78,8 @@ Returns `{walk, fov, help, flyTo, update, lookTarget, active, moving, touch, hoo
 - `active()`: whether the keys are the viewer's right now (see below).
 
 - `walk.start({eye, target, floor})`, `walk.stop()` (stays where you are), `walk.toggle()`,
-  `walk.on`, `walk.pace()`, `walk.probe()`.
+  `walk.on`, `walk.pace()`, `walk.probe()`. You start at standing height, or `lift` meters over it:
+  `start({…, lift})` takes what `probe().lift` said, so a link can bring you back up where E took you.
 - `fov.apply()`, `fov.set(lens, degrees)`, `fov.step(±1)`, `fov.params()`, `fov.read(query)`,
   `fov.element`. Lenses: each view's own, Eye 43 mm, iPhone 1× 24 mm, iPhone 0.5× 13 mm, or a
   custom angle; all measured across the screen's diagonal, as a full-frame focal length is, so
@@ -211,6 +212,8 @@ and on top.
 - The floor is found by a ray down from knee height every 90 ms, so you climb a step and don't
   land on the floor above. `walk.start({floor})` gives it outright for the entrance.
 - Q and E lift you off that floor and back; the floor still follows you.
+- Going somewhere (a view, a double-tap, a walk) drops what is left of a drag. Orbit damping would go on
+  turning the camera on the way there and after it lands, for longer the slower the device.
 - Stopping keeps where you stand and where you look; orbit picks up around a point ahead. If the
   orbit keeps the camera above its target (`maxPolarAngle`), that point drops just enough, so a
   level look tips down a degree or two instead of the camera swinging.

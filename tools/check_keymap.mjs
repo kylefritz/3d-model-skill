@@ -95,6 +95,8 @@ if (guardHooks && startPlace) {
   check(startPlace({eye: [0, 1.6, 0], target: [0, 1.6, -1], floor: 0})?.floor === 0, 'startPlace keeps a good place');
   check(startPlace({eye: [0, NaN, 0]}) === null && startPlace(null) === null && startPlace({target: [0, 0, 0]}) === null, 'startPlace refuses a place without a usable eye');
   check(startPlace({eye: [1, 2, 3], look: [1, 2, 2]})?.target?.[2] === 2, 'startPlace takes look for target');
+  check(startPlace({eye: [0, 3, 0], floor: 0, lift: 1.4})?.lift === 1.4 && startPlace({eye: [0, 3, 0], floor: 0})?.lift === 0 && startPlace({eye: [0, 3, 0], lift: NaN})?.lift === 0,
+    'startPlace keeps how far up from standing you were, and that is nothing when nobody says');
 }
 
 // the lens readout: degrees across the diagonal and the full-frame lens they are

@@ -13,21 +13,24 @@ const query = o => new URLSearchParams(typeof o === 'string' ? o : Object.entrie
 
 function setup(options = {}) {
   const camera = new THREE.PerspectiveCamera(50, 1.5), orbit = {target: new THREE.Vector3()}, asked = [];
-  let lens = {}, floorY = null, flying = false;
+  let lens = {}, floorY = null, lift = 0, flying = false;
   const look = (eye, target) => { camera.position.fromArray(eye); camera.lookAt(...target); camera.updateMatrixWorld(); };
   const controls = {
-    walk: {on: false, probe: () => ({floorY}), start(at) { asked.push(['walk', at]); this.on = true; floorY = at.floor; look(at.eye, at.target); }},
+    walk: {on: false, probe: () => ({floorY, lift}), start(at) {
+      asked.push(['walk', at]); this.on = true; floorY = at.floor; lift = at.lift ?? 0;
+      look(at.eye, at.target); camera.position.y = floorY + 1.6 + lift; camera.updateMatrixWorld();
+    }},
     flyTo(eye, target, how) { asked.push(['fly', {eye, target}, how]); controls.walk.on = false; look(eye, target); orbit.target.fromArray(target); },
     fov: {params: () => ({...lens}), read(q) { lens = q.get('lens') ? {lens: q.get('lens'), ...(q.has('fov') && {fov: Number(q.get('fov'))})} : {}; }},
     moving: () => flying,
   };
   const link = cameraLink({camera, orbit, controls, ...options});
-  return {link, camera, orbit, controls, asked, look, fly: on => { flying = on; }, setLens: l => { lens = l; }, setFloor: y => { floorY = y; }};
+  return {link, camera, orbit, controls, asked, look, fly: on => { flying = on; }, setLens: l => { lens = l; }, setFloor: (y, raised = 0) => { floorY = y; lift = raised; }};
 }
 // stand somewhere on foot, as the controls would
-function onFoot(s, x, z, floor, heading, pitch) {
-  const h = heading * Math.PI / 180, p = pitch * Math.PI / 180, eye = [x, floor + 1.6, z];
-  s.controls.walk.on = true; s.setFloor(floor);
+function onFoot(s, x, z, floor, heading, pitch, lift = 0) {
+  const h = heading * Math.PI / 180, p = pitch * Math.PI / 180, eye = [x, floor + 1.6 + lift, z];
+  s.controls.walk.on = true; s.setFloor(floor, lift);
   s.look(eye, [eye[0] + Math.sin(h) * Math.cos(p), eye[1] + Math.sin(p), eye[2] - Math.cos(h) * Math.cos(p)]);
 }
 const headingOf = ({eye: e, target: t}) => (Math.atan2(t[0] - e[0], e[2] - t[2]) * 180 / Math.PI + 360) % 360;
@@ -67,6 +70,30 @@ test('on foot before the floor is known: the floor is an eye height down', () =>
   const s = setup();
   onFoot(s, 0, 0, 0.5, 0, 0); s.setFloor(null);
   assert.equal(s.link.params().walk, 0.5);
+});
+
+test('raised with E, or crouched with Q: a link comes back at that height, still on foot', () => {
+  for (const zUp of [false, true]) for (const lift of [2.35, -0.8]) {
+    const s = setup({zUp});
+    onFoot(s, 3.21, -4.56, 0.5, 90, -10, lift);
+    const p = s.link.params(), there = setup({zUp}), at = there.link.open(query(p));
+    assert.equal(p.walk, 0.5, 'the floor under you, not the height you rose to');
+    near(at.lift, lift, 'how far'); assert.equal(there.asked[0][0], 'walk');
+    near(there.camera.position.y, 0.5 + 1.6 + lift, 'the eye');
+    assert.deepEqual(there.link.params(), p, 'and the next link is the same');
+  }
+});
+
+test('standing is standing: rounding is no height, and neither is an eye still on its way up the stairs', () => {
+  for (const floor of [0.0049, 0.005, 0.0151, -2.6049]) {
+    const s = setup();
+    onFoot(s, 0, 0, floor, 0, 0);
+    assert.equal(s.link.read(query(s.link.params())).lift, 0, `on a floor at ${floor}`);
+  }
+  const s = setup();
+  onFoot(s, 0, 0, 1, 0, 0); s.camera.position.y -= 0.3;   // the floor is a step up already, the eye follows
+  assert.equal(s.link.params().cam, '0,2.6,0,0,0', 'the height the eye is going to');
+  for (const q of ['walk=1,2,5,0,0', 'cam=0,2.1,0,0,0&walk=yes']) assert.equal(s.link.read(query(q)).lift, 0, q);
 });
 
 test('the model frame by hand: Z up, heading clockwise from +Y', () => {

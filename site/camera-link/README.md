@@ -53,7 +53,8 @@ A site that keeps its link after the `#` does the same with `location.hash`.
   `atView()` in `site/app.js` does it.
 - **Don't write in mid-flight.** If something else on the page writes the link too, wait while
   `controls.moving()`.
-- Someone who rose off the floor (E) comes back at standing height, in the same spot.
+- **Someone who rose off the floor (E) or crouched (Q) comes back at that height**, still on foot: the
+  link holds both the floor and the height of the eye.
 
 ## Older links
 
@@ -77,8 +78,9 @@ yourself when `asked.has('fov') && !asked.has('lens')`.
 `cameraLink({camera, orbit, controls, key = 'cam', zUp = false, eye = 1.6, groundAt, onRest})` returns
 
 - `params()`: `{cam, walk, lens, fov}`, strings and numbers for the link, null to leave a key out.
-- `open(query)`: go there at once. Returns `{eye, target, floor}` in the scene's coordinates, `floor` null
-  when it isn't on foot, or null when the link has no place.
+- `open(query)`: go there at once. Returns `{eye, target, floor, lift}` in the scene's coordinates, or null
+  when the link has no place. `floor` is null when it isn't on foot; `lift` is how far the eye is over
+  standing height.
 - `read(query)`: the same answer without moving.
 - `tick()`: every frame.
 

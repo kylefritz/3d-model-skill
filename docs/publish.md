@@ -187,6 +187,41 @@ Uncompressed float geometry shrinks about 4x with brotli; one 23 MB model went o
 The worklog is published with the site when it exists. Leave it out of a public repo if the
 session titles say more than you want to share.
 
+## Startup: shaders, not megabytes
+
+A page can be small and still freeze when it opens. Every different *kind* of material is its own shader
+program: see-through or not, textured or not, shadowed or not, one-sided or two. The browser compiles
+each before the first picture. One owner's
+[apartment walkthrough](https://www.reddit.com/r/ClaudeCode/s/GuK6YAb5w2) (December 2026, their
+figures) froze for 16.4 s at 93 MB; loading room by room (25 MB to enter) and going from 66 material
+variants to about 30 brought that to 2.6 s.
+
+```
+$ uv run tools/startup.py http://localhost:8000/ https://another.example/ --phone
+```
+
+It opens each page three times in a fresh browser and counts from outside, so any three.js page works:
+programs, how many came late (a stutter after the page looks ready), the longest freeze, bytes. **Hold
+programs and bytes to a limit. Compare times only with each other**, on one machine, before and after.
+The example compiles 6 programs on a Mac and 8 in CI, which holds it to 12: leave yours that kind of room.
+
+When the count is high:
+
+- Colors are free, kinds aren't. Two paints share a program; the same paint with and without a texture
+  doesn't.
+- Turning a shadow-casting light on, or changing how many lights there are, recompiles everything it
+  shines on. Keep a fixed set and change brightness.
+- `await renderer.compileAsync(scene, camera)` before the first render lets the browser compile without
+  blocking, where it can.
+- Load what's behind a closed door after the first picture.
+
+**Many lamps.** Each live light is worked out again for every pixel, so a house with a lamp per fixture
+crawls on a phone. The same walkthrough has no live lights: it baked 21 groups of lamps in Cycles, each as
+white light, and blends the pictures (texture x color x brightness) into one, only when a switch changes.
+That gives soft shadows and dimmers for almost nothing per frame. It costs a second set of UVs, a bake
+after every change to a wall, and textures to download, so it suits a finished room and not a design with
+options. This repo doesn't do it.
+
 ## Is the live site what you built?
 
 Two checks close the loop after a deploy:

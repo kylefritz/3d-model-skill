@@ -15,6 +15,14 @@ make check               # the record is complete
 It takes seconds, so there's no reason to shoot part of it. `ONLY="back top"` is for while you
 work on one thing.
 
+## Shape first, in gray
+
+`make clay` shoots the same set with every solid in one flat gray, into `out/look/clay/`. Do it when
+the walls, openings and big pieces are in and before anyone picks a color. Color hides a door that is
+too short and a sofa that is too deep, and a client talks about the paint. Settle proportions and
+[walkways](walkways.md) on the gray sheets, then materials, then lamps where the real fixtures are.
+It is never one of the two rounds: nobody has seen the colors.
+
 ## The review set
 
 `tools/look.py` works out every camera from the model on the page, so nobody picks flattering

@@ -34,6 +34,10 @@ jobs:
       # do the parts fit: overlaps, floating parts, doors that hit something; and the check fails when it should
       - run: uv run model/geometry.py
       - run: uv run tools/test_geometry_check.py
+      # can you walk through it with the furniture in; and a plan traced wrong is caught before it is modelled
+      - run: uv run model/walk.py
+      - run: uv run tools/test_walkways.py
+      - run: uv run tools/test_trace_plan.py
       - run: uv run tools/scan_sheets.py --out site/scan/sheets
       # the shared key map: every canonical key present, one meaning each, none rebound
       - run: node tools/check_keymap.mjs
@@ -71,6 +75,8 @@ jobs:
           uv run tools/check_photos.py http://localhost:8000/
           # the review set: the subject whole in every frame, nothing black or empty (whether it's right is for eyes)
           uv run tools/look.py http://localhost:8000/
+          # what the page compiles before its first picture. Programs are the same on any machine; the times here are not a phone's
+          uv run tools/startup.py http://localhost:8000/ --runs 1 --max-programs 40
       - uses: actions/configure-pages@v6
         if: github.ref == 'refs/heads/main'
       - uses: actions/upload-pages-artifact@v5

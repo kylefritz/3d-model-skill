@@ -178,7 +178,8 @@ that the hull is within 1/200" of a hinge's true arc.
 - **Missing things.** No hinge, no gutter, no stair to the door: it only sees what is there.
 - **Anything only a photo shows.** Wrong size, wrong color, wrong place, a window that isn't there.
 - **Too close.** 1/2" between a door and a light switch passes unless you ask for a `Clearance`.
-  Clearances are checked at rest, not in motion.
+  Clearances are checked at rest, not in motion. For room to walk, where nobody can name the pair in
+  advance, there is [walkways.md](walkways.md).
 - **Moving parts against each other.** Each motion is run alone, with everything else at rest.
 - **Open surfaces.** Sheets, scans, foliage. They are listed and not tested as solids.
 - **A piece that runs through itself**, unless it is made of separate bodies.

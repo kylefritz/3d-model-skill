@@ -209,6 +209,23 @@ Lessons from real scans:
   ridge; fit the model's roof to them (a few tens of cm is typical) and check its height
   against ground returns.
 
+## Only a picture of a plan
+
+A listing's floor plan, a scan of an old drawing, a photo of a sketch. Don't model from it. Read
+every wall and opening into a table first, with a source per row, and lay the table back over the
+picture:
+
+```
+uv run tools/trace_plan.py plan.jpg trace.yaml --out out/trace.png
+```
+
+![A traced plan over its picture: outside walls green, one partition red a foot from where it is drawn, and the drawn partition orange because no row covers it](img/trace-plan.png)
+
+Green is a wall with ink under it. Red has none, and orange is a thick line no row covers. It exits 1
+while there is either. Fix the numbers and run it again; only then write `house.yaml`. The format is at
+the top of the tool. It checks place, not scale, so give it a second known length (`check:`), and
+tape one wall if you can get in.
+
 ## No scan
 
 A house can be modelled with no scan at all, from public lidar, the assessor's sketch, the

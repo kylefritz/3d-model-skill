@@ -6,6 +6,16 @@ build:            ## model/*.yaml -> site/model, site/options, site/controls.jso
 geometry: build   ## do the parts fit: overlaps, floating parts, doors that hit something, faces that flicker (docs/geometry-check.md)
 	uv run model/geometry.py
 
+.PHONY: walkways startup clay
+walkways: build   ## can you walk through it: the widest way between rooms, furniture in and out (docs/walkways.md)
+	uv run model/walk.py
+
+startup:          ## with `make serve` running: shader programs, freezes and bytes before the first picture (docs/publish.md)
+	uv run tools/startup.py http://localhost:8000/ --max-programs 40
+
+clay:             ## with `make serve` running: the review set in flat gray, for shape alone (docs/look.md)
+	uv run tools/look.py http://localhost:8000/ --clay
+
 drawings: build   ## site/drawings: SVG sheets, cut list, buy list (same numbers as the model)
 	uv run model/drawings.py
 
@@ -29,6 +39,9 @@ check: kit test-sheets ## spec sanity, door fit, option files, size budget, draw
 	uv run model/check.py
 	uv run model/geometry.py
 	uv run tools/test_geometry_check.py
+	uv run model/walk.py
+	uv run tools/test_walkways.py
+	uv run tools/test_trace_plan.py
 	node tools/check_keymap.mjs
 	node --test tools/check_minimap.mjs
 	node --test tools/check_compass.mjs

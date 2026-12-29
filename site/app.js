@@ -840,7 +840,7 @@ function mountMap() {
     THREE, camera, controls, data, root: () => root, say: toast,
     before() { if (touring) playTour(null); clip = null; applyClip(); document.body.classList.remove('panel-open'); },   // a plan cut would hide the room you land in
   });
-  map = mountMinimap({data, open: innerWidth > 720, storageKey: `minimap-${contract.name}`, pose: toWalk.pose, go: toWalk.go, say: toast});
+  map = mountMinimap({data, storageKey: `minimap-${contract.name}`, pose: toWalk.pose, go: toWalk.go, say: toast});
 }
 
 // ---------------------------------------------------------------- 2D diagrams (diagrams/, docs/diagrams.md)

@@ -10,8 +10,9 @@
 //                                      //   null hides the marker
 //     go(spot) {},                 // someone picked a spot: put them there (see below)
 //     say(text) {},                // optional: a short message for the page's own toast
-//     parent: document.body, storageKey: 'minimap', open: true | false,
-//     shrinkOnGo: true,            // on a narrow screen the big map folds back to small after a pick
+//     parent: document.body, storageKey: 'minimap',
+//     open: true | false,          // on a first visit; left out, it is open except on a phone
+//     shrinkOnGo: true,            // on a phone the big map folds back to small after a pick
 //   });
 //   map.tick();                    // every frame (or whenever the camera moved): moves the marker
 //   map.setVariant('2020');        // the model changed state
@@ -32,6 +33,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const EDGE = 0.4;        // stand at least this far inside a room's walls (map units)
 const SNAP = 1.5;        // a tap this close to a room (on a wall, in a gap) counts as that room
 const BESIDE = 1.2;      // where you stand next to something you can't stand in (water)
+const PHONE = '(max-width: 720px), (max-height: 500px) and (pointer: coarse)';   // held either way: the same lines as in minimap.css
 
 const svgEl = (tag, attrs = {}, text) => {
   const e = document.createElementNS(NS, tag);
@@ -159,7 +161,7 @@ export function mountMinimap(o) {
   const save = () => { try { localStorage.setItem(key, JSON.stringify({state, sheet: sheet.id})); } catch {} };
   let variant = o.variant ?? null;
   let sheet = sheets.find(s => s.id === saved.sheet) || sheets[0];
-  let state = ['open', 'big', 'closed'].includes(saved.state) ? saved.state : (o.open ?? true) ? 'open' : 'closed';
+  let state = ['open', 'big', 'closed'].includes(saved.state) ? saved.state : (o.open ?? !matchMedia(PHONE).matches) ? 'open' : 'closed';
   let scale = 1;   // screen px per map unit, for text and marker sizes
 
   const el = document.createElement('section');
@@ -271,7 +273,7 @@ export function mountMinimap(o) {
     if (got.miss) { const s = `Nothing on the ${(sheet.title || sheet.name).toLowerCase()} there`; hint.textContent = s; o.say?.(s); return; }
     hint.textContent = got.name || idle;
     // on a phone the big map covers the view: fold it back so you see where you landed
-    if (state === 'big' && o.shrinkOnGo !== false && matchMedia('(max-width: 720px)').matches) setState('open');
+    if (state === 'big' && o.shrinkOnGo !== false && matchMedia(PHONE).matches) setState('open');
     o.go?.(got);
   });
   // a mouse says what it's over before the click

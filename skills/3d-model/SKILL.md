@@ -463,7 +463,8 @@ or a name starts Walk there, standing on that floor.
   neighbor's house and a bush by the wall to see that it's right.
 - **Keep it clear of the walk pad and the joystick** on every screen (`--mm-max-h`,
   `--mm-top`), a "Map" pill on a phone until asked for, hidden in full screen and while
-  commenting.
+  commenting. Turn the phone on its side too: "the height less so much" goes below zero there,
+  and the map loses its plan.
 - **Test it in a browser, desktop and phone:** tap three or more places on different floors
   and check each ends in Walk, in that place, on its floor (`tools/check_minimap.py`).
 - Improve it here and copy it out, as with the controls.

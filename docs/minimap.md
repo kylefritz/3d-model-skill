@@ -114,8 +114,7 @@ const map = mountMinimap({
   go: toWalk.go,                         // (spot) => walk there
   say: toast,                            // optional
   storageKey: 'minimap-example-house',   // remembers open / big / closed and the sheet
-  open: innerWidth > 720,                // first visit: open on desktop, a "Map" pill on a phone
-});
+});                                      // a first visit: open, or on a phone a "Map" pill (`open` says otherwise)
 map.tick();                // every frame
 map.setVariant('existing');   // when the model's state changes
 ```
@@ -136,10 +135,17 @@ resize, destroy}`. `window.viewer.map` exposes it for tests.
 - Phone (720 px and narrower): a "Map" pill top right. Open, it is 190 px wide; bigger, it
   fills the width and folds back to small after a pick so you see where you landed
   (`shrinkOnGo: false` turns that off).
+- Phone on its side (touch, at most 500 px tall and more than 500 px wide): the pill and the map are
+  at the top beside the page's title, between the joystick and "Stop walking", down to the page's
+  bottom row. A title wider than 140 px, or a row of buttons along the top, needs its own
+  `--mm-left` or `--mm-top`.
 - `--mm-max-h` caps the plan's height. A long narrow lot would otherwise run down the
   screen into the walk pad; the defaults stop above the pad on a desktop and above the
   joystick and its up/down buttons on a phone. Text and the marker size themselves from
   the plan as drawn, so a capped plan keeps readable names.
+- **Setting `--mm-max-h` yourself? Give it a floor**, `max(120px, …)`, and look at it on a phone on
+  its side. In a desktop window under 600 px tall that floor puts the map over the top of the walk
+  pad: the keys still work, and closing the map brings the buttons back.
 - Place it with `--mm-top`, `--mm-left`, `--mm-right`, `--mm-w`; colour it with the other
   `--mm-*` properties at the top of `minimap.css`. Hide it in the page's own full-screen
   and comment modes (`body.full .mm, body.noting .mm { display: none; }` here).
@@ -152,12 +158,16 @@ resize, destroy}`. `window.viewer.map` exposes it for tests.
 browser, a desktop and an iPhone 13: it taps rooms on both floors, the porch, the yard and
 the rear-door point, and checks each tap ends in Walk, standing in that place on its floor,
 with the marker there too. It also checks the map never covers the walk pad, the joystick
-or the up/down buttons. CI runs it.
+or the up/down buttons, on phones held sideways too (one with a notch), and that a short window
+still has a plan in it. CI runs it.
 
 Things that went wrong while building it, worth checking on a new site:
 
 - **A tall plan covered the walk pad.** The example lot is 16' wide and 87' deep, so a map
   264 px wide wanted to be 600 px tall. Cap the height.
+- **The cap ate the map.** "The window's height less 518 px" is less than nothing on a phone held
+  sideways, and a height below zero is zero: tabs and a hint, and no plan between them. Nothing
+  complains, so try a short window.
 - **Names shrank to nothing when the height was capped.** The text size came from the
   box's width; it has to come from the scale the plan is really drawn at.
 - **The rear landing put people in the ground.** "The lowest surface that faces up" is the

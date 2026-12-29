@@ -9,7 +9,9 @@
 Taps rooms on both floors, the porch, the yard and the rear-door point, and checks each tap
 ends in Walk, standing on that floor at that spot, with the map's marker there too. On the
 phone the map starts as a "Map" pill, opens clear of the walk pad, and the big map folds
-back after a pick. Headless WebGL is slow, so it waits on state, never on a fixed time.
+back after a pick. Then the same in short windows (a phone on its side, a shallow desktop
+window), where the plan once had no height at all. Headless WebGL is slow, so it waits on
+state, never on a fixed time.
 """
 
 import sys
@@ -167,6 +169,81 @@ def phone(p, browser, base, shots):
     page.close()
 
 
+def fits(page, label, clear_of):
+    """The open map has a plan you can read and hit, all of it on screen, and covers none of these."""
+    page.wait_for_timeout(300)   # the plan is drawn to its box on the next frame
+    card, plan, win = page.locator(".mm-card").bounding_box(), page.locator(".mm-map").bounding_box(), page.viewport_size
+    check(plan["height"] >= 100 and plan["width"] >= 90, f"{label}: the plan is {plan['width']:.0f} by {plan['height']:.0f} px")
+    check(card["x"] >= 0 and card["y"] >= 0 and card["x"] + card["width"] <= win["width"] and card["y"] + card["height"] <= win["height"], f"{label}: the map is all on screen")
+    covered = [what for sel, what in clear_of.items() if page.evaluate(OVERLAP, [".mm-card", sel])]
+    check(not covered, f"{label}: the map covers nothing{' but ' + ', '.join(covered) if covered else ''}")
+
+
+PAGE = {"#title": "the title", "#compass": "the compass", "#dock": "the dock", "#panel": "the design panel"}
+THUMBS = {".vc-stick": "the joystick", ".vc-rise": "up/down", ".vc-finish": "Stop walking"}
+
+
+def sideways(p, browser, base, shots):
+    """A phone on its side: there is no room above the joystick, so the map opens beside it."""
+    page = browser.new_page(**p.devices["iPhone 13 landscape"])
+    errors = ready(page, base, "?view=street")
+    check(page.is_visible(".mm-pill") and not page.is_visible(".mm-map"), "sideways: the map starts as a pill")
+    insets = page.context.new_cdp_session(page)
+    for w, h, notch in ((750, 342, 0), (844, 390, 59), (932, 430, 0), (667, 375, 0), (568, 320, 0)):
+        label = f"sideways {w}x{h}{' with a notch' if notch else ''}"
+        page.set_viewport_size({"width": w, "height": h})
+        insets.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": notch, "right": notch, "bottom": 21 if notch else 0}})
+        page.evaluate("viewer.controls.walk.on && viewer.controls.walk.stop(); viewer.map.open()")
+        fits(page, label, PAGE)
+        go(page, label, "first", "kitchen", FIRST, True)
+        fits(page, f"{label}, walking", PAGE | THUMBS)
+        for sel, what in THUMBS.items():
+            check(page.evaluate(ON_TOP, sel), f"{label}, walking: {what} can be pressed")
+        if shots:
+            page.screenshot(path=str(shots / f"minimap-sideways-{w}x{h}.png"))
+    # with the page's longest title, and a reference photo's card open
+    page.evaluate("viewer.controls.walk.stop(); viewer.setState('existing'); viewer.refs.select(viewer.refs.byId(viewer.contract.photos[0].id))")
+    page.wait_for_function("document.body.classList.contains('photo-open')")
+    for w, h in ((667, 375), (750, 342)):
+        page.set_viewport_size({"width": w, "height": h})
+        page.evaluate("viewer.map.open()")
+        fits(page, f"sideways {w}x{h}, a photo open", PAGE | {".ph-card": "the photo's card"})
+        page.evaluate("viewer.map.close()")
+        check(not page.evaluate(OVERLAP, [".mm-pill", "#title"]), f"sideways {w}x{h}: the closed map is clear of the title")
+        check(page.is_visible(".ph-card"), f"sideways {w}x{h}: closing the map brings the photo's card back")
+    page.evaluate("viewer.refs.select(null); viewer.setState('proposed'); viewer.map.open()")
+    # bigger: over the page, all on screen, and a pick folds it back
+    small = page.locator(".mm-map").bounding_box()
+    page.tap(".mm-size")
+    page.wait_for_function("viewer.map.el.dataset.state === 'big'")
+    fits(page, "sideways, bigger", {})
+    big = page.locator(".mm-map").bounding_box()
+    check(big["width"] > small["width"] and big["height"] > small["height"], f"sideways: bigger is bigger ({small['width']:.0f} by {small['height']:.0f} px, then {big['width']:.0f} by {big['height']:.0f})")
+    if shots:
+        page.screenshot(path=str(shots / "minimap-sideways-big.png"))
+    go(page, "sideways, bigger", "first", "dining", FIRST, True)
+    check(page.evaluate("viewer.map.el.dataset.state") == "open", "sideways: the bigger map folds back after a pick")
+    # an upright phone that shares its screen with another app is as short, and too narrow for any of this
+    page.set_viewport_size({"width": 390, "height": 380})
+    fits(page, "half an upright phone, walking", {".vc-stick": "the joystick", ".vc-finish": "Stop walking"})
+    check(not errors, f"sideways: no page errors {errors[:2]}")
+    page.close()
+
+
+def shallow(browser, base, shots):
+    """A desktop window without much height: the plan stays big enough to use, whatever is under it."""
+    page = browser.new_page(viewport={"width": 1280, "height": 640})
+    errors = ready(page, base, "?view=street")
+    for w, h, clear_of in ((1280, 640, PAGE | {".vc-pad": "the walk pad"}), (1280, 500, PAGE | {".vc-finish": "Stop walking"}), (700, 420, {".vc-finish": "Stop walking"})):
+        page.set_viewport_size({"width": w, "height": h})
+        go(page, f"shallow {w}x{h}", "first", "kitchen", FIRST, False)
+        fits(page, f"shallow {w}x{h}, walking", clear_of)
+        if shots:
+            page.screenshot(path=str(shots / f"minimap-shallow-{w}x{h}.png"))
+    check(not errors, f"shallow: no page errors {errors[:2]}")
+    page.close()
+
+
 def main():
     args = sys.argv[1:]
     shots = None
@@ -180,6 +257,8 @@ def main():
         browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         desktop(browser, base, shots)
         phone(p, browser, base, shots)
+        sideways(p, browser, base, shots)
+        shallow(browser, base, shots)
         browser.close()
     if failures:
         print(f"{len(failures)} failed")

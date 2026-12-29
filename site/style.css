@@ -123,7 +123,16 @@ body.walking .ph-card, body.full .ph-card, body.full .ph-over, body.noting .ph-c
 .photos .note { margin: 6px 0 8px; }
 @media (max-width: 720px) {
   body.panel-open .ph-card { display: none; }                          /* the open design sheet covers that part of the screen */
-  body.photo-open .mm { --mm-max-h: calc(100dvh - 440px); }           /* an open map stops above the photo's card */
+}
+@media (max-width: 720px) and (min-height: 501px) {
+  body.photo-open .mm { --mm-max-h: max(120px, calc(100dvh - 440px)); }   /* an open map stops above the photo's card */
+}
+/* a phone on its side: the map opens beside the title and takes most of the left half (minimap/minimap.css) */
+@media (max-height: 500px) and (min-width: 501px) and (pointer: coarse) {
+  body.walking #panel { display: none; }                                  /* the up and down buttons are there */
+  body:has(.mm:not([data-state="closed"])) .ph-card { display: none; }    /* no room for both: the card is back when the map closes */
+  body[data-state="existing"] #title span { font-size: 0; letter-spacing: 0; }   /* just the state, so the title stays clear of the map */
+  body[data-state="existing"] #title span::after { content: "existing"; font-size: 10px; letter-spacing: 2px; }
 }
 
 /* ---- comment: tap things for numbered pins or draw with the pen, write a note, send (worker/index.js stores it) */

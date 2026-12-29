@@ -89,3 +89,37 @@ export function cameraLink({camera, orbit, controls, key = 'cam', zUp = false, e
   }
   return {params, read, open, tick};
 }
+
+// Write the page's link without tripping Safari, which lets a page call history.replaceState 100 times
+// in 10 seconds (Safari 27, measured; older ones counted over 30 seconds) and throws a SecurityError for
+// every call after that. A slider calls its handler 60 times a second, so a site that writes the link on
+// each one is over the limit in two seconds, and the error lands in whatever called it: the handler stops
+// there, and Share or a comment's link in the next seconds throws too.
+//
+//   const writeLink = linkWriter();
+//   writeLink('?' + query);          // as often as you like: the first one at once, then one each `every` ms
+//   writeLink(() => '?' + query());  // or a function, asked when the link is written
+//   writeLink.now();                 // write what is waiting, before reading location.href
+//
+// The newest link always lands. One each 400 ms is 25 in 10 seconds and 75 in 30, under either count, with
+// room left for another writer on the same page (onRest's, the diagrams panel's).
+export function linkWriter({every = 400, history: h = globalThis.history, clock = () => performance.now()} = {}) {
+  let next = null, timer = null, last = -Infinity;
+  function now() {
+    clearTimeout(timer);
+    timer = null;
+    if (next == null) return true;
+    const url = typeof next === 'function' ? next() : next;
+    next = null;
+    last = clock();
+    try { h.replaceState(h.state, '', url); return true; } catch { return false; }   // over the limit anyway: the page carries on
+  }
+  function write(url) {
+    next = url;
+    if (timer != null) return;
+    const wait = last + every - clock();
+    if (wait <= 0) now(); else timer = setTimeout(now, wait);
+  }
+  write.now = now;
+  return write;
+}

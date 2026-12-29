@@ -6,7 +6,7 @@ import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {GLTFExporter} from './vendor/GLTFExporter.js';
 import {mountControls} from './viewer-controls/controls.js';
-import {cameraLink} from './camera-link/camera-link.js';
+import {cameraLink, linkWriter} from './camera-link/camera-link.js';
 import {mapWalk} from './map-walk/map-walk.js';
 import {mountMinimap} from './minimap/minimap.js';
 import {mountCompass} from './compass/compass.js';
@@ -727,10 +727,9 @@ function viewFromQuery(q) {
   showView(vi < 0 ? 0 : vi, false);
   if (camLink.open(q)?.floor != null) { clip = null; applyClip(); }   // on foot, a plan cut would take the ceiling away
 }
-function syncURL() {
-  clearTimeout(syncURL.t);
-  syncURL.t = setTimeout(() => { try { history.replaceState(null, '', linkURL()); } catch {} }, 200);
-}
+// Safari throws after 100 address writes in 10 seconds, and a slider asks 60 times a second: the first at
+// once, then one each 400 ms at most, each saying what the page shows when it is written.
+function syncURL() { (syncURL.write ??= linkWriter())(linkURL); }
 $('share').onclick = async () => {
   const url = location.origin + linkURL();
   try { if (navigator.share) await navigator.share({url}); else { await navigator.clipboard.writeText(url); toast('Link copied'); } } catch {}

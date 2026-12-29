@@ -233,3 +233,11 @@ around a move by the keys, plus Walk at
 390x844 and 669x755 with touch (joystick, up/down and Stop walking on top, the joystick walks),
 a viewer whose `startAt`, `floor` and `walled` all throw still walking, and the pad's layout on small
 phones both ways round, beside a notch, a docked panel and a taller bar.
+
+**In Safari's engine.** `ENGINE=webkit uv run tools/check_controls.py URL` drives the same session in
+Playwright's WebKit; `check_minimap.py`, `check_links.py`, `check_photos.py` and `check_viewer.py`
+take it too (`tools/engine.py`; `check_viewer.py` needs `--with playwright==1.65.2`, the version whose
+WebKit the others pin). WebKit on a Mac is Safari's engine, not an iPhone: it has no notch to pretend
+(those cases print `skip`), no bars that come and go, no on-screen keyboard and no pinch of its own. So
+it finds what the engine does differently (it refuses the 101st address write in 10 seconds, it records
+voice as MP4), and a real phone is still the check for how the page sits on the screen.

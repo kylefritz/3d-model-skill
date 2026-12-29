@@ -18,7 +18,7 @@ const toWalk = mapWalk({
   before(spot) { stopTour(); liftPlanCut(); closePanel(); },
   say: toast,                          // "No ground to stand on there"
 });
-const map = mountMinimap({data: contract.minimap, pose: toWalk.pose, go: toWalk.go, say: toast, storageKey: 'minimap-example'});
+const map = mountMinimap({data: contract.minimap, pose: toWalk.pose, go: toWalk.go, say: toast, storageKey: 'minimap-example', follow: true});
 ```
 
 It returns `{pose, go, groundAt}`: `pose` and `go` are what `mountMinimap()` takes, and `groundAt(x, y)` is

@@ -18,6 +18,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from engine import launch
+
 failures = []
 
 
@@ -170,8 +172,26 @@ def desktop(browser, base, shots):
     colors = page.evaluate("""() => { const f = viewer.forComments.frame(), c = document.createElement('canvas'); c.width = 64; c.height = 45; const g = c.getContext('2d');
       g.drawImage(f, 0, 0, 64, 45); const d = g.getImageData(0, 0, 64, 45).data, seen = new Set(); for (let i = 0; i < d.length; i += 4) if (d[i + 3]) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4)); return seen.size; }""")
     check(colors > 10, f"desktop: the picture for a comment has the model in it ({colors} colors)")
+    slider(page)
     check(not errors, f"desktop: no page errors {errors[:2]}")
     page.close()
+
+
+def slider(page):
+    """A slider dragged through 180 values as fast as the page takes them (60 a second on a real GPU): the
+    address keeps up, and is written far less often than Safari allows (100 times in 10 seconds, then it
+    throws). Only Safari has the limit, so the writes are counted, whichever browser this is."""
+    page.evaluate("""() => { const write = history.replaceState.bind(history); window.writes = [];
+      history.replaceState = (...a) => { window.writes.push(performance.now()); return write(...a); }; }""")
+    final, took = page.evaluate("""async () => { const r = document.querySelector('#panel input[aria-label="Exposure"]'), was = Number(r.value), t0 = performance.now();
+      const set = v => { r.value = v; r.dispatchEvent(new Event('input', {bubbles: true})); };
+      for (let i = 0; i < 180; i++) { set(-2 + 4 * ((i % 60) / 60)); await new Promise(f => setTimeout(f, 16)); }
+      set(was === 0.7 ? 0.6 : 0.7);
+      return [Number(r.value), performance.now() - t0]; }""")
+    page.wait_for_timeout(600)
+    writes, values = page.evaluate("[window.writes.length, [...new URLSearchParams(location.search).values()].map(Number)]")
+    check(2 <= writes <= took / 390 + 3, f"desktop: a slider dragged through 180 values writes the address once each 400 ms at most ({writes} writes in {took / 1000:.1f} s)")
+    check(final in values, f"desktop: and the last value is the one in the address ({final} in {page.evaluate('location.search')})")
 
 
 def phone(p, browser, base, shots):
@@ -200,7 +220,7 @@ def main():
         del args[i:i + 2]
     base = args[0] if args else "http://localhost:8000/"
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = launch(p)
         desktop(browser, base, shots)
         phone(p, browser, base, shots)
         browser.close()

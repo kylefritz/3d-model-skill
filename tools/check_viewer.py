@@ -16,6 +16,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from engine import launch
+
 failures = []
 
 
@@ -175,7 +177,7 @@ def check_retry(browser, base):
 
 def main(base):
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = launch(p)
         page = browser.new_page(**p.devices["iPhone 13"])
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))

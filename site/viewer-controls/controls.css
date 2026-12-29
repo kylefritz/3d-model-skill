@@ -4,6 +4,10 @@
 :root { --vc-surface: rgba(255,255,255,.94); --vc-ink: #17201c; --vc-muted: #5d6762; --vc-key: #e8e9e4; --vc-accent: #2f5d50;
   --vc-under: 56px; --vc-right: 0px; }
 body.vc-walking canvas { touch-action: none; }
+/* A thumb held still on the joystick, on Up or Down, or on the picture while walking is a long press to an
+   iPhone: it picks the nearest words, shows its magnifier and Copy bubble, and takes the touch away, so the
+   walk stops. Nothing here is text to copy. */
+.vc-pad, body.vc-walking canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
 /* ---- walk pad: buttons and key hints on a desktop, a joystick under the left thumb on touch */
 .vc-pad { position: fixed; left: 16px; bottom: calc(16px + var(--vc-under)); z-index: 2; text-align: center; background: var(--vc-surface); color: var(--vc-ink);

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../site/vendor/three.module.js';
-import {cameraLink} from '../site/camera-link/camera-link.js';
+import {cameraLink, linkWriter} from '../site/camera-link/camera-link.js';
 
 const near = (a, b, what = '', by = 0.0051) => assert.ok(a != null && Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
 const nearAll = (a, b, what, by) => { assert.equal(a.length, b.length, what); a.forEach((v, i) => near(v, b[i], `${what} [${i}]`, by)); };
@@ -232,4 +232,50 @@ test('coming to rest counts what else the link says: the lens, on foot or not, w
   onFoot(s, 0, 0, 0, 0, 0); assert.equal(rest(), 3);
   onFoot(s, 0, 0, 0, 40, 0); assert.equal(rest(), 4, 'turned on the spot');
   s.link.open(query('cam=9,9,9,0,0,0')); assert.equal(rest(), 5, 'a later link (a comment\'s "Go there") is news');
+});
+
+// Safari's rule, as WebKit 27 enforces it: 100 calls to replaceState in any 10 seconds, then a SecurityError.
+function safari(clock) {
+  const calls = [], times = [], h = {state: null, written: [], refused: 0, most30: 0,
+    replaceState(state, title, url) {
+      while (calls.length && clock() - calls[0] >= 10000) calls.shift();
+      if (calls.length >= 100) { h.refused++; throw new DOMException('Attempt to use history.replaceState() more than 100 times per 10 seconds', 'SecurityError'); }
+      calls.push(clock()); h.written.push(url); times.push(clock());
+      h.most30 = Math.max(h.most30, times.filter(t => clock() - t < 30000).length);
+    }};
+  return h;
+}
+
+test('writing the link: a slider dragged for half a minute stays under Safari\'s limit, and the last value lands', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let ms = 0;
+  const clock = () => ms, h = safari(clock), write = linkWriter({history: h, clock});
+  const step = by => { ms += by; t.mock.timers.tick(by); };
+  write('?fov=0');
+  assert.deepEqual(h.written, ['?fov=0'], 'the first one is written at once');
+  for (let i = 1; i <= 1800; i++) { step(16); write(`?fov=${i}`); }      // 60 a second for 29 seconds
+  step(1000);
+  assert.equal(h.refused, 0, 'Safari never refused one');
+  assert.equal(h.written.at(-1), '?fov=1800', 'the newest link is the one in the address');
+  assert.ok(h.written.length <= 1 + Math.ceil(ms / 400) && h.written.length > 60, `${h.written.length} writes in ${ms / 1000} s`);
+  assert.ok(h.most30 <= 80, `${h.most30} in the busiest 30 s: under an older Safari's 100 in 30 seconds too`);
+  const before = h.written.length;
+  step(5000);
+  assert.equal(h.written.length, before, 'nothing more is written once the newest has landed');
+});
+
+test('writing the link: now() writes what is waiting, a function is asked late, and a refusal is not thrown', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let ms = 0, shown = 'a';
+  const clock = () => ms, h = safari(clock), write = linkWriter({history: h, clock});
+  write(() => '?' + shown); write(() => '?' + shown);
+  shown = 'b';
+  assert.equal(write.now(), true);
+  assert.deepEqual(h.written, ['?a', '?b'], 'the waiting one says what the page shows when it is written');
+  assert.equal(write.now(), true, 'with nothing waiting it writes nothing');
+  assert.equal(h.written.length, 2);
+  const blunt = linkWriter({history: h, clock, every: 0});
+  for (let i = 0; i < 150; i++) assert.doesNotThrow(() => blunt(`?n=${i}`));   // a site that asks for no gap is still safe
+  assert.ok(h.refused > 0, 'Safari refused some of those');
+  assert.equal(blunt.now(), true);
 });

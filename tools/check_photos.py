@@ -23,6 +23,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from engine import launch
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import solve_camera  # noqa: E402
 
@@ -409,7 +411,7 @@ def main():
         del args[i:i + 2]
     base = args[0] if args else "http://localhost:8000/"
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = launch(p)
         desktop(browser, base, shots)
         phone(p, browser, base, shots)
         states(browser, base, shots)

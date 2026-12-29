@@ -156,6 +156,48 @@ The demo ships only layer 1. Its first load is 0.7 MB before gzip and under 100 
 so layer 2 would save tens of KB at the cost of a build step and a vendored decoder. A
 scanned or textured house, or a big Blender export, is where layer 2 pays off.
 
+## The first picture sooner: say what the page needs
+
+A page built from ES modules finds its files one layer at a time. The browser reads `index.html`,
+then `app.js`, and only then learns that `app.js` imports `GLTFLoader.js`, which imports
+`BufferGeometryUtils.js`. The model isn't asked for until all of that has arrived and run. On a
+phone every layer is another trip to the server, 150 ms or more, before a byte of the model moves.
+
+`tools/preload_hints.py` reads the page, follows every static `import` however deep, and writes
+the list into `<head>` so all of it starts at once:
+
+```
+$ python3 tools/preload_hints.py site/index.html --fetch controls.json --fetch model/house.glb
+preload_hints: site/index.html: wrote 13 modules, 2 files
+```
+
+```html
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<!-- preload:start (tools/preload_hints.py writes these; make build keeps them current) -->
+<link rel="modulepreload" href="vendor/three.module.js">
+<link rel="modulepreload" href="vendor/GLTFLoader.js">
+…
+<link rel="preload" href="model/house.glb" as="fetch" crossorigin>
+<!-- preload:end -->
+```
+
+- **Modules** are found for you. `import("x.js")`, which loads later, is left out on purpose.
+- **`--fetch`** is for the model and data the page loads with `fetch()` on *every* visit (three's
+  loaders use `fetch()`). Don't list a file that depends on a setting or on the link someone
+  opened: the browser would download it for nothing. In the example that is `house.glb` (the
+  shell) but none of `options/*.glb`.
+- The block goes right after the import map. A module preloaded before the map can't have its
+  `"three"` looked up, and the page stays blank; the script refuses a page laid out that way.
+- `make build` rewrites it and `make check` fails when it is out of date (`--check`), so adding an
+  import can't leave the list behind. It changes nothing outside its two marker comments.
+- It saves trips, not bytes, and the model's own files are untouched. A page that is already
+  cached gains the most: its files are still checked with the server, and now in one trip instead
+  of four.
+
+Measured on a mid-range phone's terms (9 Mbit/s, 150 ms a trip, processor four times slower):
+the example house here shows its model at 2.6 s instead of 3.9 s on a first visit, and at 2.2 s
+instead of 3.0 s on a return visit, with the same 28 requests and the same bytes (median of three runs each).
+
 ## Size, stats and the work log
 
 A big model is fine. Don't decimate, simplify or split it to make it smaller: that throws away

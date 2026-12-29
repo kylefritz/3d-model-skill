@@ -1,7 +1,11 @@
 .PHONY: build geometry drawings diagram-data test-diagrams break-diagrams sheets test-sheets scan-sheets kit check check-drawings serve shots look tours test-viewer test-controls test-minimap test-photos refs render-refs demo-scan deploy-cloudflare stats sheet tokens comments dev
 
+# what site/index.html always loads with fetch(), so the browser can start on it with the page (docs/publish.md)
+PRELOAD = --fetch controls.json --fetch stats.json --fetch model/house.glb
+
 build:            ## model/*.yaml -> site/model, site/options, site/controls.json, site/refs (the reference photos)
 	uv run model/build.py
+	python3 -B tools/preload_hints.py site/index.html $(PRELOAD)
 
 geometry: build   ## do the parts fit: overlaps, floating parts, doors that hit something, faces that flicker (docs/geometry-check.md)
 	uv run model/geometry.py
@@ -41,6 +45,8 @@ check: kit test-sheets ## spec sanity, door fit, option files, size budget, draw
 	uv run tools/look.py --check
 	python3 tools/agent_kit.py handoff.json --check
 	python3 -m unittest tools/test_agent_kit.py
+	python3 -B tools/test_preload_hints.py
+	python3 -B tools/preload_hints.py site/index.html --check $(PRELOAD)
 
 check-drawings:   ## with `make serve` running: readable labels, then PDFs
 	uv run tools/check_drawings.py http://localhost:8000/drawings/ --pdf

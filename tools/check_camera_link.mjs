@@ -209,6 +209,17 @@ test('where a flight lands is told, also where you were before: a page that wait
   run(5000); assert.equal(rested, 2, 'once');
 });
 
+test('back to a view it has told, with the same new angle set again on the way: told, though nothing in it is new', () => {
+  let rested = 0;
+  const s = setup({onRest: () => rested++});
+  let t = 0;
+  const run = ms => { for (const end = t + ms; t < end; t += 16) s.link.tick(t); };
+  s.link.open(query('')); s.camera.position.x = 5; s.setLens({lens: 'eye'}); run(1000); assert.equal(rested, 1);
+  s.fly(true); s.setLens({}); s.camera.position.x = 9; run(600); s.fly(false); run(100); assert.equal(rested, 1, 'no time to rest at the other view');
+  s.fly(true); s.camera.position.x = 5; run(300); s.setLens({lens: 'eye'}); run(300); s.fly(false); run(600);
+  assert.equal(rested, 2, 'the page wrote the view as it took off, before the angle was set');
+});
+
 test('a link that says where it stands is told once: setting the opening view may have written over it', () => {
   for (const q of ['cam=1,2,3,4,5,6', 'cam=1,2,3,90,0&walk=0.4', 'walk=3,-4,0.4,90,0']) {
     let rested = 0;

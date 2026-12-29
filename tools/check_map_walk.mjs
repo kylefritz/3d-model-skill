@@ -327,6 +327,42 @@ test('a room with a fridge or a chimney where you tapped: a metre beside it, in 
   near(open.x, 2.5, 'no outline: the side you look at');
 });
 
+test('a cellar 1.75 m high: beside the furnace there too', () => {
+  const spot = {floor: 0, look: [5, 0], x: 1.5, y: 0, poly: [[-2, -2], [2, -2], [2, 2], [-2, 2]]}, cellar = () => [box(0, 0, 9, 9, -0.2, 0), box(0, 0, 9, 9, 1.75, 2)];
+  for (const m of [one, mat]) {
+    const at = tap(setup([...cellar(), box(1.5, 0, 0.8, 0.8, 0.01, 1.7, m())]), spot);
+    near(at.floor, 0); near(at.y, 1);
+    const between = tap(setup([...cellar(), box(1.5, 0, 0.8, 0.8, 0.01, 1.7, m()), box(1.5, -1, 0.8, 0.8, 0.01, 1.72, m())]), spot);
+    assert.ok(Math.abs(between.x - 1.5) > 0.4 || between.y < 0.6, `not in the water heater next to it: ${between.x}, ${between.y}`);
+  }
+});
+
+test('a furnace that ends right at your eyes, or a hand under them: beside it', () => {
+  const spot = {floor: 0, look: [5, 0], x: 1.5, y: 0, poly: [[-2, -2], [2, -2], [2, 2], [-2, 2]]};
+  for (const top of [1.6, 1.55]) near(tap(setup([box(0, 0, 9, 9, -0.2, 0), box(1.5, 0, 0.8, 0.8, 0.01, top)]), spot).y, 1, `${top} m`);
+  near(tap(setup([box(0, 0, 9, 9, -0.2, 0), box(1.5, 0, 0.8, 0.8, 0.01, 1.3)]), spot).y, 0, 'a counter: you look out over it');
+});
+
+test('beside the fridge: not with your head in a cabinet, nor up on the counter; a rug is no obstacle', () => {
+  const spot = {floor: 0, look: [5, 0], x: 1.5, y: 0, poly: [[-2, -2], [2, -2], [2, 2], [-2, 2]]};
+  const beside = (a, b, m) => tap(setup([box(0, 0, 9, 9, -0.2, 0), box(1.5, 0, 0.8, 0.8, 0.01, 1.75), box(1.5, -1, 0.8, 0.8, a, b, m)]), spot);   // the second one stands where you'd go first
+  for (const m of [one, mat]) {
+    for (const [what, a, b] of [['a wall cabinet', 1.3, 2.1], ['a shelf at your eyes', 1.45, 1.8], ['a beam a hand over them', 1.65, 1.9], ['a counter', 0, 0.9], ['another fridge', 0.01, 1.75]]) {
+      const at = beside(a, b, m());
+      near(at.floor, 0, what);
+      assert.ok(Math.abs(at.x - 1.5) > 0.4 || Math.abs(at.y - 1) > 0.4, `${what}: ${at.x}, ${at.y}`);
+    }
+    for (const [what, a, b] of [['a rug', 0, 0.015], ['a hearth', 0, 0.05], ['a lamp', 1.9, 2.2]]) {
+      const at = beside(a, b, m());
+      near(at.x, 1.5, what); near(at.y, 1, what);
+    }
+  }
+});
+
+test('a block exactly as tall as the headroom you need: beside it, not in it', () => {
+  for (const m of [one, mat]) near(Math.hypot(...['x', 'y'].map(k => tap(setup([sheet(0), box(0, 0, 0.8, 0.8, -0.1, 1.9, m())]), {x: 0, y: 0})[k])), 1);
+});
+
 test('a shed on the plan is an outline too: beside it, not kept inside it and so up on its roof', () => {
   const at = tap(setup([sheet(0), box(0, 0, 1.6, 1.6, -0.1, 2.5)]), {x: 0, y: 0, look: [5, 0], poly: [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]});
   near(at.floor, 0); near(at.x, 1);
@@ -342,9 +378,15 @@ test('a room, and nothing at your eyes: right where you tapped', () => {
 });
 
 test('a fridge and no space beside it: where you tapped after all', () => {
-  const spot = {floor: 1, x: 0, y: 0}, square = r => [[-r, -r], [r, -r], [r, r], [-r, r]];
-  near(tap(setup([box(0, 0, 9, 9, 0.8, 1), box(0, 0, 1, 1, 1.01, 3)]), {...spot, poly: square(0.6)}).x, 0, 'the closet ends there');
-  near(tap(setup([sheet(0), box(0, 0, 1, 1, 0.8, 1), box(0, 0, 0.9, 0.9, 1.01, 3)]), {...spot, poly: square(2)}).x, 0, 'a metre down is not beside it');
+  const room = (r, back = r) => [[-r, -r], [r, -r], [r, back], [-r, back]], floor = () => box(0, 0, 9, 9, 0.8, 1), fridge = () => box(0, 0, 0.7, 0.7, 1.01, 3);
+  const toy = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 16), mat());
+  toy.position.set(0, 1.14, -1);
+  for (const [what, poly, ...things] of [['the closet ends there', room(0.6), floor()], ['a metre down is not beside it', room(2), sheet(0), box(0, 0, 1, 1, 0.8, 1)],
+    ['nor up on the counters around it', room(2), floor(), box(0, 0, 9, 9, 1, 1.6)], ['nor on the point of a toy, the only place in the closet', room(0.4, 1.4), floor(), toy]]) {
+    const at = tap(setup([...things, fridge()]), {floor: 1, x: 0, y: 0, poly});
+    near(Math.hypot(at.x, at.y), 0, what); near(at.floor, 1, what);
+  }
+  near(tap(setup([floor(), fridge()]), {floor: 1, x: 0, y: 0, poly: room(0.4, 1.4)}).y, 1, 'the toy tidied away');
 });
 
 test('before runs before the ground is looked for: a storey you had hidden is back', () => {

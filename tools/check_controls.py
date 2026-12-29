@@ -477,6 +477,15 @@ def after_a_drag(browser, base):
     here = view("2")
     off, turned = dist(there[0], here[0]), dist(there[1], here[1])
     check(off < 0.02 and turned < 0.005, f"a view picked right after a drag lands where it always does ({off:.2f} m off, turned {turned:.3f})")
+    target = page.evaluate("viewer.orbit.target.toArray()")
+    view("1")
+    swipe()
+    page.evaluate("""([eye, target]) => { const {camera, orbit, controls} = viewer;
+      controls.settle?.();
+      camera.position.fromArray(eye); orbit.target.fromArray(target); orbit.update(); }""", [there[0], target])
+    page.evaluate(FRAMES, 20)
+    off, turned = dist(there[0], page.evaluate(POS)), dist(there[1], page.evaluate(DIR))
+    check(off < 0.02 and turned < 0.005, f"and so does a site that moves the camera itself, after settle() ({off:.2f} m off, turned {turned:.3f})")
     view("1")
     swipe()
     page.keyboard.press("g")

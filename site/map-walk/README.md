@@ -69,9 +69,15 @@ ground it is let into. There you can still land inside it.
 
 A room gives its own floor, and you stand right where you tapped, also in the middle of a table or a bed: you
 look out over it. Only where your eyes would be inside something closed (a chimney, a fridge, a cabinet on the
-wall) you stand a meter beside it, with your back to it, on the same floor. The map sends the room's outline
-along with the spot (`poly`) and you stay inside that, so you never end up in the next room. Where there is no
-space beside it, you stand where you tapped.
+wall), or less than 0.1 m over it, you stand a meter beside it, with your back to it, on the same floor. The map
+sends the room's outline along with the spot (`poly`) and you stay inside that, so you never end up in the next
+room. Where there is no space beside it, you stand where you tapped.
+
+There is space where nothing is in the way from your feet to the top of your head, 0.1 m over your eyes. The
+`headroom` below isn't asked for here, so a low cellar works like any other room.
+
+A wardrobe made of boards isn't closed: there is nothing where your eyes would be. Give `root` a closed box in its
+place.
 
 ## Options
 
@@ -80,10 +86,11 @@ space beside it, you stand where you tapped.
 | `up` | `[0, -1]` | which way the map's up points on the ground, as scene [x, z]. The default is the +Y of a Z-up model exported to glTF. A map drawn with +X up is `[1, 0]` |
 | `solid(hit, storey)` | all but glass (see-through under 0.9) | what can hold you up or be in the way. When `root` is a list you picked by hand, pass `() => true`: a see-through deck may well be a floor |
 | `ground(x, z, top)` | none | ground the model doesn't hold, such as a height grid or a scan (`surfaceGrid()` in `footing/`), in scene coordinates |
-| `headroom` | 1.9 | meters |
+| `headroom` | 1.9 | meters, over a floor that the map doesn't know the height of. Rooms don't use it |
 
 On a site with a scan or stairs, give it the same floors that Walk stands on, and the same `ground`. Add what
-you could end up inside of, such as the houses next door: `root: () => [...floorMeshes, neighbors]`.
+you could end up inside of, such as the houses next door, and furniture if it is a layer of its own: without it a
+tap in the kitchen can put you inside the fridge. `root: () => [...floorMeshes, neighbors, furniture]`.
 
 Something a site knows better (a ramp that the map calls flat) goes in front of `go`:
 

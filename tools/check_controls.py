@@ -13,6 +13,8 @@ onChange fires once when a walk comes to rest.
 Phone: an inside view widens the lens instead of backing out, and the joystick walks. At
 390x844 and 669x755 (touch, coarse pointer) Walk shows the joystick, up/down and Stop walking
 on top of everything, and a viewer whose startAt/floor/walled hooks all throw still walks.
+The buttons keep clear of a notch and of what the page says it covers (--vc-right, --vc-under), and
+the hint is all on screen, lets taps through, and goes after a few seconds.
 Headless WebGL is slow, so it waits on state, never on a fixed time.
 """
 
@@ -349,6 +351,58 @@ def phone_sizes(p, browser, base):
         page.close()
 
 
+BOX = "sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }"
+
+
+def pad_layout(p, browser, base, shots):
+    """Where the thumb controls and their hint stand: upright, sideways with a notch, and beside a docked panel."""
+    page = browser.new_page(**p.devices["iPhone 13"])
+    page.goto(base + "?view=inside")
+    page.wait_for_function("window.viewer && document.body.classList.contains('ready')", timeout=90000)
+    insets = page.context.new_cdp_session(page)
+    box = lambda sel: page.evaluate(BOX, sel)
+    apart = lambda a, bs: not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for b in bs)
+
+    def walk():   # the hint is there at the start of a walk
+        page.evaluate("viewer.controls.walk.on && viewer.controls.walk.stop()")
+        page.wait_for_selector(".vc-pad", state="hidden")
+        page.evaluate("viewer.controls.walk.start()")
+
+    for w, h, notch in ((390, 664, 0), (375, 553, 0), (750, 342, 0), (844, 390, 59), (568, 320, 0)):
+        label = f"{w}x{h}{' with a notch' if notch else ''}"
+        page.set_viewport_size({"width": w, "height": h})
+        insets.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": notch, "right": notch, "bottom": 21 if notch else 0}})
+        page.wait_for_function("([w, h]) => innerWidth === w && innerHeight === h", arg=[w, h])
+        walk()
+        stick, rise, stop, hint = (box(s) for s in (".vc-stick", ".vc-rise", ".vc-finish", ".vc-hint-touch"))
+        check(stick[0] >= max(16, notch) and rise[2] <= w - max(16, notch), f"{label}: the thumb controls keep clear of the edges ({stick[0]:.0f} and {w - rise[2]:.0f} px)")
+        check(hint[0] >= 0 and hint[2] <= w and hint[1] >= 0, f"{label}: the hint is all on screen ({hint[0]:.0f} to {hint[2]:.0f} of {w})")
+        check(apart(hint, (stick, rise, stop)), f"{label}: the hint lies on none of them")
+        if w > h:   # the mini map opens between that and the joystick
+            check(abs(hint[0] - stop[0]) < 5, f"{label}: the hint starts where Stop walking does ({hint[0]:.0f} and {stop[0]:.0f} px)")
+        check(page.evaluate("([x, y]) => !document.elementFromPoint(x, y)?.closest('.vc-pad')", [(hint[0] + hint[2]) / 2, (hint[1] + hint[3]) / 2]), f"{label}: a tap on the hint goes to the model")
+        if shots:
+            page.screenshot(path=str(shots / f"controls-pad-{w}x{h}.png"))
+    insets.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": 0, "right": 0, "bottom": 0}})
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.wait_for_function("innerWidth === 844 && innerHeight === 390")
+    page.evaluate("document.body.style.cssText = '--vc-right: 300px; --vc-under: 100px'")
+    stick, rise, stop, hint = (box(s) for s in (".vc-stick", ".vc-rise", ".vc-finish", ".vc-hint-touch"))
+    check(abs(rise[2] - (844 - 300 - 16)) < 1, f"beside a panel 300 px wide: up/down ends at {rise[2]:.0f}")
+    check(hint[2] <= 844 - 300 and apart(hint, (stick, rise, stop)), f"beside a panel 300 px wide: the hint is clear of it and of the controls ({hint[0]:.0f} to {hint[2]:.0f})")
+    check(abs(stick[3] - (390 - 12 - 100)) < 1 and abs(rise[3] - stick[3]) < 1, f"over a bar 100 px high: they stand at {stick[3]:.0f}")
+    page.evaluate("document.body.style.cssText = ''")
+    try:
+        page.wait_for_function("getComputedStyle(document.querySelector('.vc-hint-touch')).visibility === 'hidden'", timeout=20000)
+        gone = True
+    except Exception:
+        gone = False
+    check(gone and page.is_visible(".vc-stick"), "the hint goes after a few seconds, the joystick stays")
+    walk()
+    check(page.is_visible(".vc-hint-touch"), "the next walk shows it again")
+    page.close()
+
+
 def phone(p, browser, base, shots):
     page = browser.new_page(**p.devices["iPhone 13"])
     errors = []
@@ -402,6 +456,7 @@ def main():
         desktop(browser, base, shots)
         phone(p, browser, base, shots)
         phone_sizes(p, browser, base)
+        pad_layout(p, browser, base, shots)
         browser.close()
     if failures:
         print(f"{len(failures)} failed")

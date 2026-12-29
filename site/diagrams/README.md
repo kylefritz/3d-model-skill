@@ -10,9 +10,10 @@ A drawing from it is not a survey and not a permit drawing, and every page and f
 
 ## Add it to a site
 
-1. **Copy the module.** Take `tools/diagrams_sync.py` from the skill repo once, then
-   `python3 tools/diagrams_sync.py shared/diagrams` (or straight into `site/diagrams` when there is one
-   site). It pins a commit in `VERSION`. A site gets it at build time: `cp -R shared/diagrams <site>/diagrams`.
+1. **Copy the module**, the same way as the other parts. A repo with a `sitekit.json` lists it there, `{"into": "shared/diagrams",
+   "from": "3d-model-skill", "files": {"site/diagrams/": "."}}`, and runs `python3 tools/sitekit.py sync`. Without one, take
+   `tools/diagrams_sync.py` from the skill repo and run `python3 tools/diagrams_sync.py shared/diagrams`. Either pins a commit in
+   `VERSION`. (With one site, copy straight into `site/diagrams`.) A site gets it at build time: `cp -R shared/diagrams <site>/diagrams`.
 2. **Write the data.** In the project's generator, import `diagram_data.py` from the copy and write
    `<site>/data/diagram.json` from the same numbers the model is built from. `diagram_data.write()` refuses a wrong file.
 3. **Open the page.** `<site>/diagrams/` works now: it reads `../data/diagram.json` and links back to `../`.
@@ -33,7 +34,8 @@ const plans = diagramsPanel({
 document.getElementById('plans').onclick = e => { e.preventDefault(); plans.open(); };
 ```
    Say `plans.isOpen` in the viewer's `hooks.blocked`, and skip its render loop while it is true.
-5. **Check it** in the site's check: `python3 tools/diagrams_sync.py <site>/diagrams --check --data <site>/data/diagram.json --page <site>/index.html`.
+5. **Check it** in the site's check, whichever way it was copied (take `tools/diagrams_sync.py` for this too):
+   `python3 tools/diagrams_sync.py <site>/diagrams --check --data <site>/data/diagram.json --page <site>/index.html`.
    Then look at a plan, a room, a section and a side beside the 3D model, on a phone too.
 
 **Say what is a guess.** `basis` is for the whole thing; `basis_of` marks one field as less sure (`"basis_of": {"ceiling":

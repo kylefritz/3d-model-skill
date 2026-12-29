@@ -182,6 +182,22 @@ test('coming to rest: once, 400 ms after you stop somewhere new, and never for w
   s.camera.position.x += 0.001; run(2000); assert.equal(rested, 2, 'less than the link can say');
 });
 
+test('still moving after a second: told each second on the way, and again where you stop', () => {
+  let rested = 0;
+  const s = setup({onRest: () => rested++});
+  let t = 0;
+  const run = ms => { for (const end = t + ms; t < end; t += 16) s.link.tick(t); };
+  const glide = ms => { for (const end = t + ms; t < end; t += 16) { s.camera.position.x += 0.05; s.link.tick(t); } };
+  s.link.open(query('')); run(5000);
+  glide(900); assert.equal(rested, 0, 'a short move only has its end to tell');
+  glide(200); assert.equal(rested, 1, 'a second on the way');
+  glide(3000); assert.equal(rested, 4, 'and every second after');
+  run(300); assert.equal(rested, 4); run(200); assert.equal(rested, 5, 'then where you stop, as soon as ever');
+  run(5000); assert.equal(rested, 5, 'once');
+  s.fly(true); glide(5000); assert.equal(rested, 5, 'never in the middle of a flight, however long it takes');
+  s.fly(false); run(300); assert.equal(rested, 5, 'not as it lands either'); run(200); assert.equal(rested, 6, 'where it landed');
+});
+
 test('a link that says where it stands is told once: setting the opening view may have written over it', () => {
   for (const q of ['cam=1,2,3,4,5,6', 'cam=1,2,3,90,0&walk=0.4', 'walk=3,-4,0.4,90,0']) {
     let rested = 0;

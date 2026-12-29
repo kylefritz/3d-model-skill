@@ -314,17 +314,66 @@ test('go: the map\'s own floor is used as it is; no look faces up the map; befor
   assert.deepEqual(seen, [['study', null]]);
 });
 
-test('before runs before the ground is looked for: a storey you had hidden is back', () => {
-  const upper = box(0, 0, 4, 4, 0.4, 0.6);
-  upper.visible = false;
-  const s = setup([sheet(0), upper], {before() { upper.visible = true; }});
-  s.go({x: 0, y: 0, floor: null, eye: 1.6, look: null});
-  near(s.controls.walk.started.floor, 0.6);
+test('a room with a fridge or a chimney where you tapped: a metre beside it, in the same room, with your back to it', () => {
+  const spot = {floor: 3, look: [5, 0], x: 1.5, y: 0, poly: [[-2, -2], [2, -2], [2, 2], [-2, 2]]};
+  for (const [what, top] of [['fridge', 4.75], ['chimney', 9]]) {
+    const at = tap(setup([box(0, 0, 9, 9, 2.8, 3), box(1.5, 0, 0.8, 0.8, 3.01, top)]), spot);
+    near(at.floor, 3, what); near(at.x, 1.5); near(at.y, 1);   // you'd look east first, but there the room ends
+    near(at.look[1], 2);
+  }
+  const cabinet = tap(setup([box(0, 0, 9, 9, 2.8, 3), box(1.5, 0, 0.8, 0.8, 4.45, 5.2)]), spot);
+  near(cabinet.y, 1, 'a cabinet on the wall, right where your eyes are');
+  const open = tap(setup([box(0, 0, 9, 9, 2.8, 3), box(1.5, 0, 0.8, 0.8, 3.01, 4.75)]), {...spot, poly: null});
+  near(open.x, 2.5, 'no outline: the side you look at');
 });
 
-test('nothing to stand on: says so and stays put', () => {
-  const s = setup([box(0, 0, 1, 1, 0, 1)]);
+test('a shed on the plan is an outline too: beside it, not kept inside it and so up on its roof', () => {
+  const at = tap(setup([sheet(0), box(0, 0, 1.6, 1.6, -0.1, 2.5)]), {x: 0, y: 0, look: [5, 0], poly: [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]});
+  near(at.floor, 0); near(at.x, 1);
+});
+
+test('a room, and nothing at your eyes: right where you tapped', () => {
+  const spot = {floor: 0, look: [5, 0], x: 0, y: 0, poly: [[-2, -2], [2, -2], [2, 2], [-2, 2]]};
+  for (const [what, ...things] of [['a table', box(0, 0, 2, 1, 0.7, 0.75)], ['a bed', box(0, 0, 2, 2, 0.02, 0.6)], ['a lamp', box(0, 0, 0.5, 0.5, 2, 2.3)],
+    ['a deck and a roof in one mesh', merged(box(0, 0, 4, 4, -0.3, -0.1), box(0, 0, 5, 5, 2.6, 2.8))]]) {
+    const at = tap(setup([sheet(0), ...things]), spot);
+    assert.deepEqual([at.x, at.y, at.floor].map(v => v + 0), [0, 0, 0], what);
+  }
+});
+
+test('a fridge and no space beside it: where you tapped after all', () => {
+  const spot = {floor: 1, x: 0, y: 0}, square = r => [[-r, -r], [r, -r], [r, r], [-r, r]];
+  near(tap(setup([box(0, 0, 9, 9, 0.8, 1), box(0, 0, 1, 1, 1.01, 3)]), {...spot, poly: square(0.6)}).x, 0, 'the closet ends there');
+  near(tap(setup([sheet(0), box(0, 0, 1, 1, 0.8, 1), box(0, 0, 0.9, 0.9, 1.01, 3)]), {...spot, poly: square(2)}).x, 0, 'a metre down is not beside it');
+});
+
+test('before runs before the ground is looked for: a storey you had hidden is back', () => {
+  for (const ground of [[sheet(0)], []]) for (const hide of [o => { o.visible = false; }, o => o.layers.set(3)]) {   // `ground` or not: it may be all there is
+    const upper = box(0, 0, 4, 4, 0.4, 0.6);
+    hide(upper);
+    const s = setup([...ground, upper], {before() { upper.visible = true; upper.layers.set(0); }});
+    s.go({x: 0, y: 0, floor: null, eye: 1.6, look: null});
+    near(s.controls.walk.started?.floor, 0.6);
+  }
+});
+
+test('nothing there: says so, stays put, and the page is left as it is', () => {
+  let ran = 0;
+  const s = setup([box(0, 0, 1, 1, 0, 1)], {before() { ran++; }});
   s.go({x: 50, y: 50, floor: null, eye: 1.6, look: null});
   assert.equal(s.controls.walk.started, null);
   assert.deepEqual(s.said, ['No ground to stand on there']);
+  assert.equal(ran, 0, 'an open card, a tour or a plan cut stays');
+  s.go({x: 0, y: 0, floor: null, eye: 1.6, look: null});
+  assert.equal(ran, 1);
+});
+
+test('walkable glass, and a height grid, are something there: before runs', () => {
+  let ran = 0;
+  const pane = box(0, 0, 4, 4, 2.9, 3, mat({transparent: true, opacity: 0.3})), before = () => { ran++; };
+  const data = {floors: {upper: 3}, places: [{id: 'deck', level: 'upper'}]};
+  setup([pane], {before, data, solid: (hit, storey) => storey != null}).go({x: 0, y: 0, floor: null, eye: 1.6, look: null, id: 'deck'});
+  assert.equal(ran, 1);
+  setup([], {before, ground: () => 0.4}).go({x: 0, y: 0, floor: null, eye: 1.6, look: null});
+  assert.equal(ran, 2);
 });

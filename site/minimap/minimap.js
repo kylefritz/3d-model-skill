@@ -19,13 +19,15 @@
 //   map.tick();                    // every frame (or whenever the camera moved): moves the marker
 //   map.setVariant('2020');        // the model changed state
 //
-// go(spot) gets {x, y, floor, eye, look: [x, y], name, id, kind, sheet}:
+// go(spot) gets {x, y, floor, eye, look: [x, y], name, id, kind, sheet, poly}:
 //   x, y    where to stand, map coordinates
 //   floor   the floor's height there (the data's units, above the model's zero), or null when the
 //           map doesn't know it (open ground): find it yourself, e.g. with a ray down
 //   eye     eye height above the floor (data.eye)
 //   look    a point to face: into the room, across the yard, toward the house
 //   name    what was picked ("Kitchen", "Back yard"), or null for open ground
+//   poly    the outline of what you stand on (beside a pond, not the pond's), or null: stay inside it if
+//           something is in the way at x, y
 //
 // It returns {el, tick, setVariant, setSheet, sheet, open, close, isOpen, resize, destroy}.
 // Everything it draws comes from `data`; nothing here knows about any one house. Styles are in
@@ -132,7 +134,7 @@ export function pickSpot(data, sheet, variant, x, y, from = null) {
   const rooms = (data.rooms || []).filter(r => live(r) && sheet.level && r.level === sheet.level);
   const places = (data.places || []).filter(p => live(p) && onSheet(p, sheet));
   const eye = data.eye ?? 1.6;
-  const spot = (e, px, py, look, floor = e.floor) => ({x: px, y: py, floor: floor ?? null, eye, look, name: e.name || null, id: e.id || null, kind: e.kind || 'room', sheet: sheet.id});
+  const spot = (e, px, py, look, on = e) => ({x: px, y: py, floor: on?.floor ?? null, eye, look, name: e.name || null, id: e.id || null, kind: e.kind || 'room', sheet: sheet.id, poly: on?.poly ?? null});
   // a step back from the middle of an L can end in its notch, in the wall: then back into the shape
   const within = (poly, px, py) => inside(poly, px, py) ? [px, py] : pullInside(poly, px, py);
   const intoRoom = (r, px, py) => {
@@ -162,13 +164,13 @@ export function pickSpot(data, sheet, variant, x, y, from = null) {
     if (p.stand === 'beside') {   // water: stand on the edge next to it, looking across
       const n = nearestOnEdge(p.poly, x, y), d = Math.hypot(n.x - c[0], n.y - c[1]) || 1;
       const under = places.find(q => q !== p && q.poly && q.floor != null && inside(q.poly, n.x, n.y));
-      return spot(p, n.x + (n.x - c[0]) / d * BESIDE, n.y + (n.y - c[1]) / d * BESIDE, c, under?.floor ?? null);
+      return spot(p, n.x + (n.x - c[0]) / d * BESIDE, n.y + (n.y - c[1]) / d * BESIDE, c, under ?? null);
     }
     if (Math.hypot(x - c[0], y - c[1]) > 1.5) return spot(p, x, y, p.look || c);
     const [ux, uy, len] = longAxis(p.poly), sign = from && (c[0] - from[0]) * ux + (c[1] - from[1]) * uy < 0 ? -1 : 1;
     return spot(p, ...within(p.poly, c[0] - sign * ux * Math.min(len * 0.2, 4), c[1] - sign * uy * Math.min(len * 0.2, 4)), p.look || [c[0] + sign * ux * len, c[1] + sign * uy * len]);
   }
-  return {x, y, floor: null, eye, look: data.focus || null, name: null, id: null, kind: 'ground', sheet: sheet.id};
+  return {x, y, floor: null, eye, look: data.focus || null, name: null, id: null, kind: 'ground', sheet: sheet.id, poly: null};
 }
 
 // ---------------------------------------------------------------- the widget

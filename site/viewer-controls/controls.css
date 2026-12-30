@@ -68,3 +68,17 @@ body.vc-walking canvas { touch-action: none; }
 .vc-lens input[type=range] { display: block; width: 100%; }
 .vc-lens output { float: right; font-weight: 600; }
 .vc-note { font-size: 12px; color: var(--vc-muted); margin: 4px 0 0; }
+
+/* ---- the point a drag turns about: a small ring where you pressed, while you drag */
+.vc-pivot { position: fixed; z-index: 2; width: 18px; height: 18px; margin: -11px 0 0 -11px; border: 2px solid #fff; border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(23,32,28,.55), inset 0 0 0 1px rgba(23,32,28,.35); pointer-events: none; }
+.vc-pivot[hidden] { display: none; }
+
+/* ---- expander(): the stage over the whole window. --vc-z is above the page's own sticky bars; the walk pad, the help
+   and the ring go above that */
+body.vc-filled { --vc-z: 1000; overflow: hidden; }
+.vc-filling { position: fixed !important; inset: 0; z-index: var(--vc-z); width: 100vw !important; height: 100dvh !important; max-width: none !important; max-height: none !important;
+  margin: 0 !important; border-radius: 0 !important; background: #fff; }
+.vc-filling canvas { width: 100% !important; height: 100% !important; max-height: none !important; border-radius: 0 !important; }
+body.vc-filled :is(.vc-pad, .vc-pivot) { z-index: calc(var(--vc-z) + 2); }
+body.vc-filled .vc-help { z-index: calc(var(--vc-z) + 10); }

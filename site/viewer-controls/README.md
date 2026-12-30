@@ -33,7 +33,8 @@ folder back out, so every site gets it.
 | ? | keys and gestures | same |
 
 Double-click or double-tap goes there (onto a floor, or up to a wall in walk). Drag looks around
-in walk and orbits otherwise; scroll steps in walk and zooms otherwise. Holding any move key
+in walk; otherwise it turns the model about the point you pressed, marked with a small ring (about
+`orbit.target` when you press on nothing). Scroll steps in walk and zooms otherwise. Holding any move key
 speeds up after a second. Keys pause while a field has focus or `hooks.blocked()` says so (a
 comment panel open). Letters and punctuation go by position, so WASD stays put on other layouts.
 
@@ -73,7 +74,8 @@ panel.append(controls.fov.element);      // the lens control, where the site lik
 
 **An orbit of your own** in place of OrbitControls, such as a test's stand-in, needs `target`, `enabled`,
 `minDistance`, `maxDistance`, `update()`, `addEventListener()`, `removeEventListener()` and `dispatchEvent()`.
-`maxPolarAngle` and `enableDamping` are used when they're there. three's `EventDispatcher` has the three for
+`maxPolarAngle`, `minPolarAngle`, `enableDamping`, `dampingFactor`, `rotateSpeed` and `enableRotate` are used when
+they're there. three's `EventDispatcher` has the three for
 events: `Object.assign(new THREE.EventDispatcher(), {target, enabled: true, …})`. `dispatchEvent()` is needed
 since 3d-model-skill #47, where a move by the keys began to send `start` and `end`. Without it the first such
 move throws "orbit.dispatchEvent is not a function".
@@ -85,6 +87,11 @@ Returns `{walk, fov, help, flyTo, settle, update, lookTarget, active, moving, to
 - `active()`: whether the keys are the viewer's right now (see below).
 - `settle()`: call it first when the site flies to its views with its own code. Let go of a drag and the view
   glides on for a moment; what is left of that would turn the place you go to. `flyTo()` and Walk do it themselves.
+
+- Dragging: `mountControls` sets `orbit.enableRotate = false` and turns the view itself, about what `pick()` finds under
+  the pointer, with the same `rotateSpeed`, damping and polar limits. `start` and `end` still come once a drag. Set
+  `orbitTarget: true` to leave it to OrbitControls. A viewer in a short frame turns faster for the same drag (the
+  angle goes by the canvas's height), so give an embedded one a `rotateSpeed` of about 0.45.
 
 - `walk.start({eye, target, floor})`, `walk.stop()` (stays where you are), `walk.toggle()`,
   `walk.on`, `walk.pace()`, `walk.probe()`. You start at standing height, or `lift` meters over it:
@@ -114,6 +121,19 @@ walkInButton.onclick = () => { eng.engage(); controls.walk.start(entrance); };
 
 `active` is about whose keys they are; `blocked` is about something else on top of the viewer
 (a comment panel) owning keys and taps for a while. Use both if you need both.
+
+## Filling the window: `expander(stage)`
+
+A viewer inside a page can fill the browser window. `expander(stage)` returns its button (`element`, for the site's
+bar), `on`, `set(on)`, `toggle()` and `close()` (true if it was open). The page keeps its place underneath.
+
+```js
+const fill = expander(stage, {onChange: placePanels});
+bar.append(fill.element);
+hooks: {fullscreen: fill.toggle, escape: () => fill.close()}   // F fills and shrinks, Esc shrinks
+```
+
+The canvas has to follow its own size (a `ResizeObserver` on it), as it does for a phone that turns.
 
 ## Each view's own lens: `hooks.baseFov`
 

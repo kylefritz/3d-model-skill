@@ -181,7 +181,8 @@ const reach = lift => Math.max(-1.2, Math.min(8, lift));   // how far Q and E ta
  *
  * THREE, camera, orbit (OrbitControls), canvas: required.
  * walkMeshes(): the Object3D(s) walk collides with and stands on.
- * pick(clientX, clientY): the hit a double-tap goes to and a drag turns about, or null (the site decides what's solid).
+ * pick(clientX, clientY, why): the hit a double-tap goes to (why: 'tap') and a drag turns about ('drag'), or null (the
+ *   site decides what's solid; count taps only when why is 'tap').
  * orbitTarget: true to leave dragging to OrbitControls, turning about orbit.target.
  * views: {count(), show(i), quick() -> indices for 1-9}.
  * hooks: {reset, nextState, stepTime({days, minutes}), toggleLabels, fullscreen, escape,
@@ -469,7 +470,7 @@ export function mountControls(o) {
     if (!spin.found) {                 // looked up on the first move, so a tap costs no raycast
       spin.found = true;
       let hit = null;
-      try { hit = o.pick?.(spin.x, spin.y); } catch (err) { console.warn('viewer-controls: pick() threw, so this drag turns about the target', err); }
+      try { hit = o.pick?.(spin.x, spin.y, 'drag'); } catch (err) { console.warn('viewer-controls: pick() threw, so this drag turns about the target', err); }
       pivotAt.copy(hit?.point || orbit.target);
       if (hit?.point) { ring.style.left = spin.x + 'px'; ring.style.top = spin.y + 'px'; ring.hidden = false; }
     }
@@ -500,7 +501,7 @@ export function mountControls(o) {
   const pointers = new Set();
   let press = null, lastTap = null;
   function goThere(cx, cy) {
-    const hit = o.pick?.(cx, cy);
+    const hit = o.pick?.(cx, cy, 'tap');
     if (!hit) return;
     if (walking) {
       const ny = hit.face ? facing(hit).y : 1;

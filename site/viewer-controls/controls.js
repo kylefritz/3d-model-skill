@@ -181,7 +181,9 @@ const reach = lift => Math.max(-1.2, Math.min(8, lift));   // how far Q and E ta
  *
  * THREE, camera, orbit (OrbitControls), canvas: required.
  * walkMeshes(): the Object3D(s) walk collides with and stands on.
- * pick(clientX, clientY): the hit a double-tap goes to, or null (the site decides what's solid).
+ * pick(clientX, clientY, why): the hit a double-tap goes to (why: 'tap') and a drag turns about ('drag'), or null (the
+ *   site decides what's solid; count taps only when why is 'tap').
+ * orbitTarget: true to leave dragging to OrbitControls, turning about orbit.target.
  * views: {count(), show(i), quick() -> indices for 1-9}.
  * hooks: {reset, nextState, stepTime({days, minutes}), toggleLabels, fullscreen, escape,
  *         active() -> false while the viewer isn't the thing in use (a model embedded in a scrolling
@@ -428,6 +430,7 @@ export function mountControls(o) {
   // A site that moves the camera itself calls this first.
   function settle() {
     const eye = camera.position.clone(), way = camera.quaternion.clone(), target = orbit.target.clone(), damped = orbit.enableDamping;
+    rest[0] = rest[1] = 0;
     orbit.enableDamping = false; orbit.update(); orbit.enableDamping = damped;
     camera.position.copy(eye); camera.quaternion.copy(way); orbit.target.copy(target);
   }
@@ -440,11 +443,74 @@ export function mountControls(o) {
   }
   on(orbit, 'start', () => { fly = null; });
 
+  // ------------------------------------------------ orbiting: a drag turns the model about the point you pressed
+  // OrbitControls turns about orbit.target, which is wherever the last view or pan left it, often behind a wall or
+  // out in the air. Here a one-finger or left-button drag asks pick() what is under the pointer and turns the
+  // camera and the target about that, together, so the spot you pressed stays under your finger. Nothing there (the
+  // sky): about orbit.target, as before. In a room, a far point would swing you out through the wall behind: there the
+  // eye stops at anything solid and the rest of the drag turns you on the spot. Everything else (pan, pinch, wheel, limits) is still OrbitControls'.
+  const around = orbit.enableRotate !== false && !o.orbitTarget;
+  if (around) orbit.enableRotate = false;
+  const rest = [0, 0];                 // pixels dragged and not turned yet: damping spends them a little each frame
+  let spin = null, spun = false;       // spin: the drag under way. spun: `start` was told, `end` wasn't
+  const ring = el('div', 'vc-pivot');
+  ring.hidden = true; ring.setAttribute('aria-hidden', 'true');
+  root.append(ring);
+  const pivotAt = new THREE.Vector3(), nextEye = new THREE.Vector3(), wayThere = new THREE.Vector3();
+  let room = false;                    // the drag began under a ceiling and over a floor
+  const under = (y, far) => cast(camera.position, wayThere.set(0, y, 0), far).length > 0;
+  function spinBegin(e) {
+    if (!around || walking || !orbit.enabled || pointers.size !== 1) return;
+    if (e.pointerType !== 'touch' && (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey)) return;   // those pan
+    rest[0] = rest[1] = 0;             // a new press catches a view that is still gliding
+    spin = {id: e.pointerId, x: e.clientX, y: e.clientY, found: false};
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
+    spun = true; tell('start');
+  }
+  function spinMove(e) {
+    if (!spin || e.pointerId !== spin.id) return;
+    if (walking || !orbit.enabled || pointers.size !== 1) { spinEnd(); return; }
+    if (!spin.found) {                 // looked up on the first move, so a tap costs no raycast
+      spin.found = true;
+      let hit = null;
+      try { hit = o.pick?.(spin.x, spin.y, 'drag'); } catch (err) { console.warn('viewer-controls: pick() threw, so this drag turns about the target', err); }
+      pivotAt.copy(hit?.point || orbit.target);
+      room = under(1, 5) && under(-1, 5);
+      if (hit?.point) { ring.style.left = spin.x + 'px'; ring.style.top = spin.y + 'px'; ring.hidden = false; }
+    }
+    rest[0] += e.clientX - spin.x; rest[1] += e.clientY - spin.y;
+    spin.x = e.clientX; spin.y = e.clientY;
+  }
+  function spinEnd() { spin = null; ring.hidden = true; }
+  function turnAbout(dt) {
+    if (spun && !spin) { spun = false; tell('end'); }   // OrbitControls says `end` itself on the last pointer up: see below
+    if (!rest[0] && !rest[1]) return;
+    if (!orbit.enabled) { rest[0] = rest[1] = 0; return; }
+    const share = orbit.enableDamping ? 1 - (1 - (orbit.dampingFactor ?? 0.05)) ** (dt * 60) : 1;
+    const per = 2 * Math.PI / (canvas.clientHeight || 1) * (orbit.rotateSpeed ?? 1);
+    const dx = rest[0] * share, dy = rest[1] * share;
+    rest[0] -= dx; rest[1] -= dy;
+    if (Math.hypot(rest[0], rest[1]) < 0.05) rest[0] = rest[1] = 0;
+    const eye = tmp.o.copy(camera.position).sub(orbit.target), phi = Math.acos(Math.max(-1, Math.min(1, eye.y / (eye.length() || 1))));
+    const low = Math.max(0.001, orbit.minPolarAngle ?? 0), high = Math.min(Math.PI - 0.001, orbit.maxPolarAngle ?? Math.PI);
+    const tilt = Math.max(low, Math.min(high, phi - dy * per)) - phi;   // the site's own limits, on where you look
+    const side = tmp.r.set(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize();
+    turned.setFromAxisAngle(UP, -dx * per).multiply(tilted.setFromAxisAngle(side, tilt));
+    if (room) {
+      nextEye.copy(camera.position).sub(pivotAt).applyQuaternion(turned).add(pivotAt);
+      const far = wayThere.copy(nextEye).sub(camera.position).length();
+      if (far > 1e-6 && cast(camera.position, wayThere.divideScalar(far), far + tune.radius).length) { pivotAt.copy(camera.position); ring.hidden = true; }
+    }
+    for (const p of [camera.position, orbit.target]) p.sub(pivotAt).applyQuaternion(turned).add(pivotAt);
+  }
+  const turned = new THREE.Quaternion(), tilted = new THREE.Quaternion();
+  on(orbit, 'end', () => { if (!keying) spun = false; });
+
   // ------------------------------------------------ pointer: look in walk, double-tap anywhere
   const pointers = new Set();
   let press = null, lastTap = null;
   function goThere(cx, cy) {
-    const hit = o.pick?.(cx, cy);
+    const hit = o.pick?.(cx, cy, 'tap');
     if (!hit) return;
     if (walking) {
       const ny = hit.face ? facing(hit).y : 1;
@@ -462,8 +528,10 @@ export function mountControls(o) {
   on(canvas, 'pointerdown', e => {
     pointers.add(e.pointerId);
     press = pointers.size === 1 ? {x: e.clientX, y: e.clientY} : null;   // a pinch is not a tap
+    if (pointers.size > 1) spinEnd(); else spinBegin(e);
     if (walking && !look && !busy()) { look = {id: e.pointerId, x: e.clientX, y: e.clientY}; try { canvas.setPointerCapture(e.pointerId); } catch {} }
   });
+  on(canvas, 'pointermove', spinMove);
   on(canvas, 'pointermove', e => {   // track clientX ourselves: iOS leaves movementX at 0 for touches
     if (!walking || !look || e.pointerId !== look.id) return;
     rot.y -= (e.clientX - look.x) * 0.004;
@@ -473,6 +541,7 @@ export function mountControls(o) {
   });
   on(canvas, 'pointerup', e => {
     pointers.delete(e.pointerId);
+    if (spin?.id === e.pointerId) spinEnd();
     if (look?.id === e.pointerId) look = null;
     if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > tune.tapSlopPx) { press = null; return; }
     press = null;
@@ -481,7 +550,7 @@ export function mountControls(o) {
     if (lastTap && tap.at - lastTap.at < tune.doubleTapMs && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < tune.doubleTapPx) { lastTap = null; goThere(tap.x, tap.y); return; }
     lastTap = tap;   // iOS Safari sends no dblclick for touches, so double taps are counted here for mouse and touch alike
   });
-  on(canvas, 'pointercancel', e => { pointers.delete(e.pointerId); if (look?.id === e.pointerId) look = null; press = null; });
+  on(canvas, 'pointercancel', e => { pointers.delete(e.pointerId); if (spin?.id === e.pointerId) spinEnd(); if (look?.id === e.pointerId) look = null; press = null; });
   // In walk the wheel steps you; in orbit OrbitControls has it.
   on(canvas, 'wheel', e => {
     if (!walking) return;
@@ -589,6 +658,7 @@ export function mountControls(o) {
     }
     if (walking) { x += stick[0]; y += stick[1]; }
     const moving = x || y || z || turn, keys = !!moving && !walking && !fly && orbit.enabled;
+    if (keys && !keying) rest[0] = rest[1] = 0;
     if (keys !== keying) { keying = keys; tell(keys ? 'start' : 'end'); }
     holdTime = moving ? holdTime + dt : 0;
     const k = (run ? tune.run / tune.walk : 1) * holdPace(holdTime);
@@ -646,6 +716,7 @@ export function mountControls(o) {
       tmp.d.copy(tmp.r).multiplyScalar(x * s).addScaledVector(UP, z * s);
       camera.position.add(tmp.d); orbit.target.add(tmp.d);
     }
+    if (!fly) turnAbout(dt);
     orbit.update();
   }
 
@@ -661,7 +732,7 @@ export function mountControls(o) {
     moving: () => !!(fly || glide),
     touch: () => ({pointers: pointers.size, walking, glide: !!glide}),
     hookErrors: guarded.threw,   // the hooks that have thrown (each warned once in the console)
-    destroy() { for (const [t, type, fn, opts] of off) t.removeEventListener(type, fn, opts); pad.remove(); helpEl.remove(); lensEl.remove(); },
+    destroy() { for (const [t, type, fn, opts] of off) t.removeEventListener(type, fn, opts); pad.remove(); helpEl.remove(); lensEl.remove(); ring.remove(); if (around) orbit.enableRotate = true; },
   };
 }
 
@@ -718,6 +789,31 @@ export function engagement(canvas, {share = 0.4, within = ['.vc-pad', '.vc-help'
     get onScreen() { return visible; },
     destroy() { io?.disconnect(); removeEventListener('pointerdown', down, true); },
   };
+}
+
+// A viewer in a page, made to fill the browser window: expander(stage) gives {element, on, set(on), toggle(), close()}.
+// `element` is its button, for the site's own bar. The stage is fixed over the page (body.vc-filled holds the page still
+// under it); the site's canvas follows its own size, as it must for a turned phone. Wire it to F and Esc:
+//   const fill = expander(stage); bar.append(fill.element);
+//   hooks: {fullscreen: fill.toggle, escape: () => fill.close() || closePanels()}
+export function expander(stage, {onChange = null, labels = ['Expand', 'Shrink']} = {}) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'vc-expand';
+  let on = false, scroll = 0;
+  const say = () => { b.textContent = labels[+on]; b.title = on ? 'Back into the page (F or Esc)' : 'Fill the browser window (F)'; b.setAttribute('aria-pressed', String(on)); };
+  function set(want) {
+    if (want === on) return false;
+    if (want) scroll = window.scrollY;
+    on = want;
+    stage.classList.toggle('vc-filling', on);
+    document.body.classList.toggle('vc-filled', on);
+    if (!on) window.scrollTo({top: scroll, behavior: 'instant'});
+    say(); onChange?.(on);
+    return true;
+  }
+  b.addEventListener('click', () => set(!on));
+  say();
+  return {element: b, get on() { return on; }, set, toggle: () => set(!on), close: () => set(false)};
 }
 
 // A link with nothing in it: a first visit, if you ask before anything writes the URL. After a reload it's false, so

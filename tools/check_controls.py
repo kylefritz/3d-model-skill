@@ -9,7 +9,7 @@
 Desktop: a plain link opens on a view, not on foot, and Walk from that view starts at the entrance,
 after a reload too; W/A/D/Q/E move; Esc stops right there; the same keys work looking around;
 [ and ] change the view angle and the link; ?
-opens the help; keys pause while typing; Ctrl-wheel over a panel never zooms the page;
+opens the help; a drag turns the model about the point pressed; keys pause while typing; Ctrl-wheel over a panel never zooms the page;
 onChange fires once when a walk comes to rest; the rest of a drag doesn't turn the place you go to next.
 Phone: an inside view widens the lens instead of backing out, and the joystick walks. At
 390x844 and 669x755 (touch, coarse pointer) Walk shows the joystick, up/down and Stop walking
@@ -498,6 +498,99 @@ def after_a_drag(browser, base):
     page.close()
 
 
+def about_the_press(browser, base):
+    """A drag turns the model about what was under the pointer, and that spot stays under it."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(base)
+    page.wait_for_function(READY, timeout=90000)
+    page.wait_for_function("!viewer.moving()", timeout=20000)
+    page.evaluate(FRAMES, 20)
+    canvas = page.locator("canvas").first.bounding_box()
+    # a spot whose surface, by the site's own pick (it looks through glass), is well away from the target
+    spots = [(0.35, 0.6), (0.62, 0.62), (0.42, 0.45), (0.55, 0.4)]
+    shot = page.evaluate("""([spots, b]) => { for (const [u, v] of spots) { const x = b.x + u * b.width, y = b.y + v * b.height, h = viewer.forComments.pick(x, y);
+        if (h && Math.hypot(h.x - viewer.orbit.target.x, h.y - viewer.orbit.target.y, h.z - viewer.orbit.target.z) > 1) return [x, y]; } return null; }""", [spots, canvas])
+    check(shot is not None, "there is a spot on the model well away from the target to press on")
+    if not shot:
+        return page.close()
+    x, y = shot
+    page.evaluate("window.heard = []; for (const t of ['start', 'end']) viewer.orbit.addEventListener(t, () => heard.push(t))")
+    where = "(() => { const q = window.__press.clone().project(viewer.camera), b = document.querySelector('canvas').getBoundingClientRect(); return [b.x + (q.x + 1) / 2 * b.width, b.y + (1 - q.y) / 2 * b.height]; })()"
+    page.evaluate("""([x, y]) => { const h = viewer.forComments.pick(x, y);
+      window.__press = new viewer.THREE.Vector3(h.x, h.y, h.z); window.d0 = viewer.camera.getWorldDirection(new viewer.THREE.Vector3()); }""", [x, y])
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 90, y + 20, steps=4)
+    page.evaluate(FRAMES, 40)
+    check(page.is_visible(".vc-pivot"), "a ring marks the point the drag turns about")
+    off = dist(page.evaluate(where), (x, y))
+    turned = page.evaluate("viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).angleTo(window.d0)")
+    page.mouse.up()
+    page.evaluate(FRAMES, 5)
+    check(turned > 0.1 and off < 4, f"a drag turns the view and the spot you pressed stays put ({turned:.2f} rad, {off:.1f} px off)")
+    check(not page.is_visible(".vc-pivot"), "the ring goes when you let go")
+    heard = page.evaluate("heard.splice(0).join(' ')")
+    check(heard == "start end", f"one drag says start and end once each ({heard or 'nothing'})")
+    # past the top and past the bottom: the site's own limits hold
+    for dy, what in ((700, "straight down"), (-1400, "level")):
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + dy, steps=3)
+        page.mouse.up()
+        page.evaluate(FRAMES, 60)
+        phi = page.evaluate("(() => { const v = viewer.camera.position.clone().sub(viewer.orbit.target); return Math.acos(v.y / v.length()); })()")
+        check(-1e-6 <= phi <= page.evaluate("viewer.orbit.maxPolarAngle") + 1e-4, f"dragged past {what}, the view stops at the site's limit ({phi:.3f})")
+    page.close()
+
+
+def stays_in_the_room(browser, base):
+    """In a room, a drag never swings the eye out through a wall: with a far point it turns you on the spot."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(base)
+    page.wait_for_function(READY, timeout=90000)
+    page.wait_for_function("!viewer.moving()", timeout=20000)
+    # the middle of the living room (96 in, 102 in), facing along the house
+    page.evaluate("viewer.controls.walk.start({eye: [2.44, 1.6, -2.59], target: [2.44, 1.6, -5], floor: 0})")
+    page.evaluate("viewer.controls.walk.stop()")
+    page.evaluate(FRAMES, 10)
+    over = """(() => { const T = viewer.THREE, r = new T.Raycaster(); return [1, -1].every(y => { r.set(viewer.camera.position, new T.Vector3(0, y, 0)); r.far = 5;
+      return r.intersectObject(viewer.root, true).length > 0; }); })()"""
+    check(page.evaluate(over), "the walk stands in a room")
+    page.evaluate("window.g0 = viewer.camera.getWorldDirection(new viewer.THREE.Vector3())")
+    page.evaluate("""() => { window.crossed = 0; let last = viewer.camera.position.clone(); const T = viewer.THREE, r = new T.Raycaster();
+      const step = () => { const d = viewer.camera.position.clone().sub(last), n = d.length();
+        if (n > 1e-4) { r.set(last, d.divideScalar(n)); r.far = n; crossed += r.intersectObject(viewer.root, true).filter(h => h.object.material.opacity === 1).length; }
+        last = viewer.camera.position.clone(); window.stepping = requestAnimationFrame(step); }; step(); }""")
+    for dx in (500, -700):
+        page.mouse.move(640, 430)
+        page.mouse.down()
+        page.mouse.move(640 + dx, 430, steps=12)
+        page.mouse.up()
+        page.evaluate(FRAMES, 50)
+    turned = page.evaluate("viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).angleTo(window.g0)")
+    check(page.evaluate("window.crossed") == 0 and page.evaluate(over), "in a room, wide drags never take the eye through a wall")
+    check(turned > 0.2, f"and the view still turns ({turned:.2f} rad)")
+    page.close()
+
+
+def fills_the_window(browser, base):
+    """expander(): a framed stage over the whole window and back, with the page where it was."""
+    page = browser.new_page(viewport={"width": 1000, "height": 700})
+    page.goto(base)
+    page.wait_for_function(READY, timeout=90000)
+    page.evaluate("""async () => { const m = await import('./viewer-controls/controls.js');
+      const s = document.createElement('div'); s.id = 'stage9'; s.style.cssText = 'position:relative;width:300px;height:200px;margin:40px'; s.append(document.createElement('canvas'));
+      document.body.append(s); window.__fill = m.expander(s); s.append(__fill.element); }""")
+    size = "(() => { const b = document.querySelector('#stage9').getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round).join(); })()"
+    before = page.evaluate(size)
+    page.evaluate("__fill.element.click()")
+    check(page.evaluate(size) == "0,0,1000,700", f"Expand fills the window ({page.evaluate(size)})")
+    check(page.evaluate("__fill.element.textContent") == "Shrink", "its button then says Shrink")
+    check(page.evaluate("__fill.close()") and page.evaluate(size) == before, "closing puts it back where it was")
+    check(not page.evaluate("__fill.close()"), "closing it twice says there was nothing to close")
+    page.close()
+
+
 def opening(browser, base):
     """Walk from the opening view goes in at the entrance, however you came to stand there."""
     page = browser.new_page(viewport={"width": 1280, "height": 900})
@@ -590,6 +683,9 @@ def main():
         desktop(browser, base, shots)
         opening(browser, base)
         after_a_drag(browser, base)
+        about_the_press(browser, base)
+        stays_in_the_room(browser, base)
+        fills_the_window(browser, base)
         phone(p, browser, base, shots)
         phone_sizes(p, browser, base)
         pad_layout(p, browser, base, shots)

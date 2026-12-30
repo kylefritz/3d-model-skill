@@ -447,7 +447,8 @@ export function mountControls(o) {
   // OrbitControls turns about orbit.target, which is wherever the last view or pan left it, often behind a wall or
   // out in the air. Here a one-finger or left-button drag asks pick() what is under the pointer and turns the
   // camera and the target about that, together, so the spot you pressed stays under your finger. Nothing there (the
-  // sky): about orbit.target, as before. Everything else (pan, pinch, wheel, limits) is still OrbitControls'.
+  // sky): about orbit.target, as before. In a room, a far point would swing you out through the wall behind: there the
+  // eye stops at anything solid and the rest of the drag turns you on the spot. Everything else (pan, pinch, wheel, limits) is still OrbitControls'.
   const around = orbit.enableRotate !== false && !o.orbitTarget;
   if (around) orbit.enableRotate = false;
   const rest = [0, 0];                 // pixels dragged and not turned yet: damping spends them a little each frame
@@ -455,7 +456,9 @@ export function mountControls(o) {
   const ring = el('div', 'vc-pivot');
   ring.hidden = true; ring.setAttribute('aria-hidden', 'true');
   root.append(ring);
-  const pivotAt = new THREE.Vector3();
+  const pivotAt = new THREE.Vector3(), nextEye = new THREE.Vector3(), wayThere = new THREE.Vector3();
+  let room = false;                    // the drag began under a ceiling and over a floor
+  const under = (y, far) => cast(camera.position, wayThere.set(0, y, 0), far).length > 0;
   function spinBegin(e) {
     if (!around || walking || !orbit.enabled || pointers.size !== 1) return;
     if (e.pointerType !== 'touch' && (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey)) return;   // those pan
@@ -472,6 +475,7 @@ export function mountControls(o) {
       let hit = null;
       try { hit = o.pick?.(spin.x, spin.y, 'drag'); } catch (err) { console.warn('viewer-controls: pick() threw, so this drag turns about the target', err); }
       pivotAt.copy(hit?.point || orbit.target);
+      room = under(1, 5) && under(-1, 5);
       if (hit?.point) { ring.style.left = spin.x + 'px'; ring.style.top = spin.y + 'px'; ring.hidden = false; }
     }
     rest[0] += e.clientX - spin.x; rest[1] += e.clientY - spin.y;
@@ -492,6 +496,11 @@ export function mountControls(o) {
     const tilt = Math.max(low, Math.min(high, phi - dy * per)) - phi;   // the site's own limits, on where you look
     const side = tmp.r.set(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize();
     turned.setFromAxisAngle(UP, -dx * per).multiply(tilted.setFromAxisAngle(side, tilt));
+    if (room) {
+      nextEye.copy(camera.position).sub(pivotAt).applyQuaternion(turned).add(pivotAt);
+      const far = wayThere.copy(nextEye).sub(camera.position).length();
+      if (far > 1e-6 && cast(camera.position, wayThere.divideScalar(far), far + tune.radius).length) { pivotAt.copy(camera.position); ring.hidden = true; }
+    }
     for (const p of [camera.position, orbit.target]) p.sub(pivotAt).applyQuaternion(turned).add(pivotAt);
   }
   const turned = new THREE.Quaternion(), tilted = new THREE.Quaternion();

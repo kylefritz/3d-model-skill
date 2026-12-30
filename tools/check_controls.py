@@ -543,6 +543,36 @@ def about_the_press(browser, base):
     page.close()
 
 
+def stays_in_the_room(browser, base):
+    """In a room, a drag never swings the eye out through a wall: with a far point it turns you on the spot."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(base)
+    page.wait_for_function(READY, timeout=90000)
+    page.wait_for_function("!viewer.moving()", timeout=20000)
+    # the middle of the living room (96 in, 102 in), facing along the house
+    page.evaluate("viewer.controls.walk.start({eye: [2.44, 1.6, -2.59], target: [2.44, 1.6, -5], floor: 0})")
+    page.evaluate("viewer.controls.walk.stop()")
+    page.evaluate(FRAMES, 10)
+    over = """(() => { const T = viewer.THREE, r = new T.Raycaster(); return [1, -1].every(y => { r.set(viewer.camera.position, new T.Vector3(0, y, 0)); r.far = 5;
+      return r.intersectObject(viewer.root, true).length > 0; }); })()"""
+    check(page.evaluate(over), "the walk stands in a room")
+    page.evaluate("window.g0 = viewer.camera.getWorldDirection(new viewer.THREE.Vector3())")
+    page.evaluate("""() => { window.crossed = 0; let last = viewer.camera.position.clone(); const T = viewer.THREE, r = new T.Raycaster();
+      const step = () => { const d = viewer.camera.position.clone().sub(last), n = d.length();
+        if (n > 1e-4) { r.set(last, d.divideScalar(n)); r.far = n; crossed += r.intersectObject(viewer.root, true).filter(h => h.object.material.opacity === 1).length; }
+        last = viewer.camera.position.clone(); window.stepping = requestAnimationFrame(step); }; step(); }""")
+    for dx in (500, -700):
+        page.mouse.move(640, 430)
+        page.mouse.down()
+        page.mouse.move(640 + dx, 430, steps=12)
+        page.mouse.up()
+        page.evaluate(FRAMES, 50)
+    turned = page.evaluate("viewer.camera.getWorldDirection(new viewer.THREE.Vector3()).angleTo(window.g0)")
+    check(page.evaluate("window.crossed") == 0 and page.evaluate(over), "in a room, wide drags never take the eye through a wall")
+    check(turned > 0.2, f"and the view still turns ({turned:.2f} rad)")
+    page.close()
+
+
 def fills_the_window(browser, base):
     """expander(): a framed stage over the whole window and back, with the page where it was."""
     page = browser.new_page(viewport={"width": 1000, "height": 700})
@@ -654,6 +684,7 @@ def main():
         opening(browser, base)
         after_a_drag(browser, base)
         about_the_press(browser, base)
+        stays_in_the_room(browser, base)
         fills_the_window(browser, base)
         phone(p, browser, base, shots)
         phone_sizes(p, browser, base)

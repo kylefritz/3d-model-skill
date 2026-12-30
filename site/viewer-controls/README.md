@@ -34,7 +34,7 @@ folder back out, so every site gets it.
 
 Double-click or double-tap goes there (onto a floor, or up to a wall in walk). Drag looks around
 in walk; otherwise it turns the model about the point you pressed, marked with a small ring (about
-`orbit.target` when you press on nothing). Scroll steps in walk and zooms otherwise. Holding any move key
+`orbit.target` when you press on nothing), and in a room the eye stops at the walls and turns on the spot. Scroll steps in walk and zooms otherwise. Holding any move key
 speeds up after a second. Keys pause while a field has focus or `hooks.blocked()` says so (a
 comment panel open). Letters and punctuation go by position, so WASD stays put on other layouts.
 
